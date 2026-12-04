@@ -10,9 +10,9 @@
   "salsa"
  ],
  "description": "☛☛☛☛ 17,18,19,20 December 2026\n💥 ONE OF THE BIGGEST EUROPEAN FESTIVAL\n💥 RENOWNED ARTISTS & DEEJAYS\n💥 NEW ARTISTS AND DEEJAYS IN THE LINEUP\n💥 4 DANCEFLOORS WITH 4 DIFFERENT TYPES OF MUSIC\n💥 4 STARS OFFICIAL HOTEL\n💥 NEW SHOWS\n💥 BACHATA JACK & JILL COMPETITION\n•••••••• CONFIRMED ARTISTS ••••••••\nBACHATA:\nMelvin & Gatica\nKIZOMBA:\nTBA\nSALSA:\nTBA\n•••••••• MEDIA TEAM ••••••••\nTBA\n✅ Tickets: http://unifiedfestival.lu/\n✅ All informations:\nhttps://linktr.ee/unifieddancefestival…\n✅ Official Hotel:\n🏨 Book your hotel room here : LINK COMING SOON\n⚜️ NOVOTEL KIRCHBERG\n⚜️ NOVOTEL SUITES\n⚜️ MAMA SHELTER\n⚜️ SOFITEL\n👠👗 Don’t miss the opportunity to explore these stands and upgrade your dance festival experience. Get ready to shop, spritz and style your way through the festival!🛍️\nTBA\n—————————————————————\n✅ website: www.unifiedfestival.lu\n✅ contact: info@unifiedfestival.lu\n✅ Dancers Group: https://www.facebook.com/groups/922632941182402",
- "read_by": "claude-opus-5-5 + claude-fable-5-1",
+ "read_by": "claude-opus-5-5 + claude-sonnet-5-5",
  "prompt": "b1d060bbebb24369",
- "rows_at": "2026-10-29T16:12:04+00:00",
+ "rows_at": "2026-12-04T06:08:01+00:00",
  "passes": [
   {
    "kind": "full",
@@ -64,122 +64,26 @@
    "tiers": [
     {
      "keys": [
-      "a681d0e7-43a7-4357-8175-c4647f6ac0bf",
+      "a681d0e7-43a7-4357-8175-c4647f6ac0bf"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "full",
+   "style": null,
+   "label_quote": null,
+   "group_size": 2,
+   "days": null,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
       "db5b2550-06f5-449e-a5d4-bd05cca454fb"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    }
-   ]
-  },
-  {
-   "kind": "package",
-   "style": null,
-   "label_quote": null,
-   "group_size": 1,
-   "days": 2,
-   "includes_hotel": true,
-   "tiers": [
-    {
-     "keys": [
-      "444ca852-251e-4aad-8510-f0e3927c6e0c"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    }
-   ]
-  },
-  {
-   "kind": "package",
-   "style": null,
-   "label_quote": null,
-   "group_size": 2,
-   "days": 2,
-   "includes_hotel": true,
-   "tiers": [
-    {
-     "keys": [
-      "9496cee9-5864-4b4a-b84d-165292f16192"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    }
-   ]
-  },
-  {
-   "kind": "package",
-   "style": null,
-   "label_quote": null,
-   "group_size": 1,
-   "days": 3,
-   "includes_hotel": true,
-   "tiers": [
-    {
-     "keys": [
-      "6d24c068-0f1a-4693-8250-f90bc21893ab"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    }
-   ]
-  },
-  {
-   "kind": "package",
-   "style": null,
-   "label_quote": null,
-   "group_size": 2,
-   "days": 3,
-   "includes_hotel": true,
-   "tiers": [
-    {
-     "keys": [
-      "37488d2b-e946-4572-9b40-8e162163cf45"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    }
-   ]
-  },
-  {
-   "kind": "package",
-   "style": null,
-   "label_quote": null,
-   "group_size": 1,
-   "days": 4,
-   "includes_hotel": true,
-   "tiers": [
-    {
-     "keys": [
-      "d54ce5b6-0f8b-42bf-97cf-f40593bba97b"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    }
-   ]
-  },
-  {
-   "kind": "package",
-   "style": null,
-   "label_quote": null,
-   "group_size": 2,
-   "days": 4,
-   "includes_hotel": true,
-   "tiers": [
-    {
-     "keys": [
-      "9ce310a5-8d34-4f53-a1d8-6a825a9be4a7"
      ],
      "from": null,
      "until": null,
@@ -199,39 +103,67 @@
    "reason": "class"
   },
   {
-   "key": "6533888b-b5c1-45a4-8301-92d9a9917f34",
+   "key": "51f92ea4-e6fc-4ed9-85c9-b698bf32ad89",
    "reason": "room"
   },
   {
-   "key": "3ef78080-a6cc-4f4a-be55-8cd957866458",
+   "key": "cde11322-6630-4d4d-bb89-86e700dbd008",
    "reason": "room"
   },
   {
-   "key": "a92b0740-eef5-42f5-b50b-910a85e1e211",
+   "key": "39b4feb0-97f3-40e9-92c1-dd06987d6e2e",
    "reason": "room"
   },
   {
-   "key": "77029ebb-bfed-40a2-a967-c9b711e92245",
+   "key": "f0f903c0-a96f-4869-ac00-388aaea5e78c",
    "reason": "room"
   },
   {
-   "key": "059a0ed4-fdea-4483-823f-d34cc3ef9eb5",
+   "key": "9a9d1204-65bb-444f-9db7-f8333a1c9af9",
    "reason": "room"
   },
   {
-   "key": "8f38d14b-1e2a-48ce-a321-02cde95b635b",
+   "key": "62b30f1f-0c6c-42fe-86bc-2790121ad0c0",
    "reason": "room"
   },
   {
-   "key": "8edc7332-2be0-4c95-ba7c-96888697d3fe",
+   "key": "469f3115-7bb2-4c73-94bd-d060a7d4fcf3",
    "reason": "room"
   },
   {
-   "key": "3b427dbc-ef6d-4f0a-8796-adfa3b99acca",
+   "key": "2c668632-4f78-481d-887d-86f167457c51",
    "reason": "room"
   },
   {
-   "key": "5cd35417-31fb-40c4-bf43-a4e3fdf5d242",
+   "key": "3b7b59ba-4312-4958-bf8a-8fb7eae8a921",
+   "reason": "room"
+  },
+  {
+   "key": "aea9e650-149a-48d6-90ee-1468f3fe3cbb",
+   "reason": "room"
+  },
+  {
+   "key": "0d53e8b5-28a3-43af-b1bb-256b7900c944",
+   "reason": "room"
+  },
+  {
+   "key": "d7d77bd6-bd95-4b87-b8f1-6442e844137d",
+   "reason": "room"
+  },
+  {
+   "key": "341c9f45-369b-488c-9aae-84e5cbd59c02",
+   "reason": "room"
+  },
+  {
+   "key": "dcefcc10-8688-4b4e-89ae-6fd90bdd66d6",
+   "reason": "room"
+  },
+  {
+   "key": "50842a13-dd64-4cad-b42f-205f19c16a79",
+   "reason": "room"
+  },
+  {
+   "key": "de047477-f52d-407f-adc3-32802f6128e7",
    "reason": "room"
   }
  ],

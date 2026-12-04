@@ -1,0 +1,13 @@
+{
+ "key_a": "p:sara@sara+valentim",
+ "key_b": "p:sara@sara+vilmar",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:30+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "932ce7a82d8c7991",
+ "answer": {
+  "decision": "separate",
+  "rationale": "The two Sara records have different partners (Valentim vs. Vilmar) and only partially overlapping countries (both have Italy, but side B is listed only in Italy and France), with no shared partner or distinctive name to link them, so the only commonality is a common first name, which is weak evidence."
+ }
+}

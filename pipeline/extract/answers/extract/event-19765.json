@@ -1,0 +1,60 @@
+{
+ "prompt": "35e8616c28d2d460",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:17:39+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one festival",
+ "inputs": "bf2f8a46706fb15d",
+ "answer": {
+  "batch": "event-19765",
+  "events": [
+   {
+    "event_id": 19765,
+    "artists": [
+     {
+      "name_as_written": "Albir",
+      "role": "teacher",
+      "style": null,
+      "country": null,
+      "source_line": "Artista invitado: Albir"
+     },
+     {
+      "name_as_written": "Dj Piero",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "Dj Piero"
+     },
+     {
+      "name_as_written": "Dj Emiz",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "Dj Emiz"
+     },
+     {
+      "name_as_written": "Dj Ness",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "Dj Ness"
+     },
+     {
+      "name_as_written": "Dj Rojas",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "Dj Rojas"
+     },
+     {
+      "name_as_written": "Dj Deni",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "Dj Deni"
+     }
+    ],
+    "features": []
+   }
+  ]
+ }
+}

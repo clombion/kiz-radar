@@ -1,9 +1,9 @@
 {
  "prompt": "35e8616c28d2d460",
  "model": "claude-haiku-5-5",
- "answered_at": "2026-10-29T16:26:42+00:00",
+ "answered_at": "2026-12-04T06:17:50+00:00",
  "answered_by": "pipeline/extract/ask.py (Messages API), one festival",
- "inputs": "2f0e2503de22c301",
+ "inputs": "31e1feb970bdb7d9",
  "answer": {
   "batch": "event-15805",
   "events": [
@@ -11,220 +11,227 @@
     "event_id": 15805,
     "artists": [
      {
+      "name_as_written": "Dj Miro Kikola",
+      "role": "dj",
+      "style": null,
+      "country": "🇦🇴",
+      "source_line": "☄️Dj Miro Kikola 🇦🇴"
+     },
+     {
       "name_as_written": "Dj Paparazzi",
       "role": "dj",
       "style": null,
-      "country": "🇦🇴🇪🇸",
-      "source_line": "🎧Dj Paparazzi🇦🇴🇪🇸"
+      "country": "🇦🇴",
+      "source_line": "☄️Dj Paparazzi 🇦🇴"
      },
      {
-      "name_as_written": "Dj Emess",
+      "name_as_written": "Dj Tiago Tuga",
       "role": "dj",
       "style": null,
-      "country": "🇦🇴🇨🇭",
-      "source_line": "🎧Dj Emess🇦🇴🇨🇭"
+      "country": "🇵🇹",
+      "source_line": "☄️Dj Tiago Tuga 🇵🇹"
      },
      {
       "name_as_written": "Dj Marc",
       "role": "dj",
       "style": null,
-      "country": "🇸🇳🇮🇹",
-      "source_line": "🎧Dj Marc🇸🇳🇮🇹"
-     },
-     {
-      "name_as_written": "Dj Ombre",
-      "role": "dj",
-      "style": null,
-      "country": "🇸🇳🇮🇹",
-      "source_line": "🎧Dj Ombre🇸🇳🇮🇹"
+      "country": "🇸🇳",
+      "source_line": "☄️Dj Marc 🇸🇳"
      },
      {
       "name_as_written": "Dj Duarte",
       "role": "dj",
       "style": null,
-      "country": "🇦🇴🇪🇸",
-      "source_line": "🎧Dj Duarte🇦🇴🇪🇸"
+      "country": "🇦🇴",
+      "source_line": "☄️Dj Duarte 🇦🇴"
      },
      {
-      "name_as_written": "Dj Tiago",
+      "name_as_written": "Dj Ombre",
       "role": "dj",
       "style": null,
-      "country": "🇵🇹🇮🇹",
-      "source_line": "🎧Dj Tiago🇵🇹🇮🇹"
+      "country": "🇸🇳",
+      "source_line": "☄️Dj Ombre 🇸🇳"
      },
      {
       "name_as_written": "Dj Ladeejay",
       "role": "dj",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "🎧Dj Ladeejay🇮🇹"
-     },
-     {
-      "name_as_written": "Fernando & Michela",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴🇮🇹",
-      "source_line": "🕺🏾💃🏽Fernando & Michela🇦🇴🇮🇹"
-     },
-     {
-      "name_as_written": "Paolo Cruz & Lanna",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴🇮🇹",
-      "source_line": "🕺🏾💃🏽Paolo Cruz & Lanna🇦🇴🇮🇹"
-     },
-     {
-      "name_as_written": "Marcio Junqueira",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴🇮🇹",
-      "source_line": "🕺🏾💃🏽Marcio Junqueira🇦🇴🇮🇹"
-     },
-     {
-      "name_as_written": "Alex Vunda & Mary Jay",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴🇮🇹",
-      "source_line": "🕺🏾💃🏽Alex Vunda & Mary Jay🇦🇴🇮🇹"
+      "source_line": "☄️Dj Ladeejay 🇮🇹"
      },
      {
       "name_as_written": "Ary & Maura",
       "role": "teacher",
       "style": null,
-      "country": "🇦🇴🇵🇹",
-      "source_line": "🕺🏾💃🏽Ary & Maura🇦🇴🇵🇹"
+      "country": "🇦🇴",
+      "source_line": "☄️Ary & Maura 🇦🇴"
+     },
+     {
+      "name_as_written": "Elhadj & Jenna",
+      "role": "teacher",
+      "style": null,
+      "country": "🇲🇫",
+      "source_line": "☄️Elhadj & Jenna 🇲🇫"
+     },
+     {
+      "name_as_written": "Paulo Cruz",
+      "role": "teacher",
+      "style": null,
+      "country": "🇦🇴",
+      "source_line": "☄️Paulo Cruz 🇦🇴"
      },
      {
       "name_as_written": "Claudio Dolk",
       "role": "teacher",
       "style": null,
-      "country": "🇦🇴🇫🇷",
-      "source_line": "🕺🏾Claudio Dolk🇦🇴🇫🇷"
+      "country": "🇦🇴",
+      "source_line": "☄️Claudio Dolk 🇦🇴"
      },
      {
-      "name_as_written": "David Pacavira",
+      "name_as_written": "Marcio Junqueira",
       "role": "teacher",
       "style": null,
-      "country": "🇦🇴🇮🇹",
-      "source_line": "🕺🏾David Pacavira🇦🇴🇮🇹"
+      "country": "🇦🇴",
+      "source_line": "☄️Marcio Junqueira 🇦🇴"
+     },
+     {
+      "name_as_written": "Fernando & Michela",
+      "role": "teacher",
+      "style": null,
+      "country": "🇦🇴 🇮🇹",
+      "source_line": "☄️Fernando & Michela 🇦🇴 🇮🇹"
+     },
+     {
+      "name_as_written": "Alex Vunda & Mary Jay",
+      "role": "teacher",
+      "style": null,
+      "country": "🇦🇴",
+      "source_line": "☄️Alex Vunda & Mary Jay 🇦🇴"
      },
      {
       "name_as_written": "Francis & Lucy",
       "role": "teacher",
       "style": null,
-      "country": "🇸🇳🇮🇹",
-      "source_line": "🕺🏾💃🏽Francis & Lucy🇸🇳🇮🇹"
-     },
-     {
-      "name_as_written": "Franet",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴🇨🇭",
-      "source_line": "🕺🏾Franet🇦🇴🇨🇭"
-     },
-     {
-      "name_as_written": "Junior King",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴🇫🇷",
-      "source_line": "🕺🏾Junior King🇦🇴🇫🇷"
+      "country": "🇮🇹",
+      "source_line": "☄️Francis & Lucy 🇮🇹"
      },
      {
       "name_as_written": "Sara Iacobacci",
       "role": "teacher",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "💃🏽Sara Iacobacci🇮🇹"
+      "source_line": "☄️Sara Iacobacci 🇮🇹"
      },
      {
-      "name_as_written": "Celine",
+      "name_as_written": "Pacavira & Céline",
       "role": "teacher",
       "style": null,
-      "country": "🇫🇷🇮🇹",
-      "source_line": "💃🏽Celine🇫🇷🇮🇹"
+      "country": "🇦🇴 🇲🇫",
+      "source_line": "☄️Pacavira & Céline 🇦🇴 🇲🇫"
+     },
+     {
+      "name_as_written": "Jr. King Pista",
+      "role": "teacher",
+      "style": null,
+      "country": "🇦🇴",
+      "source_line": "☄️Jr. King Pista 🇦🇴"
+     },
+     {
+      "name_as_written": "AleKiz & Federica",
+      "role": "teacher",
+      "style": null,
+      "country": "🇮🇹",
+      "source_line": "☄️AleKiz & Federica 🇮🇹"
+     },
+     {
+      "name_as_written": "Alessandro & Tiziana",
+      "role": "teacher",
+      "style": null,
+      "country": "🇮🇹",
+      "source_line": "☄️Alessandro & Tiziana 🇮🇹"
+     },
+     {
+      "name_as_written": "Nichola & Ilaria",
+      "role": "teacher",
+      "style": null,
+      "country": "🇮🇹",
+      "source_line": "☄️Nichola & Ilaria 🇮🇹"
      },
      {
       "name_as_written": "Danilo & Fausta",
       "role": "teacher",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "🕺🏾💃🏽Danilo & Fausta🇮🇹"
+      "source_line": "☄️Danilo & Fausta 🇮🇹"
      },
      {
-      "name_as_written": "Max Dousey & Silvia",
+      "name_as_written": "Max Dousey",
       "role": "teacher",
       "style": null,
-      "country": null,
-      "source_line": "🕺🏾💃🏽 Max Dousey & Silvia"
+      "country": "🇸🇳",
+      "source_line": "☄️Max Dousey 🇸🇳"
      },
      {
-      "name_as_written": "AfroBoy",
+      "name_as_written": "Valentim & Sara",
       "role": "teacher",
       "style": null,
-      "country": "🇮🇹",
-      "source_line": "🕺🏾AfroBoy🇮🇹"
+      "country": "🇦🇴 🇮🇹",
+      "source_line": "☄️Valentim & Sara 🇦🇴 🇮🇹"
      },
      {
-      "name_as_written": "Federica Lucarelli",
-      "role": "teacher",
-      "style": null,
-      "country": "🇮🇹",
-      "source_line": "💃🏽Federica Lucarelli🇮🇹"
-     },
-     {
-      "name_as_written": "Ilaria Viver Kizomba",
+      "name_as_written": "Saron Perilli",
       "role": "teacher",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "💃🏽Ilaria Viver Kizomba🇮🇹"
+      "source_line": "☄️Saron Perilli 🇮🇹"
      },
      {
-      "name_as_written": "Vicky del Mastro",
+      "name_as_written": "Dany La Isla",
       "role": "teacher",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "💃🏽Vicky del Mastro🇮🇹"
+      "source_line": "☄️Dany La Isla 🇮🇹"
      },
      {
-      "name_as_written": "Lorella",
+      "name_as_written": "Lorella Romoli",
       "role": "teacher",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "💃🏽Lorella🇮🇹"
+      "source_line": "☄️Lorella Romoli 🇮🇹"
      },
      {
-      "name_as_written": "Sara Corpino",
-      "role": "teacher",
+      "name_as_written": "Barbara Troiano & Mattia",
+      "role": "media",
       "style": null,
       "country": "🇮🇹",
-      "source_line": "💃🏽Sara Corpino🇮🇹"
+      "source_line": "🎬 Barbara Troiano & Mattia Digital Manager 🇮🇹"
      }
     ],
     "features": [
      {
       "feature": "workshops",
       "quote": "20 Hours of Workshops",
-      "rationale": "The description lists 20 hours of workshops as part of the event."
-     },
-     {
-      "feature": "multiple_rooms",
-      "quote": "2 Dedicated Workshops Rooms",
-      "rationale": "Two dedicated workshop rooms are offered in addition to the main dance space."
+      "rationale": "The event advertises 20 hours of workshops as part of the programme."
      },
      {
       "feature": "masterclass",
       "quote": "Exclusive Masterclass",
-      "rationale": "An exclusive masterclass is listed among the offerings."
+      "rationale": "An exclusive masterclass is listed among the event offerings."
      },
      {
       "feature": "day_socials",
-      "quote": "Social Dancing: 18:00 – 20:00",
-      "rationale": "A daytime-to-evening social dancing session is scheduled on the first day."
+      "quote": "Social: 17:00 – 20:00",
+      "rationale": "A daytime social session from 17:00 to 20:00 is scheduled on Sunday."
+     },
+     {
+      "feature": "multiple_rooms",
+      "quote": "Party: 22:30 – 05:00 (2 Rooms)",
+      "rationale": "The Saturday party is stated to take place in two rooms."
      },
      {
       "feature": "partner_hotel",
-      "quote": "Use the promo code PALADANZE26 to get a discount on the base rate",
-      "rationale": "A partner hotel offers a negotiated discounted rate that is not part of the pass."
+      "quote": "HOTEL CONVENZIONATI",
+      "rationale": "Partner hotels are listed with a discount on the base rate via a promo code, without the accommodation being part of a pass."
      }
     ]
    }

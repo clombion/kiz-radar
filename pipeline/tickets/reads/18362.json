@@ -10,7 +10,7 @@
  "description": "Pure Kizzz Festival 2026 returns to Dortmund for another edition of pure kizomba passion. Set in the welcoming space of Tanzschule Suhrmann, this festival brings together kizomba and urban kiz enthusiasts for an immersive long weekend of workshops, socials, and unforgettable night parties. With a carefully curated lineup of international artists and DJs, Pure Kizzz is known for its intimate, high-energy atmosphere. Whether you come to learn, dance, or simply enjoy the music and community, this festival delivers an authentic kizomba experience in the heart of Germany.",
  "read_by": "claude-opus-5-5 + claude-sonnet-5-5",
  "prompt": "b1d060bbebb24369",
- "rows_at": "2026-11-03T13:04:25+00:00",
+ "rows_at": "2026-12-04T06:05:43+00:00",
  "passes": [
   {
    "kind": "full",
@@ -84,6 +84,126 @@
       "Switch - Social & Party Pass",
       "Leader - Social & Party Pass",
       "Follower - Social & Party Pass"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "day",
+   "style": null,
+   "label_quote": null,
+   "group_size": 2,
+   "days": 1,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
+      "Couple - Friday Eve Pass"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "day",
+   "style": null,
+   "label_quote": null,
+   "group_size": 1,
+   "days": 1,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
+      "Switch - Friday Eve Pass",
+      "Leader - Friday Eve Pass",
+      "Follower - Friday Eve Pass"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "day",
+   "style": null,
+   "label_quote": null,
+   "group_size": 2,
+   "days": 1,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
+      "Couple - Saturday Day Pass"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "day",
+   "style": null,
+   "label_quote": null,
+   "group_size": 1,
+   "days": 1,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
+      "Switch - Saturday Day Pass",
+      "Leader - Saturday Day Pass",
+      "Follower - Saturday Day Pass"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "day",
+   "style": null,
+   "label_quote": null,
+   "group_size": 2,
+   "days": 1,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
+      "Couple - Sunday Day Pass"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    }
+   ]
+  },
+  {
+   "kind": "day",
+   "style": null,
+   "label_quote": null,
+   "group_size": 1,
+   "days": 1,
+   "includes_hotel": false,
+   "tiers": [
+    {
+     "keys": [
+      "Switch - Sunday Day Pass",
+      "Leader - Sunday Day Pass",
+      "Follower - Sunday Day Pass"
      ],
      "from": null,
      "until": null,

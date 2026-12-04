@@ -1,0 +1,13 @@
+{
+ "key_a": "p:sara@juninho+sara",
+ "key_b": "p:sara@sara+valentim",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:30+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "8a065037d9906cc3",
+ "answer": {
+  "decision": "unsure",
+  "rationale": "Both sides are named just 'Sara', a common first name that is weak evidence alone; they share the country Angola (AO) but events are in France versus Italy, and their partners (juninho and valentim) differ, so nothing links them beyond the name and one country."
+ }
+}

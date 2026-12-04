@@ -1,0 +1,19 @@
+{
+ "prompt": "9b8b37910b200507",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:17:37+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one festival",
+ "inputs": "bf2f8a46706fb15d",
+ "answer": {
+  "batch": "event-19765",
+  "events": [
+   {
+    "event_id": 19765,
+    "party_rooms": null,
+    "class_rooms": null,
+    "rooms": [],
+    "genres": []
+   }
+  ]
+ }
+}

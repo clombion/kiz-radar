@@ -10,7 +10,7 @@
  "description": "☀️ Sunny Kizomba Festival\n🌴Gran Canaria – Spain\nALL IN ONE RESORT 🏨 ☀️ 🏝️\n13 – 17 MAY 2027 ⛱️\n🔥PRE PARTY\n🗓️Thursday 13th May\n📍Main Hotel – Sala Gabos\n💰 Price 10€\n🔥FESTIVAL\n🗓️ 14th – 17th May\n📍Hotel Orquidea\n👇🏼\n•C4 Pedro concert\n•8 Workshops\n•3 Socials\n• 3Parties\n🔥AFTER PARTY\n🗓️Monday 17th\n✨Kizomba na rua\nFree enter\n🎤 C4 PEDRO\n🔥 Live concert with his band\n📣🏨 Hotel promo: SUNNYC4\nFULL PASS & HOTELS LINK ⛱️☀️\nhttps://linktr.ee/Sunny_Kizomba\n🏨 Hotel book now, pay in Mai",
  "read_by": "claude-opus-5-5 + claude-sonnet-5-5",
  "prompt": "b1d060bbebb24369",
- "rows_at": "2026-10-29T16:21:21+00:00",
+ "rows_at": "2026-12-04T06:16:24+00:00",
  "passes": [
   {
    "kind": "full",
@@ -20,16 +20,6 @@
    "days": null,
    "includes_hotel": false,
    "tiers": [
-    {
-     "keys": [
-      "7191293",
-      "7191286"
-     ],
-     "from": null,
-     "until": null,
-     "quantity": null,
-     "date_quote": null
-    },
     {
      "keys": [
       "7320449",
@@ -52,7 +42,7 @@
    "tiers": [
     {
      "keys": [
-      "7191299"
+      "7359666"
      ],
      "from": null,
      "until": null,

@@ -1,0 +1,13 @@
+{
+ "key_a": "p:valentim@kriseide+valentim",
+ "key_b": "p:valentim@sara+valentim",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:32+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "4b70c2b0a525ce3c",
+ "answer": {
+  "decision": "unsure",
+  "rationale": "Both records are named Valentim with the same countries (AO, IT), and each lists a different partner (kriseide, sara), with no shared event or partner and no mentions on either side to compare, so the evidence does not settle whether one dancer partnered two people or two Valentims exist."
+ }
+}

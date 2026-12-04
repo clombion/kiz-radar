@@ -13,7 +13,7 @@
  "description": "Oui. Sur le visuel, la liste est très longue. Pour une description d’événement, je te conseille de mettre les artistes principaux, puis les DJs séparément.\n🌟 BIG3 FESTIVAL 2027 – HAMBURG 🌟\nGet ready for 3 unforgettable days of dance, music and connection at BIG3 Festival 2027! 🔥\n📅 19–21 February 2027\n📍 Congress Center Hamburg, Germany\nBIG3 brings together the international Bachata, Salsa, Kizomba and Brazilian Zouk communities under one roof, with workshops, shows, social dancing, parties and an incredible international line-up. (Where to dance Salsa)\n💃 INTERNATIONAL ARTISTS\nBachata:\nAgustín & Alba • Aitor & Angelica • Alonso & Noelia • Carlos & Paz • Melonito • Kornel & Catherine • Issam & Charlott • Xi & Alina • Otko & Vika • Talal & Edyta • William & Irene • Chicho & Lisa • Alicia Velasco • Alexistyle Ruiz • Chloe Loh • Samuel Funflow & Irene Silvia • Virgile & Juneline\nSalsa:\nVictor Ortega • Panagiotis & Myrto • Victor & Alba • Victor & Monika\nKizomba:\nAlbir Rojas • Women’s League\n🎧 DJs:\nDJ Dmitri • DJ Rumbero • DJ Michelle • DJ Yasser • DJ Miguel • DJ Miss Maya • DJ Pablo G • DJ Fran • DJ Traybeatz • DJ Shark • DJ Morelasoul • DJ Wicca Mix • DJ Firenz\nThe festival features multiple dance floors, international workshops, social dancing, shows and competitions throughout the weekend. (FindBachata)\n🔥 BACHATA • SALSA • KIZOMBA • BRAZILIAN ZOUK\n📍 Congress Center Hamburg – Germany\n📅 19th–21st February 2027\nOne festival. Four dance styles. One incredible community. ❤️‍🔥",
  "read_by": "claude-opus-5-5 + claude-fable-5-1",
  "prompt": "b1d060bbebb24369",
- "rows_at": "2026-10-29T16:17:24+00:00",
+ "rows_at": "2026-12-04T06:12:47+00:00",
  "passes": [
   {
    "kind": "other",
@@ -151,6 +151,10 @@
   }
  ],
  "skipped": [
+  {
+   "key": "c4396748-5734-44d7-a93b-73e62957b90c",
+   "reason": "deposit"
+  },
   {
    "key": "30d29e1c-e3e6-4000-aeaf-3857bd006c91",
    "reason": "deposit"

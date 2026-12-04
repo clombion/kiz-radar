@@ -1,0 +1,13 @@
+{
+ "key_a": "p:sara@sara+valentim",
+ "key_b": "p:saralecis",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:31+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "efd501da2036861f",
+ "answer": {
+  "decision": "unsure",
+  "rationale": "Side A is the bare first name 'Sara' with Italy among its countries and partner valentim, while side B is 'Sara Lecis' with only one Italian mention and no partner or style; the shared country and first name are weak evidence, and no shared partner or event links them, so the evidence does not settle it."
+ }
+}

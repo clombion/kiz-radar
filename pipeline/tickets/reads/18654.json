@@ -11,7 +11,7 @@
  "description": "CERTEZA Join us to celebrate a weekend full of joy and entertainment around Kizomba , Semba & Ghetto Zouk music\nWokshops will be delivered by our international teachers\nHOTEL : Mercure Hotel https://all.accor.com/…/rates/C260/index.fr.shtml…\nSTAY TUNED\nPROGRAM :\nFRIDAY\n21:30 WORKSHOP\n22:30 PARTY\nSATURDAY\n13:00 WORKSHOPS\n17:00 SOCIAL\n19:30 DINER\n21:30 WORKSHOP\n22:30 PARTY\nSUNDAY\n13:00 WORKSHOPS\n16:00 SOCIAL\n20:00 GOOD BYE",
  "read_by": "claude-opus-5-5 + claude-sonnet-5-5",
  "prompt": "b1d060bbebb24369",
- "rows_at": "2026-10-29T16:14:12+00:00",
+ "rows_at": "2026-12-04T06:10:06+00:00",
  "passes": [
   {
    "kind": "full",
@@ -21,6 +21,16 @@
    "days": null,
    "includes_hotel": false,
    "tiers": [
+    {
+     "keys": [
+      "5343406",
+      "5343405"
+     ],
+     "from": null,
+     "until": null,
+     "quantity": null,
+     "date_quote": null
+    },
     {
      "keys": [
       "5343404",

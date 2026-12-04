@@ -1,0 +1,13 @@
+{
+ "key_a": "p:sara@fanio+sara",
+ "key_b": "p:sara@sara+valentim",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:30+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "731b78494359dd44",
+ "answer": {
+  "decision": "separate",
+  "rationale": "Both sides are just the common first name 'Sara' with different partners (fanio versus valentim), different event countries (France versus Italy), and only one overlapping country (AO), so the evidence shows two artists rather than one."
+ }
+}

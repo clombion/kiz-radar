@@ -1,9 +1,9 @@
 {
  "prompt": "35e8616c28d2d460",
  "model": "claude-haiku-5-5",
- "answered_at": "2026-10-29T16:30:23+00:00",
+ "answered_at": "2026-12-04T06:17:46+00:00",
  "answered_by": "pipeline/extract/ask.py (Messages API), one festival",
- "inputs": "d7ac4c5ec6626a5f",
+ "inputs": "fbe4733a7233279e",
  "answer": {
   "batch": "event-16810",
   "events": [
@@ -11,116 +11,138 @@
     "event_id": 16810,
     "artists": [
      {
-      "name_as_written": "Puto Catete",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴",
-      "source_line": "⭐ Puto Catete 🇦🇴"
-     },
-     {
-      "name_as_written": "Paula & Serena",
-      "role": "teacher",
-      "style": null,
-      "country": "🇦🇴",
-      "source_line": "⭐ Paula & Serena 🇦🇴"
-     },
-     {
-      "name_as_written": "Álvaro & Tomásia",
-      "role": "teacher",
-      "style": null,
-      "country": "🇵🇹",
-      "source_line": "⭐ Álvaro & Tomásia 🇵🇹"
-     },
-     {
       "name_as_written": "Jone & Nelinha",
       "role": "teacher",
-      "style": null,
-      "country": "🇵🇹",
-      "source_line": "⭐ Jone & Nelinha 🇵🇹"
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Jone & Nelinha"
      },
      {
-      "name_as_written": "Marcos & Anita",
+      "name_as_written": "Telma & Maiza",
       "role": "teacher",
-      "style": null,
-      "country": "🇵🇹",
-      "source_line": "⭐ Marcos & Anita 🇵🇹"
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Telma & Maiza"
      },
      {
-      "name_as_written": "Fernando & Micaela",
+      "name_as_written": "Ary & Maura",
       "role": "teacher",
-      "style": null,
-      "country": "🇮🇹",
-      "source_line": "⭐ Fernando & Micaela 🇮🇹"
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Ary & Maura"
      },
      {
-      "name_as_written": "Esteban & Sandra",
+      "name_as_written": "Alberto Celmo",
       "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Alberto Celmo"
+     },
+     {
+      "name_as_written": "Serena & Rita",
+      "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Serena & Rita"
+     },
+     {
+      "name_as_written": "Muginga & Tomásia",
+      "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Muginga & Tomásia"
+     },
+     {
+      "name_as_written": "Vivaldo & Belinha",
+      "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Vivaldo & Belinha"
+     },
+     {
+      "name_as_written": "Puto Catete",
+      "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Puto Catete"
+     },
+     {
+      "name_as_written": "Anita & Marcos",
+      "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Anita & Marcos"
+     },
+     {
+      "name_as_written": "Os Badjas Team",
+      "role": "teacher",
+      "style": "KIZOMBA & SEMBA",
+      "country": null,
+      "source_line": "👌🏿Os Badjas Team"
+     },
+     {
+      "name_as_written": "Bonga Kwenda",
+      "role": "performer",
       "style": null,
-      "country": "🇪🇸",
-      "source_line": "⭐ Esteban & Sandra 🇪🇸"
+      "country": null,
+      "source_line": "🌟 **Bonga Kwenda**"
+     },
+     {
+      "name_as_written": "DJ Miro K Kola",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "🎵 DJ Miro K Kola"
      },
      {
       "name_as_written": "DJ Bakongo",
       "role": "dj",
       "style": null,
       "country": null,
-      "source_line": "🔊 DJ Bakongo"
+      "source_line": "🎵 DJ Bakongo"
      },
      {
-      "name_as_written": "DJ Formiga",
+      "name_as_written": "DJ Oceano",
       "role": "dj",
       "style": null,
       "country": null,
-      "source_line": "🔊 DJ Formiga"
+      "source_line": "🎵 DJ Oceano"
      },
      {
-      "name_as_written": "Jone Valentino & Nelinha Gonga",
+      "name_as_written": "DJ Aly Neto",
+      "role": "dj",
+      "style": null,
+      "country": null,
+      "source_line": "🎵 DJ Aly Neto"
+     },
+     {
+      "name_as_written": "Bangologia Festival",
       "role": "organiser",
       "style": null,
       "country": null,
-      "source_line": "By: Jone Valentino & Nelinha Gonga"
+      "source_line": "Facebook: Bangologia Festival"
      }
     ],
     "features": [
      {
       "feature": "competition",
-      "quote": "WORLD KIZOMBA & SEMBA COMPETITION",
-      "rationale": "The event is a world kizomba and semba competition, so it is a competition."
+      "quote": "WORLD COMPETITION — KIZOMBA & SEMBA",
+      "rationale": "The event is a world competition for kizomba and semba."
      },
      {
       "feature": "workshops",
-      "quote": "Workshops with international artists",
-      "rationale": "The premium program lists workshops with international artists as part of the event."
-     },
-     {
-      "feature": "day_socials",
-      "quote": "3 daytime socials",
-      "rationale": "The program lists three daytime socials."
-     },
-     {
-      "feature": "live_music",
-      "quote": "Live music show",
-      "rationale": "The grand final gala includes a live music show."
+      "quote": "9 workshops",
+      "rationale": "The programme lists nine workshops."
      },
      {
       "feature": "shows",
-      "quote": "Special performances",
-      "rationale": "The program lists special performances by artists."
+      "quote": "LIVE SHOWCASES",
+      "rationale": "Live showcases are performances by artists."
      },
      {
-      "feature": "meals_included",
-      "quote": "Dinner included",
-      "rationale": "The grand final gala lists dinner as included."
-     },
-     {
-      "feature": "partner_hotel",
-      "quote": "IBIS HOTEL SINTRA. Booking your accommodations",
-      "rationale": "An official hotel is recommended for booking, and accommodation is not stated as part of the pass."
-     },
-     {
-      "feature": "transfers_shuttle",
-      "quote": "OFFICIAL SHUTTLE SERVICE",
-      "rationale": "An official shuttle service transports participants between the hotel and the venue."
+      "feature": "live_music",
+      "quote": "Official Musician",
+      "rationale": "A named official musician, Bonga Kwenda, is part of the line-up."
      }
     ]
    }

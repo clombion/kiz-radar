@@ -1,9 +1,9 @@
 {
  "prompt": "128a9cb603333383",
  "model": "claude-haiku-5-5",
- "answered_at": "2026-10-29T16:44:27+00:00",
+ "answered_at": "2026-12-04T06:17:53+00:00",
  "answered_by": "pipeline/extract/ask.py (Messages API), one festival",
- "inputs": "e31ea683a0ab3fe7",
+ "inputs": "951ed03f4fd34eb2",
  "answer": {
   "batch": "event-16810",
   "events": [

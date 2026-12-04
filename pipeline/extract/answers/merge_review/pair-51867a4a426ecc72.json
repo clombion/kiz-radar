@@ -1,0 +1,13 @@
+{
+ "key_a": "p:mirokikola",
+ "key_b": "p:mirokkola",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:30+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "51867a4a426ecc72",
+ "answer": {
+  "decision": "merge",
+  "rationale": "Side B's only mention, 'DJ Miro K Kola' at a Portugal event, is the same distinctive stage name as side A's 'Miro Kikola' with the 'Dj' prefix, with the 'K Kola' split a spacing variant; side A's Portugal event (16266) under 'Miro Kikola' further links the two sides by event country, so the evidence points to one artist."
+ }
+}

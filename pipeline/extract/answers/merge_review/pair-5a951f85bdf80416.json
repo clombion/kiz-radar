@@ -1,0 +1,13 @@
+{
+ "key_a": "p:sara@sara+valentim",
+ "key_b": "p:saraiacobacci",
+ "prompt": "f5df854e7dca41bb",
+ "model": "claude-haiku-5-5",
+ "answered_at": "2026-12-04T06:32:30+00:00",
+ "answered_by": "pipeline/extract/ask.py (Messages API), one pair",
+ "inputs": "5a951f85bdf80416",
+ "answer": {
+  "decision": "separate",
+  "rationale": "Side A is the bare first name 'Sara' with a partner 'valentim' and countries AO and IT, while side B is the full name 'Sara Iacobacci' appearing only in Italy and Spain with no partners; the only shared element is the common first name, which is weak evidence, and the Angola country and Valentim partner on side A point to a different person."
+ }
+}

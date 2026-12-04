@@ -169,7 +169,7 @@ event_id,event,start,waits_for,first_read,sales,page
 15790,KIZZ & PEACE II,2026-05-15,nothing,past,,
 15795,OKIZ FESTIVAL 2026 – ALL IN ONE – 9th Edition,2026-05-20,nothing,past,,https://www.billetweb.fr/okiz-festival-2026-9th-edition
 15800,ALMA BACHATA & KIZOMBA FESTIVAL 2026 – III EDITION,2026-05-21,nothing,past,,
-15805,"PuuXa Kizomba Festival, 2nd Edition",2026-05-22,nothing,past,,
+15805,"PuuXa Kizomba Festival, 3nd Edition",2027-05-21,nothing,none,,https://weeztix.shop/y72r8c7w
 15810,West Palm SBK Fest 2026,2026-05-22,nothing,past,,https://buytickets.at/westpalmsbkfest/1716979
 15815,OPEN SUMMER FESTIVAL 2026 SUMMER DREAMS,2026-05-20,nothing,past,,https://lasalsadelbaile.com/opensummerfestival26
 15823,Congrès VAMOS A BAILAR 2026,2026-05-22,nothing,past,,
@@ -333,7 +333,7 @@ event_id,event,start,waits_for,first_read,sales,page
 16698,Tokoos Kizomba Festival 2nd Edition,2026-10-16,nothing,past,,
 16703,Classy Urbankiz Festival,2026-10-16,nothing,past,,
 16708,FAZER ACONTECER III COMPETITION,2026-09-04,nothing,past,,
-16713,Makutano SBK Festival “2nd edition”,2026-12-18,nothing,current,,https://makutanosbkfestival.com/product-category/tickets/
+16713,Makutano SBK Festival “2nd edition”,2026-12-18,recipe_fix,current,,https://makutanosbkfestival.com/product-category/tickets/
 16718,Chi-Town World Dance Congress 2026,2026-10-16,nothing,past,,
 16723,Kizomba Festival London UK – Autumn Edition 2,2026-10-16,nothing,past,,
 16733,WEnd Kizomba Lille | ALL IN ONE | 23 au 25 Octobre,2026-10-23,nothing,past,,
@@ -344,18 +344,18 @@ event_id,event,start,waits_for,first_read,sales,page
 16758,PSBK Xpérience,2026-07-17,nothing,past,,
 16763,UTIMA KIZOMBA WEEKENDER 2026,2026-08-29,nothing,past,,
 16768,WKD Alliança DAKAR – Edition 4,2026-10-26,nothing,past,offline,
-16773,Morabeza Kizomba Festival 2026 – Cape Verde,2026-10-30,nothing,none,closed,
+16773,Morabeza Kizomba Festival 2026 – Cape Verde,2026-10-30,nothing,past,closed,
 16778,Kizomba Open Festival Madrid 2026- Official Event,2026-10-29,nothing,current,,https://www.kizzbee.com/product/kizomba-open-festival-2026-13th-edition/
 16784,Mapouka Kizz Festival,2026-10-29,nothing,past,none_found,
 16789,KIZOMBA QUEEN FESTIVAL PARADISE EDITION,2026-11-05,nothing,current,,https://www.tikoria.com/kqf
 16794,Queen City Dance Festival 2026,2026-10-30,nothing,current,,https://ticketscandy.com/e/13302/embed
 16804,CONEXÃO HALLOWEEN 2ème EDITION,2026-10-30,nothing,past,none_found,
-16810,BANGOLOGIA WORLD COMPETITION FESTIVAL,2026-11-27,nothing,none,closed,
-16815,Le Marathon d’Elité 6th Edition & Tarraxami,2026-11-06,nothing,none,offline,
-16820,WALF26 Winter Afro-Latin Festival 8th Edition,2026-11-06,nothing,not_needed,,https://buytickets.at/winterafrolatinfestivalwalf/1942461
+16810,BANGOLOGIA WORLD COMPETITION FESTIVAL,2027-02-19,nothing,none,closed,
+16815,Le Marathon d’Elité 6th Edition & Tarraxami,2026-11-06,nothing,past,offline,
+16820,WALF26 Winter Afro-Latin Festival 8th Edition,2026-11-06,nothing,past,,https://buytickets.at/winterafrolatinfestivalwalf/1942461
 16825,SKR kiz relax Celebraçao 3 weekender,2026-11-06,nothing,current,shop,https://my.weezevent.com/kiz-relax-weekender-celebracao-3
-16830,NXT ERA 2026,2026-11-06,nothing,none,offline,
-16835,Palanca Negra 2026 – 3ème édition,2026-11-06,nothing,none,shop,https://www.helloasso.com/associations/yetu-kina-semba/evenements/palanca-negra-2026-3eme-edition-2
+16830,NXT ERA 2026,2026-11-06,nothing,past,offline,
+16835,Palanca Negra 2026 – 3ème édition,2026-11-06,nothing,past,shop,https://www.helloasso.com/associations/yetu-kina-semba/evenements/palanca-negra-2026-3eme-edition-2
 16840,BALUMUKA – Prague Kizomba Festival,2026-11-05,nothing,current,,https://my.weezevent.com/balumuka-prague-kizomba-festival-2026
 16845,FLAVOURKIZZ KIZOMBA FESTIVAL 2026,2026-11-12,nothing,current,shop,https://shop.weeztix.com/10a7672c-d5eb-4edd-8b0b-0f6b11b8ca64?shop_code=v3xyq8zq
 16855,Iceland Social Dance – 17/19.April 2026,2026-04-17,nothing,past,,
@@ -365,12 +365,12 @@ event_id,event,start,waits_for,first_read,sales,page
 16875,Kiz & Coast 2026,2026-08-07,nothing,past,,
 16884,I Love Kizomba Sensual Festival Semba Festival “A Nossa Moda” 1st Edition,2026-11-06,nothing,current,,https://weeztix.shop/cnaqeexn
 16889,AURA KIZOMBA FESTIVAL III,2026-11-13,nothing,current,,https://my.weezevent.com/aurakizombafestivaliii
-16894,Kizomba & Semba Champions Festival 2026,2026-11-13,nothing,none,offline,
+16894,Kizomba & Semba Champions Festival 2026,2026-11-13,nothing,past,offline,
 16899,MULEMBA XANGOLA FESTIVAL,2026-11-13,nothing,current,,https://my.weezevent.com/mulembaxangola2026
 16904,PARIS KIZOMBA CONGRESS 2026,2026-11-19,nothing,current,shop,https://www.kizzbee.com/product/paris-kizomba-congress-2026/
 16909,KALUANDA KIZOMBA FESTIVAL 4° EDITION,2026-11-20,nothing,current,shop,https://www.goandance.com/en/event/8965/kaluanda-festival-2026-4th-edition
 16916,Malga Temptation Festival 2026 (Secret Oasis édition),2026-11-25,nothing,current,shop,https://www.goandance.com/en/event/8974/malaga-temptation-festival-2026-the-secret-oasis
-16922,AFRO GROOVE KIZ FESTIVAL OFFICIAL-PRAGUE,2026-11-26,nothing,not_needed,,https://my.weezevent.com/afro-groove-kiz
+16922,AFRO GROOVE KIZ FESTIVAL OFFICIAL-PRAGUE,2026-11-26,nothing,past,,https://my.weezevent.com/afro-groove-kiz
 16927,Chiangmai Afro-Latin Festival 2026 (5th edition),2026-11-27,nothing,current,shop,https://shop.weeztix.com/02f77c4a-0098-11ee-94ba-6a57c78572ab/tickets?shop_code=4f477m2q&event=b6fbc268-972c-45b8-937a-c4e0bb917cf8
 16958,Weekend Love To Dance,2026-05-09,nothing,past,,https://my.weezevent.com/weekender-love-to-dance
 16963,"POSA Urbankiz WEEKEND Riga, Last Edition",2026-06-05,nothing,past,,
@@ -412,29 +412,28 @@ event_id,event,start,waits_for,first_read,sales,page
 17474,AfroKiz Bangkok Edition 4,2026-10-30,nothing,past,closed,
 17476,Dance Affinity Festival Freiburg,2026-10-30,nothing,current,,https://my.weezevent.com/dance-affinity-2026
 17480,KasselKiz – Urban Kizomba Weekender In Kassel,2026-10-30,nothing,past,none_found,
-17489,Love To Dance 2 weekender,2026-11-20,nothing,none,none_found,
-17491,Vilnius Kizomba Reunion 2026,2026-11-20,nothing,none,,https://kizomba.lt/
+17491,Vilnius Kizomba Reunion 2026,2026-11-20,nothing,past,,https://kizomba.lt/
 17493,HOT ICE KIZ Festival 2026 11th edition,2026-11-26,nothing,current,,https://my.weezevent.com/hot-ice-kiz-festival-2026
 17497,"HER FREQUENCY – URBANKIZ, KIZOMBA, KONPA, AFRO WEEKENDER",2026-11-27,nothing,current,shop,https://www.kizztalk.de/event-details/her-frequency-weekender
 17500,SaBaKi – The Very Special Event,2026-11-27,nothing,current,,https://iwencik.pl/registrations/SaBaKi2026/EN
 17515,NANTES KIZOMBA FESTIVAL 2026,2026-12-04,nothing,current,,https://my.weezevent.com/nantes-kizomba-festival-2026
 17790,WOO KIZOMBA WEEKENDER,2026-07-17,nothing,past,,
-17830,KAMBAS – FROM EUROPE TO ANGOLA 7,2026-10-30,nothing,none,offline,
-17839,Over the Moon – Urban Kiz Weekender,2026-11-06,sales_open,none,not_yet,
+17830,KAMBAS – FROM EUROPE TO ANGOLA 7,2026-10-30,nothing,past,offline,
+17839,Over the Moon – Urban Kiz Weekender,2026-11-06,nothing,past,not_yet,
 17853,SaiGonLatinFestival,2026-12-03,nothing,current,shop,https://saigonlatinfestival.com/shop/
 17858,Connections Bali 2026,2026-07-15,nothing,past,,
 17881,Benidorm Beach Festival 2026,2026-08-27,nothing,past,,
 17891,LOVES KIZOMBA BYE BYE SUMMER 2026,2026-09-03,nothing,past,,
 17906,BomBalanço Kizomba Weekender,2026-09-11,nothing,past,,
 17927,"PASSADA MASTERS, Málaga Summerset",2026-09-18,nothing,past,,
-17946,PARIS KIZZ EXPERIENCE (Official Event),2026-12-10,nothing,current,,https://my.weezevent.com/paris-kizz-experience-festival
+17946,PARIS KIZZ EXPERIENCE (Official Event),2026-12-10,agent,disputed,,https://my.weezevent.com/paris-kizz-experience-festival
 17948,Zurich Kiz Connexion Christmas Edition,2026-12-18,nothing,current,shop,https://my.weezevent.com/zurich-kiz-connexion-christmas-edition-2
 17961,Confugo Xmas Gala 2026 – 11th Edition,2026-12-11,nothing,none,shop,https://www.tickettailor.com/events/salsaconfuego/1988978
 17965,Royal SBK Gala Happy New Year Bruxelles 2027,2026-12-31,sales_open,none,not_yet,
 17974,LYON NEW YEAR CELEBRATION – 3rd Edition,2026-12-30,nothing,current,,https://my.weezevent.com/lyon-new-year-celebration-edition-3
 18139,Festa do Semba 2026 – Rome,2026-09-25,nothing,past,,https://weeztix.shop/5qae8wkt
 18152,DAMA Kizomba Festival IV,2026-12-04,nothing,none,closed,
-18180,XVI Kizombéalo Valladolid,2026-11-06,nothing,not_needed,,
+18180,XVI Kizombéalo Valladolid,2026-11-06,nothing,past,,
 18213,Kizomba Sensação 2026 – Angola Edition – Luanda,2026-09-18,nothing,past,,
 18222,MAK Marathon Afro Kizomba – Sensual Edition 2026,2026-09-17,nothing,past,,
 18225,Badja Kiz Warsaw 2.0,2027-03-04,sales_open,none,not_yet,
@@ -447,17 +446,17 @@ event_id,event,start,waits_for,first_read,sales,page
 18287,L’Energie Weekender – 100% Kizomba / Konpa / Semba,2026-10-31,nothing,current,shop,https://my.weezevent.com/lenergie-100kizomba-konpa-semba
 18295,WOW4 – World Of Women Kizomba Weekender 2026,2026-12-04,nothing,current,,https://my.weezevent.com/world-of-women-4
 18297,Kizomba Rainbow Festival Nancy 2026,2026-12-10,nothing,current,,https://my.weezevent.com/rainbow-festival-nancy-2026
-18308,SAWILI Kizomba Weekender 2026 #SKW,2026-11-27,nothing,none,shop,https://www.helloasso.com/associations/association-sawili-events/evenements/billeterie
+18308,SAWILI Kizomba Weekender 2026 #SKW,2026-11-27,nothing,past,shop,https://www.helloasso.com/associations/association-sawili-events/evenements/billeterie
 18311,Neverending Kizomba Festival Barcelona 2026 – 8th Edition,2026-11-12,nothing,current,,https://www.kizzbee.com/product/neverending-kizomba-festival-barcelona-2026/
 18315,M.A.D Kizomba FLOW – Raizes AfroVibes 2026,2026-11-07,nothing,current,shop,https://my.weezevent.com/mad-kizomba-flow-r-a-i-z-e-s-a-f-r-o-v-i-b-e-s
 18317,PARIS KIZOMBA NYE 10th KIZOMBA – KOMPA – URBANKIZ – BACHATA,2026-12-30,agent,disputed,shop,https://my.weezevent.com/nye10
 18327,KTK Edition – RKF La Reunion 2026,2026-09-15,nothing,past,,
 18342,KARGA Kizomba Festival 2026,2026-09-18,nothing,past,,https://lasalsadelbaile.com/Karga2026
-18350,UrbanKiz Geneva 2026,2026-12-04,nothing,current,shop,https://my.weezevent.com/urbankig-geneva-2026
+18350,UrbanKiz Geneva 2026,2026-12-04,recipe_fix,current,shop,https://my.weezevent.com/urbankig-geneva-2026
 18359,Kiz&Sun Weekender Poitiers Edition 6,2026-12-18,nothing,current,,https://my.weezevent.com/kizsun-guest-poitiers-edition-6
 18362,Pure Kizzz Festival 2026,2026-12-04,nothing,current,shop,https://pure-kizzz.de/pure-kizzz-festival-2026/
 18365,Afro-Kizz Me Festival 2026,2026-10-03,nothing,past,,
-18371,Balkan Salsa-Bachata-Kizomba Congress 2026,2026-11-18,nothing,not_needed,,
+18371,Balkan Salsa-Bachata-Kizomba Congress 2026,2026-11-18,nothing,past,,
 18460,𝐔𝐦𝐨𝐣𝐚 𝐃𝐚𝐧𝐜𝐞 𝐅𝐞𝐬𝐭𝐢𝐯𝐚𝐥 𝐑𝐨𝐦𝐚𝐧𝐢𝐚 𝟐𝟎𝟐𝟔,2026-12-04,nothing,current,shop,https://www.billetweb.fr/umoja-dance-festival-romania-2026
 18470,Tukina Lisboa | Kizomba & Semba Festival Lisbon,2026-12-11,nothing,current,shop,https://www.eventbrite.pt/e/tukina-lisboa-4th-edition-11-to-14-dec-2026-tickets-1977918538593
 18473,Week End Kiz Me Five Nantes Official Event,2026-12-11,nothing,none,none_found,
@@ -476,7 +475,7 @@ event_id,event,start,waits_for,first_read,sales,page
 18660,PRAGUE KWANZA FESTIVAL 2027 – Official 9.edition,2027-02-11,nothing,current,shop,https://www.dizizid.com/events-registration/index.html?officeId=227&eventId=1192
 18663,𝑼𝑹𝑩𝑨𝑵 𝑲𝑰𝒁 𝑻𝑬𝑴𝑷𝑻𝑨𝑻𝑰𝑶𝑵 𝑭𝑬𝑺𝑻𝑰𝑽𝑨𝑳 𝑨𝑴 𝑩𝑶𝑫𝑬𝑵𝑺𝑬𝑬 4.𝑬𝑫𝑰𝑻𝑰𝑶𝑵,2027-01-29,nothing,none,none_found,
 18666,Prague GOLD KIZ TARRAXO FESTIVAL,2027-01-14,nothing,current,,https://www.fairplay.events/en/prague-gold-kiz-tarraxo-festival-2027-2027-f903/order/tickets
-18669,HAKUNA MATATA FESTIVAL – Sunshine Edition,2027-01-29,nothing,current,shop,https://www.billetweb.fr/hakuna-matata-sunshine-edition
+18669,HAKUNA MATATA FESTIVAL – Sunshine Edition,2027-01-29,recipe_fix,current,shop,https://www.billetweb.fr/hakuna-matata-sunshine-edition
 18671,2027 Alegria Festival Bordeaux édition 6******,2027-02-04,nothing,none,shop,https://www.helloasso.com/associations/latin-kiz-connection-lkc/evenements/alegria-festival-bordeaux-2027
 18674,❄️ SNOW TOUCH ❄️ SBK Festival,2027-02-05,nothing,none,none_found,
 18680,KIZZ KISS Festival 2027 – Love & Passion (Official),2027-02-11,nothing,current,shop,https://my.weezevent.com/kizz-kiss-festival-2027
@@ -504,7 +503,7 @@ event_id,event,start,waits_for,first_read,sales,page
 18763,ANGOLAN DANCES FESTIVAL 5TH EDITION-2027,2027-04-23,nothing,none,none_found,
 18766,KizzEssence All-in-One 2027,2027-07-15,nothing,not_needed,shop,https://www.tickettailor.com/events/kizzessence/2168005
 18786,SBK Ski By EVE DANCE 2027,2027-01-23,nothing,none,offline,
-18802,🎉☀️ OPEN SUMMER FESTIVAL 2027 ☀️🎉BEACH EDITION 🏖️,2027-05-19,nothing,current,shop,https://worldtickets.es/es/events/open-summer-festival-2027
+18802,🎉☀️ OPEN SUMMER FESTIVAL 2027 ☀️🎉BEACH EDITION 🏖️,2027-05-19,recipe_fix,current,shop,https://worldtickets.es/es/events/open-summer-festival-2027
 18804,TARRAXO SPRING LYON – 5TH EDITION – ALL IN ONE,2027-04-08,nothing,current,shop,https://my.weezevent.com/tarraxo-spring-lyon-5th-edition-all-in-one
 18806,BIG3 Festival,2027-02-18,nothing,current,shop,https://www.goandance.com/en/event/9217/big3-festival-2027
 18808,ATLANTIK CORAZON FESTIVAL 2027 ❤️ OCEAN KIZOMBA BEACH SALSA BACHATA,2027-04-22,nothing,current,shop,https://my.weezevent.com/atlantik-corazon-festival-2027
@@ -538,18 +537,18 @@ event_id,event,start,waits_for,first_read,sales,page
 18939,ITALY – RIMINI KIZOMBAFRO  MEET SALSA BACHATA I I M BACK,2027-02-12,nothing,none,none_found,
 18954,Amsterdam KizzArena Weekender 2026,2026-10-30,nothing,past,none_found,
 18960,13° Firenze Kizomba Salsa Bachata Festival 22 23 24 gennaio 2027,2027-01-22,nothing,not_needed,,
-18964,Glasgow Kizomba Festival 5.0,2026-11-06,nothing,not_needed,,
+18964,Glasgow Kizomba Festival 5.0,2026-11-06,nothing,past,,
 18971,SKS Sempre Kizomba Semba – 2ᵉ édition!,2027-03-12,nothing,current,,https://www.eventbrite.ca/checkout-external?eid=1986387397177
 18974,Welcome to Angola 11. Edition,2027-05-15,nothing,none,none_found,
-18977,All Stars Festival 2026 | 13th edition | All in 1 | Budapest,2026-11-05,nothing,not_needed,,
+18977,All Stars Festival 2026 | 13th edition | All in 1 | Budapest,2026-11-05,nothing,past,,
 18981,DONAUKIZZ KIZOMBA FESTIVAL 2027,2027-02-26,nothing,current,,https://my.weezevent.com/donaukizz
 18985,Victoria International Kizomba Festival 8th Edition,2027-04-02,nothing,current,shop,https://www.eventbrite.ca/e/8th-victoria-international-kizomba-festival-bachata-salsa-kizomba-konpa-tickets-1987025370372
 18995,ICELAND SOCIAL DANCE 2027,2027-04-15,nothing,none,offline,
 19010,Almaty Kizomba Congress 2027,2027-04-01,nothing,none,offline,
 19018,SWISS KIZOMBA MEETING #11 // 30-31 Oct & 1 Nov 2026,2026-10-30,nothing,past,,
 19026,KIZATOURS EXPERIENCE FESTIVAL 2027  | 10 YEARS ANNIVERSARY,2027-03-12,nothing,current,,https://my.weezevent.com/kizatours-experience-festival
-19033,KUOF 2026 – Kizomba & Urban Kiz Oslo Festival,2026-11-20,nothing,not_needed,,
-19037,NEW YEAR ESCAPE 2027 ALL IN ONE TOULOUSE,2026-12-31,nothing,current,shop,https://my.weezevent.com/new-year-escape-2027
+19033,KUOF 2026 – Kizomba & Urban Kiz Oslo Festival,2026-11-20,nothing,past,,
+19037,NEW YEAR ESCAPE 2027 ALL IN ONE TOULOUSE,2026-12-31,agent,disputed,shop,https://my.weezevent.com/new-year-escape-2027
 19041,MAGIC WINTER 2027 VIGO,2027-02-19,nothing,not_needed,,
 19048,Cultural social dance fest 2026,2026-11-06,nothing,current,shop,https://bachatacopenhagen.dk/events/cultural-social-dance-fest/
 19060,Stockholm Sensual Festival 2026,2026-10-29,nothing,current,shop,https://www.goandance.com/en/event/8959/stockholm-sensual-festival-2026-4th-edition
@@ -574,3 +573,4 @@ event_id,event,start,waits_for,first_read,sales,page
 19756,"14th Transilvania Salsa Fest, 2026 Cluj-Napoca",2026-11-19,nothing,current,shop,https://www.goandance.com/en/event/8976/transilvania-salsa-fest-2026-15th-edition
 19760,Tangier International Latin Festival 2027,2027-01-07,nothing,current,shop,https://www.tangierlatinfestival.com/packs
 19764,SalsaKizzes & Zouk Festival in Freiburg,2026-11-13,nothing,current,shop,https://www.kizzbee.com/product/salsakizzes-zouk-festival-in-freiburg/
+19765,Azembora Weekender,2026-12-04,page,none,,
