@@ -1,8 +1,9 @@
 name: Actions up to date
 
-# Once a month, fail naming each pinned action with a release at least two weeks old that the pin isn't on yet
-# (pinact). It changes nothing: a push of the Actions token can't change a workflow, and the repository takes no pull
-# requests, so a session updates them with `mise run update:actions` and commits to main.
+# Once a month, fail naming each pinned action with a release at least two weeks old that the pin isn't on yet: pinact
+# moves the pins in the job's own checkout, and the diff names them. It changes nothing in the repository: a push of the
+# Actions token can't change a workflow, and the repository takes no pull requests, so a session updates them with
+# `mise run update:actions` and commits to main.
 on:
   schedule:
     - cron: '23 4 9 * *'
@@ -23,6 +24,8 @@ jobs:
         with:
           install_args: pinact
       - name: Every pin on its latest release two weeks old
-        run: pinact run --update --min-age 14 --fix=false
+        run: |
+          pinact run --update --min-age 14
+          git diff --exit-code -- .github
         env:
           GITHUB_TOKEN: ${{ github.token }}   # the releases, read through the API
