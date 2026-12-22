@@ -1,6 +1,6 @@
 """What the tests stand in for: Claude's Messages API, as a client (ask.Client) answering each request with the next of
 its replies, as a real message of the SDK, or failing with the next error (Cut: mid-stream, once the message is billed),
-and keeping what it was asked; and a database, as the type of the memory
+and keeping what it was asked, and counting a request's tokens; and a database, as the type of the memory
 fixture (conftest.py); time.sleep, without the wait; and the claims, the tests' own."""
 
 import datetime as dt
@@ -11,7 +11,7 @@ from typing import Self
 
 import anthropic
 import httpx2
-from anthropic.types import Message, MessageParam, StopReason, TextBlock, Usage
+from anthropic.types import Message, MessageParam, MessageTokensCount, StopReason, TextBlock, Usage
 
 from pipeline.claims import SiteClaim
 from pipeline.db import Db
@@ -102,11 +102,19 @@ class Messages:
         self.replies = list(replies)
         self.asked: list[list[MessageParam]] = []  # each request's messages, as sent
         self.requests: list[dict[str, object]] = []  # the rest of each request: its model, system text, schema
+        self.count: int | Exception = INPUT_TOKENS  # what counting a request's tokens says
+        self.counted: list[dict[str, object]] = []  # each request counted, whole
 
     def stream(self, *, messages: list[MessageParam], **request: object) -> Stream:
         self.asked.append(list(messages))
         self.requests.append(request)
         return Stream(self.replies.pop(0))
+
+    def count_tokens(self, **request: object) -> MessageTokensCount:
+        self.counted.append(request)
+        if isinstance(self.count, Exception):
+            raise self.count
+        return MessageTokensCount(input_tokens=self.count)
 
 
 class Client:

@@ -34,11 +34,13 @@ from pipeline.records import (
     LogEntry,
     Maker,
     NoTickets,
+    NotRead,
     Proposed,
     Rate,
     Read,
     Refused,
     RepairAnswer,
+    RepairQuestion,
     Row,
     Snapshot,
     Spent,
@@ -152,15 +154,15 @@ def subject() -> Subject:
     return Subject('goandance', site(), recipe().hosts)
 
 
-def snapshot(api: object = None, text: str = HTML, *, opened: bool = False) -> Path:
-    """A snapshot of festival 7's page as read when its recipe broke: the page, and the API's answer, now listing the
-    tickets under 'tickets'; and the page as a browser opened it, when one did."""
+def snapshot(api: object = None, text: str = HTML, *, opened: bool = False, event_id: int = 7) -> Path:
+    """A snapshot of a festival's page, 7's by default, as read when its recipe broke: the page, and the API's answer,
+    now listing the tickets under 'tickets'; and the page as a browser opened it, when one did."""
     folder = data('') / 'kept'
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     _ = (folder / 'fetched-0.html').write_text(text, encoding='utf-8')
     _ = (folder / 'fetched-1.html').write_text(json.dumps(api or {'tickets': [TICKET]}), encoding='utf-8')
     kept = Snapshot(
-        event_id=7,
+        event_id=event_id,
         at=AT,
         page=PAGE,
         recipe=site().version,
@@ -604,19 +606,18 @@ def test_a_draft_the_check_refuses_leaves_the_proposal_that_waits(
 
 
 def test_the_question_shows_a_page_without_its_scripts_but_the_json_they_hold() -> None:
-    folder = data('') / 'kept'
-    folder.mkdir()
-    _ = (folder / 'page.txt').write_text('Tickets', encoding='utf-8')
-    _ = (folder / 'page.html').write_text(
-        '<head><style>p {}</style><script src="a.js"></script><script>ignore("me")</script>'
-        '<script type="application/ld+json">{"priceCurrency":"EUR"}</script></head><!-- a note --><p>Tickets</p>',
-        encoding='utf-8',
+    _ = snapshot(
+        opened=True,
+        text=(
+            '<head><style>p {}</style><script src="a.js"></script><script>ignore("me")</script>'
+            '<script type="application/ld+json">{"priceCurrency":"EUR"}</script></head><!-- a note --><p>Tickets</p>'
+        ),
     )
-    snap = Snapshot(event_id=7, at=AT, page=PAGE, recipe=site().version, fetched=(), address=PAGE, visible=False)
-    shown = tickets_repair.page_of(snap, folder)
-    assert shown is not None
+    page = tickets_repair.opened(7)
+    assert page is not None
     assert (
-        shown.html == '<head><script type="application/ld+json">{"priceCurrency":"EUR"}</script></head><p>Tickets</p>'
+        page.shown().html
+        == '<head><script type="application/ld+json">{"priceCurrency":"EUR"}</script></head><p>Tickets</p>'
     )
 
 
@@ -808,16 +809,21 @@ def test_a_models_unreadable_answer_is_held_to_its_quote(asked_site: Reader) -> 
     assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.UNREADABLE
 
 
-def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> None:
-    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, 0, 6_000_000)  # $120
-    client = Client()
-    with pytest.raises(SystemExit, match=r'gave no answer: budget: .*; nothing recorded$'):
-        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+def nothing_asked(client: Client) -> None:
+    """No request was made, and nothing kept of the question: no draft, repair or archived prompt."""
     assert client.messages.asked == []
     assert tickets_store.repairs('goandance') == []
     assert not tickets_repair.draft_path('goandance').exists()
     assert not data(prompt.ASKED).exists()
     asked_nothing_else()
+
+
+def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> None:
+    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, 0, 6_000_000)  # $120
+    client = Client()
+    with pytest.raises(SystemExit, match=r'gave no answer: budget: .*; nothing recorded$'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    nothing_asked(client)
 
 
 @pytest.mark.parametrize(
@@ -852,6 +858,96 @@ def test_a_site_whose_pages_no_browser_opened_is_not_asked_about(on_site: list[F
     with pytest.raises(SystemExit, match='to show the model'):
         tickets_repair.cmd_ask(memory(), 'goandance', (), client)
     assert client.messages.asked == []
+
+
+@pytest.fixture
+def five_on_site(asked_site: Reader, on_site: list[Festival]) -> Reader:
+    """goandance with festivals 1 to 5, each with its page opened, which failed in the order 4, 1, 5, 2, 3; and 6, which
+    failed last, with no page kept."""
+    failed_on = {4: 1, 1: 2, 5: 3, 2: 4, 3: 5, 6: 6}
+    on_site[:] = [
+        dataclasses.replace(
+            fest(read(row()), broken().model_copy(update={'at': AT + dt.timedelta(days=day)})), id=i, title=f'Fest {i}'
+        )
+        for i, day in sorted(failed_on.items())
+    ]
+    for i in range(1, 6):
+        _ = snapshot(opened=True, event_id=i)
+    return asked_site
+
+
+def test_a_question_shows_the_pages_of_the_three_festivals_that_failed_last(
+    five_on_site: Reader, on_site: list[Festival], capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = Client(reply(as_json(moved())))
+    tickets_repair.cmd_ask(five_on_site, 'goandance', (), client)
+    [[asked]] = client.messages.asked
+    q = RepairQuestion.model_validate_json(str(asked['content']))
+    assert [f.event_id for f in q.festivals if f.shown] == [2, 3, 5]
+    assert [f.event_id for f in q.festivals] == [1, 2, 3, 4, 5, 6]  # each still there, with its failure and tickets
+    assert [f.failure for f in q.festivals] == [f.log[-1] for f in on_site]
+    assert all(f.tickets for f in q.festivals)
+    [entry] = tickets_store.repairs('goandance')
+    assert [c.event_id for c in entry.checked] == [1, 2, 3, 4, 5]  # the check reads every page kept
+    _ = capsys.readouterr()
+    tickets_repair.cmd_draft(five_on_site, 'goandance', ())
+    out = capsys.readouterr().out
+    assert 'it shows the pages of 3 festivals, and the check also reads those of 1, 4, in ' in out
+    assert '; 6 have no snapshot of a page opened in a browser' in out
+
+
+def test_the_check_refuses_for_a_festival_whose_page_was_not_shown(five_on_site: Reader) -> None:
+    _ = snapshot({'elsewhere': [TICKET]}, opened=True, event_id=4)
+    client = Client(reply(as_json(moved())), reply(as_json(moved())))
+    with pytest.raises(SystemExit, match='goandance: refused'):
+        tickets_repair.cmd_ask(five_on_site, 'goandance', (), client)
+    assert '"event_id": 4' in str(client.messages.asked[1][-1]['content'])
+    [entry] = tickets_store.repairs('goandance')
+    assert isinstance(entry.outcome, Refused)
+    assert [(r.refusal, r.event_id) for r in entry.outcome.reasons if isinstance(r, NotRead)] == [
+        (RepairRefusal.NOT_READ, 4)
+    ]
+
+
+MOST_IN = 670_000  # the tokens in that, with 16,000 out, cost claude-opus-5-5's $3.00
+
+
+def test_a_request_past_its_limit_is_not_made_and_records_nothing(asked_site: Reader) -> None:
+    client = Client()
+    client.messages.count = MOST_IN + 12_500
+    with pytest.raises(SystemExit) as stopped:
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert stopped.value.code == (
+        'goandance: asking claude-opus-5-5 would cost about $3.05 (682,500 tokens in, 16,000 allowed out) for its '
+        'first request, more than the $3.00 it may; nothing asked or recorded; draft its recipe: '
+        'mise run tickets -- recipe draft goandance'
+    )
+    nothing_asked(client)
+    assert Spent.read() == []
+
+
+def test_a_request_whose_tokens_are_not_counted_is_not_made(asked_site: Reader) -> None:
+    client = Client()
+    client.messages.count = status_error(401)
+    with pytest.raises(SystemExit, match=r'not counted: structural: API error 401 .*; nothing recorded$'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    nothing_asked(client)
+    assert Spent.read() == []
+
+
+def test_a_request_at_its_limit_is_made_as_it_was_counted(
+    asked_site: Reader, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = Client(reply(as_json(moved())))
+    client.messages.count = MOST_IN
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    [counted], [messages], [request] = client.messages.counted, client.messages.asked, client.messages.requests
+    assert counted == {'messages': messages} | {k: v for k, v in request.items() if k != 'max_tokens'}
+    assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.PROPOSED]
+    assert (
+        'goandance: asking claude-opus-5-5, about $3.00 (670,000 tokens in, 16,000 allowed out) a request'
+        in capsys.readouterr().out
+    )
 
 
 def test_the_command_asks_through_claudes_client(asked_site: Reader, monkeypatch: pytest.MonkeyPatch) -> None:

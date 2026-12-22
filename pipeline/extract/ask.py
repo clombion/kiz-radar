@@ -32,7 +32,7 @@ from typing import Protocol, assert_never
 import anthropic
 import httpx2
 from anthropic import Omit, omit
-from anthropic.types import Message, MessageParam, OutputConfigParam, TextBlock, Usage
+from anthropic.types import Message, MessageParam, MessageTokensCount, OutputConfigParam, TextBlock, Usage
 from pydantic import ValidationError
 
 from pipeline import calls, export, records, spend
@@ -120,9 +120,14 @@ class Streams(Protocol):
         output_config: OutputConfigParam | Omit,
     ) -> AbstractContextManager[Stream]: ...
 
+    def count_tokens(
+        self, *, model: str, system: str, messages: list[MessageParam], output_config: OutputConfigParam | Omit
+    ) -> MessageTokensCount: ...
+
 
 class Client(Protocol):
-    """What the pipeline asks of a client of Claude's Messages API (anthropic.Anthropic): a streamed request."""
+    """What the pipeline asks of a client of Claude's Messages API (anthropic.Anthropic): a streamed request, and the
+    count of a request's tokens in, which makes none and is free."""
 
     @property
     def messages(self) -> Streams: ...
@@ -140,6 +145,31 @@ class Request:
     step: prompts.Name
 
 
+def output_config(prompt: Prompt) -> OutputConfigParam | Omit:
+    """What has structured outputs hold a reply to the prompt's schema as sent; nothing for a prompt that tells it."""
+    if not prompt.enforced:
+        return omit
+    return {'format': {'type': 'json_schema', 'schema': dict(prompt.sent_schema)}}
+
+
+def first(request: Request) -> list[MessageParam]:
+    """The messages of a question's first request."""
+    return [{'role': 'user', 'content': request.content}]
+
+
+def tokens_in(client: Client, request: Request) -> int | Declined:
+    """The tokens a question's first request takes in, as Claude's API counts them for its model; or why it did not."""
+    try:
+        return client.messages.count_tokens(
+            model=request.model,
+            system=request.prompt.instructions,
+            messages=first(request),
+            output_config=output_config(request.prompt),
+        ).input_tokens
+    except SDK_ERRORS as e:
+        return sdk_declined(e)
+
+
 def billed(stream: Stream) -> Usage | None:
     """The tokens a stream cut short was billed for so far; None when no message had started (nothing billed)."""
     try:
@@ -152,14 +182,13 @@ def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> 
     """One request's reply, in the ledger under its step whatever became of it; or why there is none."""
     if why := spend.spent():
         return Declined(CallCause.BUDGET, why)
-    enforced: OutputConfigParam = {'format': {'type': 'json_schema', 'schema': dict(request.prompt.sent_schema)}}
     try:
         with client.messages.stream(
             model=request.model,
             max_tokens=MAX_TOKENS,
             system=request.prompt.instructions,
             messages=messages,
-            output_config=enforced if request.prompt.enforced else omit,
+            output_config=output_config(request.prompt),
         ) as stream:
             try:
                 reply = stream.get_final_message()
@@ -180,7 +209,7 @@ def structured[R: Record | tuple[object, ...]](
     once check() finds no problems in it; or why there is none (pipeline/calls.py): it failed the checker twice (on a
     failure Claude gets the checker's lines and answers once more), it stopped short, the call failed, or the month's
     budget is spent, which is checked before each request. Every request goes in the ledger under its step."""
-    messages: list[MessageParam] = [{'role': 'user', 'content': request.content}]
+    messages = first(request)
     found: list[str] = []
     for attempt in (1, 2):
         match reply_to(client, request, messages):

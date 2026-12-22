@@ -72,12 +72,14 @@ mise run tickets -- recipe draft SITE --host H   # a new site: the hosts its pag
 ```
 
 `pipeline/tickets/drafts/recipe-SITE.prompt.md` is the repair prompt (`pipeline/tickets/prompts/recipe-repair.md`) and
-its question: the site's recipe, and for each festival on the site its latest failed read with its faults, the tickets
-of its latest read with rows, and its page as its snapshot holds it, without its scripts (but those holding JSON),
-styles and comments: the snapshot's folder has it whole. `recipe-SITE.asked.json` keeps the hosts the draft is for and
-the prompt, archived. `recipe-SITE.json` is the draft answer, prefilled with the recipe the page no longer fits: edit it
-into one that fits, or replace it with `{"answer": {"reason": ..., "quote": ...}}` when no recipe can read the site, the
-reason an `unreadable` state and the quote words of its page that show it.
+its question: the site's recipe, and for each festival on the site its latest failed read with its faults and the
+tickets of its latest read with rows. Three festivals at most, those with a page kept that failed last, also have that
+page as its snapshot holds it, without its scripts (but those holding JSON), styles and comments: the snapshot's folder
+has it whole. The others' `shown` is null, and `draft` names those whose page is kept: the check reads them all the
+same. `recipe-SITE.asked.json` keeps the hosts the draft is for and the prompt, archived. `recipe-SITE.json` is the
+draft answer, prefilled with the recipe the page no longer fits: edit it into one that fits, or replace it with
+`{"answer": {"reason": ..., "quote": ...}}` when no recipe can read the site, the reason an `unreadable` state and the
+quote words of its page that show it.
 
 A new site has no snapshot, and a draft that reads an address its snapshot never fetched (a widget's page the snapshot
 never opened, another API address) needs a new one: once the draft is a recipe,
@@ -160,9 +162,12 @@ page from the web, writes no recipe and accepts nothing.
 - **A call that gives no answer records nothing** (`pipeline/calls.py`: the month's budget spent, a bad key, a reply cut
   short), and `ask` fails saying which.
 
-The cost is mostly the pages': the question holds the HTML of every festival to come on the site, and a retry sends it
-again. A page of 400 KB is about $0.60 a request. Each request is in `pipeline/spend.csv` as `recipe_repair`, and none
-is made once the month's budget is spent ([Refreshing the events](refreshing-events.md)).
+The cost is mostly the pages', three at most, and a retry sends them again. Before it asks, `ask` has Claude's API count
+the request's tokens, which is free, and prints what the request would cost, with 16,000 tokens allowed for the answer
+and its thinking. When that is more than $3 (`MOST_USD` of `pipeline/tickets_repair.py`), it stops, naming the estimate
+and the limit, with nothing asked or recorded: the recipe is then drafted by an agent. The limit is the first request's;
+a retry, which also holds the first answer, costs a little more than it. Each request is in `pipeline/spend.csv` as
+`recipe_repair`, and none is made once the month's budget is spent ([Refreshing the events](refreshing-events.md)).
 
 ## The files a repair writes
 

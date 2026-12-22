@@ -13,15 +13,17 @@ model and a person, so that the recipe that reads the site's pages is one a chec
 The draft (tickets/drafts/recipe-SITE.json, not committed) is a records.RepairAnswer: a recipe for the site, prefilled
 with the one its pages no longer fit, or that no recipe can read it, why (an unreadable state) and words of its page
 that show it. Beside it, recipe-SITE.prompt.md is the repair prompt (pipeline/tickets/prompts/recipe-repair.md) and its
-question: the site's recipe, and for each festival on the site, its latest failed read and its faults (layout_fault),
-the tickets of its latest read with rows, and its page as its snapshot holds it, without its scripts; and
-recipe-SITE.asked.json what it asked (records.Drafted): the hosts of the site's pages, and the prompt, archived.
+question: the site's recipe, and for each festival on the site, its latest failed read and its faults (layout_fault) and
+the tickets of its latest read with rows; and, for SHOWN of them at most, those that failed last, its page as its
+snapshot holds it, without its scripts. The check reads every festival's snapshot, shown or not. recipe-SITE.asked.json
+is what it asked (records.Drafted): the hosts of the site's pages, and the prompt, archived.
 
 ask puts that question to MODEL (extract/ask.py, structured), whose answer is the site's draft, checked and recorded as
 propose does, by the model; a refused one is asked for once more with the check's refusals. It reads no page, and
 accepts nothing. A call that gives no answer (pipeline/calls.py: the month's budget spent, say) records nothing, for it
 made no candidate; its requests are in the ledger (pipeline/spend.py). A site none of whose snapshots holds a page
-opened in a browser is not asked about: its question would show the model none of its pages.
+opened in a browser is not asked about: its question would show the model none of its pages. Nor is one whose first
+request would cost more than MOST_USD, by its tokens as Claude's API counts them and OUTPUT_TOKENS of answer.
 
 The check (check) reads each festival's snapshot again by the draft (tickets_reading.Kept: no network), through the
 same reading as a live read, and refuses the draft, for each reason a repair_refusal state, or lists what it changes,
@@ -54,7 +56,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from itertools import zip_longest
+from itertools import islice, zip_longest
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
@@ -107,7 +109,6 @@ from pipeline.records import (
     RepairQuestion,
     ResellerChanged,
     Row,
-    Snapshot,
     SoldOutDropped,
     SymbolsChanged,
     TicketsGone,
@@ -128,6 +129,7 @@ from pipeline.tickets_store import (
     PROPOSED,
     RECIPE,
     SITES,
+    SNAPSHOTS,
     STANDING,
     Site,
     append,
@@ -142,6 +144,11 @@ from pipeline.tickets_store import (
 
 type Recipe = PageRecipe | ApiRecipe
 MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask asks
+SHOWN = 3  # the most festivals whose pages a repair's question shows
+MOST_USD = 3.0  # the most recipe ask's first request may cost, as estimated (estimate)
+# the tokens the estimate allows an answer and its thinking: a recipe is under 2,000, and ask.MAX_TOKENS, which a reply
+# may take, would be $1.28 of the $3 for an answer that never comes near it
+OUTPUT_TOKENS = 16_000
 FENCED = re.compile(r'(?s)\s*```(?:json)?\n(.*?)```\s*')  # a reply's JSON in a code fence
 # what of a page's HTML a repair's question leaves out: its scripts, but the JSON they hold, its styles and comments
 UNASKED = re.compile(
@@ -222,25 +229,50 @@ def last_failure(f: Festival) -> Failed | None:
     return next((e for e in reversed(f.log) if isinstance(e, Failed)), None)
 
 
-def page_of(snap: Snapshot, folder: Path) -> RepairPage | None:
-    """A snapshot's page as the browser rendered it, its HTML without what UNASKED leaves out; None when it opened
+class Opened(NamedTuple):
+    """A festival's page as its snapshot's browser opened it: the address it read, and its files."""
+
+    url: str
+    files: Archive
+
+    def shown(self) -> RepairPage:
+        """The page as a question shows it, its HTML without what UNASKED leaves out."""
+        return RepairPage(
+            url=self.url,
+            text=self.files.text.read_text(encoding='utf-8'),
+            html=UNASKED.sub('', self.files.html.read_text(encoding='utf-8')),
+        )
+
+
+def opened(event_id: int) -> Opened | None:
+    """The festival's page as its snapshot's browser opened it; None when it has no snapshot, or one that opened
     none."""
-    a = Archive(folder)
-    if snap.address is None or not a.html.exists():
+    if not (kept := snapshot(event_id)):
         return None
-    return RepairPage(
-        url=snap.address,
-        text=a.text.read_text(encoding='utf-8'),
-        html=UNASKED.sub('', a.html.read_text(encoding='utf-8')),
-    )
+    snap, folder = kept
+    a = Archive(folder)
+    return Opened(snap.address, a) if snap.address is not None and a.html.exists() else None
+
+
+def to_show(fs: Sequence[Festival]) -> dict[int, Opened]:
+    """The pages a question shows, by festival: of the festivals whose snapshot holds one, the SHOWN whose latest
+    failure is the most recent, any that never failed last."""
+
+    def recent(f: Festival) -> tuple[bool, float, int]:
+        failed = last_failure(f)
+        return failed is None, -failed.at.timestamp() if failed else 0, f.id
+
+    found = ((f.id, page) for f in sorted(fs, key=recent) if (page := opened(f.id)))
+    return dict(islice(found, SHOWN))
 
 
 def question(s: Subject, fs: Sequence[Festival]) -> RepairQuestion:
-    """The repair's question: the site's recipe and, for each festival on it, its latest failure, the tickets of its
-    latest read with rows and its page as its snapshot holds it."""
+    """The repair's question: the site's recipe and, for each festival on it, its latest failure and the tickets
+    of its latest read with rows, whether or not its page is among those shown (to_show): the check reads them all, and
+    a refusal names any of them."""
+    showing = to_show(on_site(fs, s.hosts))
 
     def asked(f: Festival, page: str) -> RepairFestival:
-        kept = snapshot(f.id)
         rows = with_rows(f.log)
         return RepairFestival(
             event_id=f.id,
@@ -249,7 +281,7 @@ def question(s: Subject, fs: Sequence[Festival]) -> RepairQuestion:
             tickets=tuple(QuestionTicket(key=r.key, name=r.name, price=r.price, sold_out=r.sold_out) for r in rows.rows)
             if rows
             else (),
-            shown=page_of(*kept) if kept else None,
+            shown=showing[f.id].shown() if f.id in showing else None,
         )
 
     return RepairQuestion(
@@ -558,6 +590,32 @@ def refused_lines(refused: Refused, text: str) -> list[str]:
     return [*(said('repair_refusal', x.refusal, x) for x in refused.reasons), *found]
 
 
+def request_of(a: Asking) -> ask.Request:
+    """The repair's question, as MODEL is asked it."""
+    return ask.Request(
+        MODEL, a.prompt, a.prompt.message(a.question), f'{a.subject.site} recipe_repair', 'recipe_repair'
+    )
+
+
+class Estimate(NamedTuple):
+    """What a repair's first request would cost: its tokens in, as Claude's API counts them, and in dollars, with
+    OUTPUT_TOKENS of answer."""
+
+    tokens: int
+    usd: float
+
+    def __str__(self) -> str:
+        return f'about ${self.usd:.2f} ({self.tokens:,} tokens in, {OUTPUT_TOKENS:,} allowed out)'
+
+
+def estimate(client: ask.Client, request: ask.Request) -> Estimate | Declined:
+    match ask.tokens_in(client, request):
+        case Declined() as d:
+            return d
+        case tokens:
+            return Estimate(tokens, spend.usd(request.model, tokens, OUTPUT_TOKENS))
+
+
 def model_draft(
     client: ask.Client, a: Asking, fs: Sequence[Festival], browsers: Browsers
 ) -> Outcome | Unanswered | Declined:
@@ -575,8 +633,7 @@ def model_draft(
         refused.append(got)
         return refused_lines(got.outcome, text)
 
-    request = ask.Request(MODEL, a.prompt, a.prompt.message(a.question), f'{site} recipe_repair', 'recipe_repair')
-    match ask.structured(client, request, check):
+    match ask.structured(client, request_of(a), check):
         case Declined(cause=CallCause.CHECKER):
             return refused[-1]
         case got:
@@ -807,10 +864,17 @@ def cmd_draft(db: sqlite_db.Reader, site: str, hosts: Sequence[str]) -> None:
     }
     recipe = json.loads(dumped_recipe(s.current.recipe)) | {'hosts': list(s.hosts)} if s.current else skeleton
     save_draft(a, json.dumps({'answer': recipe}, ensure_ascii=False, indent=2) + '\n')
-    unseen = [f.event_id for f in a.question.festivals if f.shown is None]
+    unseen = [f.event_id for f in a.question.festivals if not opened(f.event_id)]
+    unshown = [f.event_id for f in a.question.festivals if f.shown is None and f.event_id not in unseen]
     print(
         f'Fill {shown(draft_path(site))} following {shown(prompt_path(site))}: a recipe for {site}, or that '
         'none can read it'
+        + (
+            f'; it shows the pages of {SHOWN} festivals, and the check also reads those of '
+            f'{", ".join(map(str, unshown))}, in {shown(data(SNAPSHOTS))}/<id>/'
+            if unshown
+            else ''
+        )
         + (
             f'; {", ".join(map(str, unseen))} have no snapshot of a page opened in a browser: once the draft is a '
             f'recipe, run: mise run tickets -- recipe snapshot {site}'
@@ -885,7 +949,7 @@ def cmd_propose(db: sqlite_db.Reader, site: str, by: Maker) -> None:
 
 def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.Client) -> None:
     """Ask MODEL for the site's repair, and record the check of its answer as propose does (settle); when it gives
-    none, record nothing."""
+    none, or its first request would cost more than MOST_USD, record nothing."""
     fs = festivals(db, today())
     a = asking(site, hosts, fs)
     if all(f.shown is None for f in a.question.festivals):
@@ -893,6 +957,16 @@ def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.C
             f'{site}: none of its snapshots holds a page opened in a browser, to show the model; draft its recipe: '
             f'mise run tickets -- recipe draft {site}'
         )
+    match estimate(client, request_of(a)):
+        case Declined() as d:
+            sys.exit(f'{site}: the tokens of its question were not counted: {d.cause}: {d.why}; nothing recorded')
+        case cost if cost.usd > MOST_USD:
+            sys.exit(
+                f'{site}: asking {MODEL} would cost {cost} for its first request, more than the ${MOST_USD:.2f} it '
+                f'may; nothing asked or recorded; draft its recipe: mise run tickets -- recipe draft {site}'
+            )
+        case cost:
+            print(f'{site}: asking {MODEL}, {cost} a request')
     before = spend.month_usd()
     with Browsers() as browsers:
         o = model_draft(client, a, fs, browsers)
