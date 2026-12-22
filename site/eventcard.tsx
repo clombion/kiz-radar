@@ -1,27 +1,25 @@
-// The festival card used across the site: date, place, title, styles, highlights, a few names and the flight,
+// The festival card used across the site: date, place, title, styles, highlights, a few names, the pass and the way there,
 // opening in place to the full line-up and practical details. Rows come from festivals.ts (withDetails). Drawn by
 // Solid: a function of the festival and the card's options, its open state a signal, called by the views as they draw
 // their lists.
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { createMemo, createSignal, flush, For, Show } from 'solid-js';
 import { type Classes, own } from './bits.ts';
-import { today } from './days.ts';
 import { cardDetails, traitItems } from './details.tsx';
-import { cardUnpricedSaid, type Fare } from './fares.ts';
-import { type Festival, styleLine } from './festivals.ts';
-import { flightsButton, sought } from './flights.tsx';
+import { farthestAirport, type Festival, styleLine } from './festivals.ts';
+import { flightsButton, type Sought, sought } from './flights.tsx';
 import { artistHint } from './hints.ts';
 import { TRAITS } from './icons.ts';
 import { away, nowTag } from './marks.tsx';
-import { approximately, money, within } from './money.ts';
+import { money } from './money.ts';
 import { passesButton, riseNote } from './passes.tsx';
 import { Reported } from './placed.tsx';
 import { goingLine } from './plans.tsx';
 import { done } from './report.ts';
 import { artistHref } from './routes.ts';
 import { KEY, LINK } from './states.ts';
-import { calm, dayParts, flightsUrl, home, otherYear, place, transition } from './ui.ts';
-import { joined, type Key, linkOf, type Point, say, text } from './wording.ts';
+import { calm, dayParts, flightsUrl, home, km, otherYear, place, transition } from './ui.ts';
+import { joined, type Key, linkOf, type Point, text } from './wording.ts';
 
 // "23–25 Oct", or "30 Oct – 1 Nov" across a month end: the date is shown once, in the box
 function dateBox(start: string, end: string): JSX.Element {
@@ -46,95 +44,40 @@ function dateBox(start: string, end: string): JSX.Element {
   );
 }
 
-// a festival with a fare, so with a weekend: the fare its best airport's (fares.ts best)
-type Flown = Festival & { readonly depart: string; readonly fare: Extract<Fare, { readonly home: false }> };
-const flown = (e: Festival): e is Flown => e.depart !== null && e.fare !== null && !e.fare.home;
 // " · Compare flights ↗": the search of Google Flights for the festival's stay, to every airport it flies to, while
 // it has one (Festival search); read out with the festival's name and where it leads. Its separator ends the line
 // before it, never starts one.
-const compare = (e: Festival): JSX.Element =>
-  sought(e)
-    ? [
-        '\u00a0· ',
-        <a class="compare" href={flightsUrl(e.search.token)} target="_blank" rel="noopener" onClick={own()}>
-          Compare flights
-          <span class="visually-hidden">{` to ${e.title}, on Google Flights, new tab`}</span>
-          {away()}
-        </a>,
-      ]
-    : null;
-// where the flight lands, and how far on the festival is: " to Aberdeen, then 199 km"
-const after = (e: Flown): string[] => [` to ${e.fare.airport_city}`, e.fare.km > 30 ? `, then ${e.fare.km} km` : ''];
-// the search of its stay's flights, and every airport the festival can fly to, behind a button, while its weekend's
-// flight is still to take; a separator ends the line before it
-const options = (e: Festival): JSX.Element => [
-  compare(e),
-  sought(e) && e.options.length > 0 && !e.begun && e.phase === KEY.phase.AHEAD
-    ? ['\u00a0· ', flightsButton(e, today)]
-    : null,
+const SEP = '\u00a0· ';
+const compare = (e: Sought): JSX.Element => [
+  SEP,
+  <a class="compare" href={flightsUrl(e.search.token)} target="_blank" rel="noopener" onClick={own()}>
+    Compare flights
+    <span class="visually-hidden">{` to ${e.title}, on Google Flights, new tab`}</span>
+    {away()}
+  </a>,
 ];
-const cheap = (e: Flown) => within(e.fare.price, 'flight', 'cheap');
-// a line of the flight, muted: why there is no price for it
-const unpriced = (words: string | null, more: JSX.Element = null) => (
-  <p class={['flight', 'muted']}>
-    {words}
-    {more}
-  </p>
-);
-// What a card's flight line says: that its flight is not to take (its listing gone, started, or its phase's words);
-// that it is still to take with no fare, and why (unpriced: too far for our flight prices when the festival flies to no
-// airport, else what its airports' searches say, fares.ts cardUnpricedSaid), the words the map's legend names a city's
-// bubble by; that no flight is needed; or the fare.
-export type FlightLine =
-  | { readonly kind: 'left'; readonly words: string | null }
-  | { readonly kind: 'unpriced'; readonly words: string }
-  | { readonly kind: 'home' }
-  | { readonly kind: 'flown'; readonly e: Flown };
-// what a card says of a festival that flies to no airport, after its ✈
-export const tooFarSaid = (): string => `too far from ${home().city} for our flight prices`;
-export function flightLine(e: Festival): FlightLine {
-  if (e.phase === KEY.phase.GONE) return { kind: 'left', words: text('listing', e.listing) };
-  if (e.begun) return { kind: 'left', words: `✈ ${STARTED}` };
-  if (e.phase !== KEY.phase.AHEAD) return { kind: 'left', words: text('phase', e.phase) };
-  if (e.fare?.home === true) return { kind: 'home' };
-  if (flown(e)) return { kind: 'flown', e };
-  const [first, ...rest] = e.options;
-  return {
-    kind: 'unpriced',
-    words:
-      e.airport === null || e.airport === '' || first === undefined ? tooFarSaid() : cardUnpricedSaid([first, ...rest]),
-  };
-}
-// "✈ ~5 150 kr to Brussels, then 104 km · Compare flights ↗ · Flights · 3": a Fri→Mon return from home to the best of
-// the festival's airports (fares.ts best), and how far the festival is from it; Compare flights searches Google Flights
-// for its stay, through the day it flies out on, and Flights lists every airport it can fly to.
-function flight(e: Festival): JSX.Element {
-  const line = flightLine(e);
-  if (line.kind === 'left') return unpriced(line.words, compare(e));
-  if (line.kind === 'unpriced') return unpriced(`✈ ${line.words}`, options(e));
-  if (line.kind === 'home') return <p class={['flight', 'easy']}>{`In ${home().city}, no flight needed`}</p>;
+// What a card says of getting to its festival. One no longer to attend says why (its listing gone, or its phase's
+// words). One still to attend, in a city: "In Bergen, no flight needed" at home; else how far it is from the home
+// city, then, while its stay is still to fly out on, the search of its flights and the airports it flies to behind a
+// button: "✈ 1 297 km from Bergen · Compare flights ↗ · Getting there · 3". One within reach of no airport says so.
+function travel(e: Festival): JSX.Element {
+  if (e.phase === KEY.phase.GONE) return <p class={['flight', 'muted']}>{text('listing', e.listing)}</p>;
+  if (!e.upcoming) return <p class={['flight', 'muted']}>{text('phase', e.phase)}</p>;
+  if (e.airport === home().code) return <p class={['flight', 'easy']}>{`In ${home().city}, no flight needed`}</p>;
+  if (e.home_km === null) return null;
   return (
-    <p class={['flight', cheap(line.e) && 'easy']}>
-      {'✈ '}
-      <strong>{money(line.e.fare.price, 'EUR', { approx: true })}</strong>
-      {after(line.e)}
-      {options(line.e)}
+    <p class="flight">
+      {`✈ ${km(e.home_km)} from ${home().city}`}
+      {e.airport === null ? `${SEP}no airport within ${km(farthestAirport())}` : null}
+      {sought(e) ? [compare(e), e.options.length > 0 ? [SEP, flightsButton(e)] : null] : null}
     </p>
   );
 }
 
-// what a card says of the flight once its weekend's Friday-to-Monday return has left (Festival begun); its start what
-// the map's legend says of a city whose festivals' flights are not to take
-export const ALREADY_STARTED = 'already started';
-const STARTED = `${ALREADY_STARTED}, no flight priced`;
-
-// The foot's prices. With a pass price and a flight, the total first:
-//   Cost ~4 130 kr, without accommodation · price goes up 15 Dec
-//   1 670 kr full pass + ~2 460 kr flight to Stockholm, then 37 km
-// and once the festival is on, the pass alone: "1 240 kr full pass · already started, no flight priced".
-// The pass opens the passes quick view. With only one of the two, that one alone.
-// Without a price, why (price_status, in the words of pipeline/states.py): a link to the ticket page or to the
-// passes when its state renders as one.
+// The card's price: its full pass, or its package with a hotel, at today's tier, and when it goes up:
+//   🎟 Full pass from ~750 kr · price goes up 15 Jan
+// The pass opens the passes quick view. Without a price, why (price_status, in the words of pipeline/states.py): a
+// link to the ticket page or to the passes when its state renders as one. Under it, how to get there (travel).
 // a card's price is a button to the passes view, which opens over the page
 const passBtn = (e: Festival, words: string | null) => passesButton(e, 'pass-btn', words);
 function linked(e: Festival, words: string | null, link: string | null): JSX.Element {
@@ -157,54 +100,29 @@ const note = <P extends Point>(e: Festival, point: P, key: Key<P>) => (
 
 function prices(e: Festival): JSX.Element {
   const p = e.price;
-  if (p.point === 'price') return [note(e, 'price', p.key), flight(e)];
-  if (p.key === KEY.card_price.ENDED) return [note(e, 'card_price', p.key), flight(e)];
+  if (p.point === 'price') return [note(e, 'price', p.key), travel(e)];
+  if (p.key === KEY.card_price.ENDED) return [note(e, 'card_price', p.key), travel(e)];
   if (p.key === KEY.card_price.SOLD_OUT)
     return [
       <p class={['pass-price', 'muted']}>
         {'🎟 '}
         {passBtn(e, text('card_price', p.key, { pass: text('pass_kind', p.pass.kind) }))}
       </p>,
-      flight(e),
+      travel(e),
     ];
   const { now, key } = p;
-  const pass = passBtn(
-    e,
-    text('card_price', key, {
-      price: text('tier_today', now.state, { price: money(now.tier.amount, now.tier.currency) }),
-    }),
-  );
-  const rise = now.next ? ` · ${riseNote(now.next)}` : '';
-  const sum = e.trip === null ? null : approximately(e.trip);
-  if (sum === null)
-    return [
-      <p class="pass-price">
-        {'🎟 '}
-        {pass}
-        {rise}
-      </p>,
-      flight(e),
-    ];
   return [
-    <p class="cost">
-      {say('card_price', key, { sum: <strong>{say('tier_today', now.state, { price: sum })}</strong> }, 'cost')}
-      {rise}
-    </p>,
-    <p class="cost-parts">
-      {pass}
-      {e.begun ? ` · ${STARTED}` : ' + '}
-      {e.begun ? null : e.fare?.home === true || !flown(e) ? (
-        `no flight, in ${home().city}`
-      ) : (
-        <>
-          <strong class={cheap(e) ? 'easy' : undefined}>
-            {`${money(e.fare.price, 'EUR', { approx: true })} flight`}
-          </strong>
-          {after(e)}
-        </>
+    <p class="pass-price">
+      {'🎟 '}
+      {passBtn(
+        e,
+        text('card_price', key, {
+          price: text('tier_today', now.state, { price: money(now.tier.amount, now.tier.currency) }),
+        }),
       )}
-      {options(e)}
+      {now.next ? `${SEP}${riseNote(now.next)}` : null}
     </p>,
+    travel(e),
   ];
 }
 

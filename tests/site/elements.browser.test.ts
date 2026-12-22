@@ -102,10 +102,10 @@ async function searched(input: HTMLInputElement, typed: string): Promise<Element
 }
 
 test('a festival’s title with markup in it is shown as text, on its card and in the search', async () => {
-  await app.open(festivalsHref({ country: 'GB', reach: 'any' }));
+  await app.open(festivalsHref({ country: 'GB' }));
   const card = cardTitled(TITLE);
   expect(said(card.querySelector('h3'))).toBe(TITLE);
-  const flights = `Flights to ${TITLE}:`;
+  const flights = `Getting to ${TITLE}:`;
   expect(card.querySelector('.flights-btn')?.getAttribute('aria-label')?.slice(0, flights.length)).toBe(flights);
   expect(planted()).toBe(0);
   const { input } = searchOpened();
@@ -290,7 +290,7 @@ const PAGE = 30;
 const nextSays = (left: number) => (left > 0 ? `Show ${Math.min(PAGE, left)} more` : null);
 
 test('the festivals are shown 30 at a time, each page added to what is there; other festivals start over', async () => {
-  await app.open(festivalsHref({ when: 'year', reach: 'any' }));
+  await app.open(festivalsHref({ when: 'year' }));
   const n = countSaid();
   if (n <= PAGE) throw new Error(`${n} festivals in the coming year: the list needs more than ${PAGE}`);
   const [first] = cards();

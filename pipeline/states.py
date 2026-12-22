@@ -9,7 +9,7 @@ any (a genre's dance style). A State is one of them:
   disposition   what a consumer does with it: shows it on the card, in a view, as the card's note on why it has no
                 price, filters festivals by it without showing it, keeps it unshown, or waits for its owner
   wording       what a reader sees, or None where nothing is shown; {name} marks a value the site fills in
-  forms         the words other surfaces show for it, by name (a role's singular, the card's cost line)
+  forms         the words other surfaces show for it, by name (a role's singular, a next change in the passes view)
   owner         who acts on it, or None
   made_by       the producer of this state, when it is not the point's
   icon, link    how the site renders it: its icon (site/icons.ts), or a link to the ticket page or the passes view
@@ -586,16 +586,14 @@ ROWS = (
         'full_pass',
         'the card prices a full pass, at its tier today',
         CARD,
-        '{price} full pass',
-        forms={'cost': 'Cost {sum}, without accommodation'},
+        'Full pass {price}',
     ),
     S(
         'card_price',
         'package',
         'the card prices a package with a hotel, at its tier today',
         CARD,
-        '{price} package with hotel',
-        forms={'cost': 'Cost {sum}, hotel included'},
+        'Package with hotel {price}',
     ),
     S('card_price', 'sold_out', "the priced pass's tiers are all sold out", CARD, '{pass} sold out'),
     S(

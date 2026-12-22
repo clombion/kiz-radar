@@ -1,3 +1,3 @@
 // The site database these scripts are built for: a digest of its tables and views
 // (pipeline/build_site_db.py schema), written by mise run generate. A database of another: reload.
-export const SCHEMA = 'c69c43b05c8969cf';
+export const SCHEMA = '96d00f0364ec098d';

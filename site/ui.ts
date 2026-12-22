@@ -1,3 +1,4 @@
+import { grouped } from './currency.ts';
 // Formatting helpers shared by the views: dates, countries, the links to a search of Google Flights, the home city.
 import { today } from './days.ts';
 import { q, site, sql } from './db.ts';
@@ -66,6 +67,9 @@ export function dayRange(start: string, end: string): string {
   const { d1, m1, d2, m2 } = dayParts(start, end);
   return start === end ? `${d1} ${m1}` : m1 === m2 ? `${d1}–${d2} ${m1}` : `${d1} ${m1} – ${d2} ${m2}`;
 }
+
+// a distance, on one line: "1 297 km"
+export const km = (n: number): string => `${grouped(n)}\u00a0km`;
 
 // Flights leave from the home airport (the one pipeline/airports.csv marks home).
 export const home = () => site().home;

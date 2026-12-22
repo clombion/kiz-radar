@@ -157,14 +157,23 @@ test('the SQL page’s list of tables marks a view and says what a table holds',
   expect(named('artists')?.querySelector('p.small.muted')?.textContent.length).toBeGreaterThan(0);
 });
 
-// The admin's rule: the sources page promotes no one. It names no company a price is resold by (the fares' reseller,
-// nor any a ticket page sells through) and no model by its maker, in its words or its links.
+// The admin's rule: the sources page promotes no one. It names no company a ticket page sells through and no model by
+// its maker, in its words or its links.
 test('the sources page names no reseller and no model’s maker', async () => {
   await app.open(sourcesHref());
   const shown =
     `${main()?.textContent} ${[...(main()?.querySelectorAll('a') ?? [])].map((a) => a.href).join(' ')}`.toLowerCase();
-  expect(shown).toContain('a reseller’s');
   expect(['kiwi', 'claude', 'anthropic', ...resellers].filter((name) => shown.includes(name.toLowerCase()))).toEqual(
     [],
+  );
+});
+
+test('the sources page says where a festival’s flight links lead, and nothing of a flight price', async () => {
+  await app.open(sourcesHref());
+  const parts = [...(main()?.querySelectorAll('h3') ?? [])].map((h) => h.textContent);
+  expect(parts).toContain('Flight links');
+  expect(parts).not.toContain('Flight prices');
+  expect(main()?.textContent).toMatch(
+    /Each festival links to Google Flights for a return from \S.* on its days, to every airport it can fly to\./u,
   );
 });

@@ -1,17 +1,14 @@
 // The festivals the site works with, in the shape every card expects, and the small helpers the festival
 // views share.
 
-import { today } from './days.ts';
-import { freshDay, q, sql } from './db.ts';
-import { type Fare, fareOf, flightBegun, type Option, tripOf } from './fares.ts';
+import { freshDay, one, q, sql } from './db.ts';
 import { DANCES } from './finder.ts';
-import { convert, rounded } from './money.ts';
+import { money, shown } from './money.ts';
 import { priceToday } from './passes.tsx';
 import { type Goer, goersOf } from './plans.tsx';
-import type { PriceLine } from './pricing.ts';
-import { EVENT, type EventRow, num, opt, state, str } from './rows.ts';
+import { headline, type PriceLine } from './pricing.ts';
+import { EVENT, type EventRow, num, opt, str } from './rows.ts';
 import { KEY } from './states.ts';
-import { home } from './ui.ts';
 import { type Key, text } from './wording.ts';
 
 // A search of Google Flights for a festival's stay, from home: the day it flies out and the day it flies back, the
@@ -23,27 +20,54 @@ export interface Search {
   readonly airports: ReadonlyMap<string, string>; // each airport's token, by its code
 }
 
-// A festival as every card has it: its row with the airports it can fly to (options) and the best fare of theirs for
-// its weekend (fares.ts best), the search of its stay's flights while it is still to fly to (event_searches: none
-// once the day it flies out on has passed, nor for one at home, cancelled or no longer listed), the best-known names on its
-// line-up, its genres (event_stats: its description's and its kizomba-world tags), what its card says of its price
-// today (passes.tsx) and the trip: the card's pass plus the flight in the visitor's currency, null when either is
-// unknown or the pass has no price today; once its weekend's Friday-to-Monday return has left (begun, fares.ts
-// flightBegun), the trip is the pass alone (what the price filter and the order by price read too).
+// an airport a festival can fly to: where, and how far from the festival's city
+export interface Option {
+  readonly airport: string;
+  readonly name: string;
+  readonly city: string;
+  readonly km: number;
+}
+
+// a price to compare: the amount in the visitor's currency as the page shows it, and as it is written ("~750 kr")
+export interface Compared {
+  readonly amount: number;
+  readonly said: string;
+}
+const compared = (price: PriceLine): Compared | null => {
+  const tier = headline(price);
+  const amount = tier === null ? null : shown(tier.amount, tier.currency);
+  return tier === null || amount === null ? null : { amount, said: money(tier.amount, tier.currency) };
+};
+// the cheapest of some festivals' prices to compare, null when none has one
+export const cheapest = (of: readonly Pick<Festival, 'pass'>[]): Compared | null =>
+  of.reduce<Compared | null>(
+    (least, e) => (e.pass !== null && (least === null || e.pass.amount < least.amount) ? e.pass : least),
+    null,
+  );
+
+// A festival as every card has it: its row with the airports it can fly to (options), the search of its stay's flights
+// while it is still to fly to (event_searches: none once the day it flies out on has passed, nor for one at home,
+// cancelled or no longer listed), the best-known names on its line-up, its genres (event_stats: its description's and
+// its kizomba-world tags), what its card says of its price today (passes.tsx), and the price it is compared by (pass):
+// its full pass today (pricing.ts headline), null when it has none or no rate converts it.
 export type Festival = Omit<EventRow, 'features'> & {
-  readonly depart: string | null;
   readonly features: ReadonlySet<Key<'feature'>>;
   readonly promo: { readonly code: string; readonly offer: string | null } | null;
   readonly goers: readonly Goer[];
   readonly headliners: readonly { readonly id: number; readonly name: string }[];
   readonly styles: ReadonlySet<Key<'genre'>>;
-  readonly options: readonly Option[]; // every airport it can fly to, in their order, each with its fare for the weekend
+  readonly options: readonly Option[]; // every airport it can fly to but home's, in their order
   readonly search: Search | null;
-  readonly fare: Fare | null;
   readonly price: PriceLine;
-  readonly trip: number | null;
-  readonly begun: boolean; // its weekend's flight has left today: no flight is priced
+  readonly pass: Compared | null;
 };
+
+// how far from its city an airport a festival flies to can be, in km (pipeline/airports.py MAX_AIRPORT_KM)
+let farthest: number | undefined;
+export function farthestAirport(): number {
+  farthest ??= Number(one({ value: str }, sql`SELECT value FROM meta WHERE key = 'max_airport_km'`)?.value);
+  return farthest;
+}
 
 let cache:
   | {
@@ -68,51 +92,16 @@ function details() {
       [KEY.role.TEACHER, KEY.role.DJ],
     ))
       heads.set(r.event_id, [...(heads.get(r.event_id) ?? []), { id: r.id, name: r.display_name }]);
-    // each festival's airports, in their order (event_airports rank: the one its search compares them in), with the
-    // fare and the last search of its weekend; home is none
+    // each festival's airports, in their order (event_airports rank: the one its search compares them in); home is
+    // none
     const options = new Map<number, Option[]>();
-    for (const r of q(
-      {
-        event_id: num,
-        airport: str,
-        name: str,
-        city: str,
-        km: num,
-        price: opt(num),
-        back: opt(str),
-        stops_out: opt(num),
-        stops_back: opt(num),
-        resold: opt(str),
-        transfer_price: opt(num),
-        transfer_airlines: opt(str),
-        fetched: opt(str),
-        checked: opt(str),
-        standing: opt(state('fare_standing')),
-      },
-      sql`SELECT ea.event_id, ea.airport, a.name, a.city, ea.km, f.price, f.return AS back, f.stops_out, f.stops_back,
-        f.resold, f.fetched_at AS fetched, s.searched_at AS checked, s.standing, t.price AS transfer_price,
-        t.airlines AS transfer_airlines
-      FROM event_airports ea JOIN events e ON e.id = ea.event_id JOIN airports a ON a.code = ea.airport
-        LEFT JOIN fares f ON f.airport = ea.airport AND f.depart = e.weekend_friday
-        LEFT JOIN fare_searches s ON s.airport = ea.airport AND s.depart = e.weekend_friday
-        LEFT JOIN fare_transfers t ON t.airport = ea.airport AND t.depart = e.weekend_friday
+    for (const { event_id, ...at } of q(
+      { event_id: num, airport: str, name: str, city: str, km: num },
+      sql`SELECT ea.event_id, ea.airport, a.name, a.city, ea.km
+      FROM event_airports ea JOIN airports a ON a.code = ea.airport
       WHERE a.home = 0 ORDER BY ea.event_id, ea.rank`,
-    )) {
-      const { event_id, price, back, stops_out, stops_back, resold, fetched, standing, ...rest } = r;
-      const { transfer_price, transfer_airlines, ...at } = rest;
-      const transfer =
-        transfer_price === null || transfer_airlines === null
-          ? null
-          : { price: transfer_price, airlines: transfer_airlines };
-      const stops = { out: stops_out, back: stops_back };
-      const fare = price === null || back === null || fetched === null ? null : { price, back, stops, resold, fetched };
-      options.set(event_id, [
-        ...(options.get(event_id) ?? []),
-        // the build writes a row for every weekend to come of a festival listed and not cancelled; one with none (its
-        // flight has left, or its festival is unlisted or cancelled) has no standing to say: not asked
-        { ...at, fare, transfer, standing: standing ?? KEY.fare_standing.NOT_ASKED },
-      ]);
-    }
+    ))
+      options.set(event_id, [...(options.get(event_id) ?? []), at]);
     const promos = new Map(
       q({ event_id: num, code: str, offer: opt(str) }, sql`SELECT event_id, code, offer FROM event_promos`).map((p) => [
         p.event_id,
@@ -154,24 +143,18 @@ export function withDetails(rows: readonly EventRow[]): Festival[] {
   const { heads, options, promos } = details();
   const sought = searches();
   return rows.map((e) => {
-    const flies = options.get(e.id) ?? [];
-    const fare = fareOf(e, home().code, flies),
-      price = priceToday(e),
-      begun = flightBegun(e.weekend_friday, today());
+    const price = priceToday(e);
     return {
       ...e,
-      depart: e.weekend_friday,
       features: new Set(e.features),
       promo: promos.get(e.id) ?? null,
       goers: goersOf(e.id),
       headliners: heads.get(e.id) ?? [],
       styles: new Set(e.genres),
-      options: flies,
+      options: options.get(e.id) ?? [],
       search: sought.get(e.id) ?? null,
-      fare,
       price,
-      trip: tripOf('now' in price ? price.now.tier : null, fare, { convert, rounded }, begun),
-      begun,
+      pass: compared(price),
     };
   });
 }

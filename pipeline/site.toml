@@ -1,0 +1,19 @@
+# What the admin sets of the site, read by the build (pipeline/site_settings.py).
+
+# Whether the site shows flight prices. "off": the build publishes no fare, and the site is the design without them.
+flight_prices = "off"
+
+# The price steps of a full pass, a fixed amount in each currency the site shows, never converted from another: a
+# cheap pass costs less than cheap, a reasonable one less than fair. Cheap keeps about nine festivals a year, enough
+# for a dancer on a small budget; fair leaves out the dearer group, which starts at about 1 280 kr.
+[pass_steps.NOK]
+cheap = 700
+fair = 1200
+
+[pass_steps.EUR]
+cheap = 70
+fair = 110
+
+[pass_steps.USD]
+cheap = 75
+fair = 120

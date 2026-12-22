@@ -267,6 +267,8 @@ LITERALS = {
     frozenset({'first_read', 'merge_review'}),  # the prompts that are no pass, prompt.Name
     frozenset({'ro', 'rw', 'rwc'}),  # SQLite's open modes, db.opened
     frozenset({'ro', 'rw'}),  # the export's, which no step creates, export.opened
+    frozenset({'off'}),  # whether the site shows flight prices, site_settings.Settings
+    frozenset({'NOK', 'EUR', 'USD'}),  # the currencies the site shows, site_settings.Currency
     frozenset({'pages', 'models'}),  # the parts of the tickets run, which the Action makes apart, tickets.Part
     frozenset(p.name for p in states.POINTS),  # the points' names, enums.Point
     # each claim's field, its discriminator (claims)

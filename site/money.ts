@@ -1,7 +1,7 @@
 // Prices in the visitor's currency: kroner, or euros or dollars when the address says ?cur=eur or ?cur=usd (the footer
 // switches it, shell.tsx). Amounts in another currency are converted with the rates table and marked "~" (currency.ts).
 import { type Currency, isCurrency, pricesIn } from './currency.ts';
-import { q, sql } from './db.ts';
+import { q, site, sql } from './db.ts';
 import { num, str } from './rows.ts';
 
 const asked = new URLSearchParams(location.search).get('cur')?.toUpperCase();
@@ -14,4 +14,4 @@ const rate = (c: string): number | undefined => {
   );
   return rates.get(c);
 };
-export const { convert, step, within, rounded, approximately, money } = pricesIn(currency, rate);
+export const { shown, step, under, money } = pricesIn(currency, rate, () => site().pass_steps[currency]);

@@ -1,8 +1,8 @@
 """The festival weekends, and what the fare history (pipeline/fare_store.py) says of each: the weekends a trip from
 home leaves on, to the airports a festival can fly to (weekends_of); each one's standing, the one rule of what its
-searches from home say of its fare, which the searching (pipeline/fares.py), the build and the site read (standing);
-and the fare the site shows for it (current). What the build reads of the fares, apart from the searching, whose
-dependency group the build has not.
+searches from home say of its fare, which the searching (pipeline/fares.py) reads (standing); and the fare a site
+that shows flight prices has for it (current): the site shows none (pipeline/site.toml). Apart from the searching, whose
+dependency group a build has not.
 """
 
 import datetime as dt
@@ -148,8 +148,8 @@ class Standing:
 
     @property
     def searched(self) -> Search | None:
-        """The search of Google's its state is of, which the site says the weekend was checked by; none when no search
-        taught one."""
+        """The search of Google's its state is of, by which the weekend was checked; none when no search taught
+        one."""
         return self.answer.google if self.answer is not None else None
 
 
@@ -189,9 +189,9 @@ class Priced:
 
 @dataclass(frozen=True)
 class Current:
-    """A festival weekend as the site shows it: where and when, its standing; the card's fare, the cheapest offer on
-    one ticket of the search its standing is of (priced_by); and the reseller's cheapest self-transfer asked with that
-    search, when it is cheaper than that fare or there is none, which its Flights add."""
+    """A festival weekend as its searches leave it: where and when, its standing; its fare, the cheapest offer on one
+    ticket of the search its standing is of (priced_by); and the reseller's cheapest self-transfer asked with that
+    search, when it is cheaper than that fare or there is none."""
 
     airport: str
     friday: dt.date

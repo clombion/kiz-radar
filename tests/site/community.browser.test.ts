@@ -66,7 +66,7 @@ const app = await startSite({
     });
     planted(db, MAJA_RIGA, { added: [['Maja', RIGA]] });
     planted(db, MAJA_JULY, { added: [['Maja', KIZZESSENCE]] });
-    pinFestival(db, [KIZZESSENCE, 'KizzEssence All-in-One', '2027-07-15', '2027-07-18', 'Cologne', 'DE', '2027-07-16']);
+    pinFestival(db, [KIZZESSENCE, 'KizzEssence All-in-One', '2027-07-15', '2027-07-18', 'Cologne', 'DE', 1010]);
     planted(db, TWO_ANNAS, {
       added: [
         ['Anna', KUOF],

@@ -234,11 +234,19 @@ export function movedAway(db: Database, kept: readonly number[]): void {
   if (there !== kept.length) throw new Error(`festivals ${kept.join(', ')}: ${there} of them in the data`);
   const others = counted(db, 'SELECT count(*) FROM events', []) - kept.length;
   db.run(
-    `UPDATE events SET start_date = '2031-01-03', end_date = '2031-01-05', weekend_friday = '2031-01-03',
-     back_day = '2031-01-06' WHERE id NOT IN (SELECT value FROM json_each(?))`,
+    `UPDATE events SET start_date = '2031-01-03', end_date = '2031-01-05', back_day = '2031-01-06'
+     WHERE id NOT IN (SELECT value FROM json_each(?))`,
     [ids],
   );
   wrote(db, others, `every festival but ${kept.join(', ')} moved to 2031`);
+}
+
+// Every festival but those kept no longer listed: in no list, and in no country's count.
+export function listedAlone(db: Database, kept: readonly number[]): void {
+  const ids = JSON.stringify(kept);
+  const there = counted(db, 'SELECT count(*) FROM events WHERE id IN (SELECT value FROM json_each(?))', [ids]);
+  if (there !== kept.length) throw new Error(`festivals ${kept.join(', ')}: ${there} of them in the data`);
+  db.run('UPDATE events SET listing = ? WHERE id NOT IN (SELECT value FROM json_each(?))', [KEY.listing.GONE, ids]);
 }
 
 // A festival's price: one full pass, for one person, at the amount given in a currency, on sale with no window (its
@@ -333,78 +341,29 @@ export function flies(db: Database, event: number, airports: readonly (readonly 
 // has.
 export function fliesToNone(db: Database, event: number, near: string): void {
   db.run('UPDATE events SET airport = ?, airport_km = 30 WHERE id = ?', [near, event]);
-  wrote(db, 1, `festival ${event} near ${near}`);
+  grounded(db, event, `near ${near}`);
+}
+// a festival placed, as said, with no airport to fly to and no search
+function grounded(db: Database, event: number, placed: string): void {
+  wrote(db, 1, `festival ${event} ${placed}`);
   unsearched(db, event);
   db.run('DELETE FROM event_airports WHERE event_id = ?', [event]);
 }
 
-// What the searches of an airport say of a weekend, as the build writes it: its standing (pipeline/fare_weekends.py),
-// when the search that says it ran (null when none says one: not asked, or asked with no answer), the return fare it
-// found (its price in euros, its stops out, and the airlines a reseller's price is theirs), and a cheaper trip on
-// separate tickets.
-export interface Searched {
-  readonly airport: string;
-  readonly at: string | null;
-  readonly standing: Key<'fare_standing'>;
-  readonly fare?: { readonly price: number; readonly stops: number; readonly resold?: string };
-  readonly transfer?: { readonly price: number; readonly airlines: string };
+// A festival within reach of no airport: near none, flying to none, with no search.
+export function nearNoAirport(db: Database, event: number): void {
+  db.run('UPDATE events SET airport = NULL, airport_km = NULL WHERE id = ?', [event]);
+  grounded(db, event, 'near no airport');
 }
 
-// A weekend's flights, by its Friday, at the airports named: every fare, search and self-transfer there replaced by
-// the searches given, each returning on the Monday. The Friday is a festival's weekend Friday,
-// else no page shows the flights.
-export function weekend(
-  db: Database,
-  depart: string,
-  airports: readonly string[],
-  searched: readonly Searched[],
-): void {
-  if (
-    counted(db, "SELECT strftime('%w', ?) = '5' AND EXISTS (SELECT 1 FROM events WHERE weekend_friday = ?)", [
-      depart,
-      depart,
-    ]) !== 1
-  ) {
-    throw new Error(`the weekend of ${depart}: no festival's weekend Friday`);
-  }
-  const codes = JSON.stringify(airports);
-  const known = counted(db, 'SELECT count(*) FROM airports WHERE code IN (SELECT value FROM json_each(?))', [codes]);
-  if (known !== airports.length) throw new Error(`the airports ${airports.join(', ')}: ${known} of them in the data`);
-  for (const table of ['fares', 'fare_searches', 'fare_transfers'])
-    db.run(`DELETE FROM ${table} WHERE depart = ? AND airport IN (SELECT value FROM json_each(?))`, [depart, codes]);
-  for (const { airport: code, at, standing, fare, transfer } of searched) {
-    const what = `the search of ${code} for the weekend of ${depart}`;
-    if (!airports.includes(code)) throw new Error(`${what}: ${code} is none of the airports named`);
-    if ((fare !== undefined) !== (standing === KEY.fare_standing.PRICED))
-      throw new Error(`${what}: a fare exactly when it stands priced`);
-    const taught = standing !== KEY.fare_standing.NOT_ASKED && standing !== KEY.fare_standing.UNANSWERED;
-    if ((at !== null) !== taught) throw new Error(`${what}: a time exactly when a search said its standing`);
-    db.run('INSERT INTO fare_searches (airport, depart, standing, searched_at) VALUES (?, ?, ?, ?)', [
-      code,
-      depart,
-      standing,
-      at,
-    ]);
-    wrote(db, 1, what);
-    if (fare !== undefined) {
-      db.run(
-        `INSERT INTO fares (airport, depart, return, price, fetched_at, stops_out, stops_back, resold)
-         VALUES (?, ?, date(?, '+3 days'), ?, ?, ?, NULL, ?)`,
-        [code, depart, depart, fare.price, at, fare.stops, fare.resold ?? null],
-      );
-      wrote(db, 1, `${what}: its fare`);
-    }
-    if (transfer !== undefined) {
-      db.run('INSERT INTO fare_transfers (airport, depart, price, fetched_at, airlines) VALUES (?, ?, ?, ?, ?)', [
-        code,
-        depart,
-        transfer.price,
-        at,
-        transfer.airlines,
-      ]);
-      wrote(db, 1, `${what}: its self-transfer`);
-    }
-  }
+// A festival in the home city: near the home airport, with no search, as the build writes none to home.
+export function atHome(db: Database, event: number): void {
+  db.run(
+    'UPDATE events SET airport = (SELECT code FROM airports WHERE home = 1), airport_km = 5, home_km = 0 WHERE id = ?',
+    [event],
+  );
+  wrote(db, 1, `festival ${event} at home`);
+  unsearched(db, event);
 }
 
 // The database of another build than the summary's (site.json): the page refuses it, as mid-update.

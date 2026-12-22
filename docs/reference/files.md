@@ -45,3 +45,9 @@ one.
 | `pipeline/prompts/asked/<hash>.md` | — | the text of every prompt an answer or a read followed |
 | `claims/<digest>.json` | `MergeClaim`, `HomeClaim`, `BookingClaim`, `SiteClaim`, `PlaceClaim`, `CityClaim` | an admin's claim (the claims submodule) |
 | `pipeline/proposals/<digest>.json` | `CityClaim` | the research session's claim, of the model channel, which an admin's claim overrides |
+
+## Settings
+
+| File | Record | It is |
+| -- | -- | -- |
+| `pipeline/site.toml` | `Settings` | The site's settings: flight prices off (the one position: the build publishes no fare), and a full pass's price steps in every currency the site shows. |

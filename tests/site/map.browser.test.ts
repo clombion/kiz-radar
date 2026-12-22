@@ -1,16 +1,26 @@
 // The map's bubbles, one per city by its key: three festivals in Kizburg, whose listings spell it three ways, and two
 // cities of one name, Springfield, one festival in each; the cities the test's own, in Germany. The page names a
 // festival's city by its row of cities, so the spellings are data a visitor's page meets rather than words it shows;
-// the two Springfields alone tell a city's key from its name. Three more cities have a festival each with no fare, for
-// a reason of its own: Yetby's airport not searched for its weekend, Nulby's with no flight that weekend, and Farby's
-// festival flying to no airport.
+// the two Springfields alone tell a city's key from its name. Four more cities have a festival each, for the legend of
+// pass prices (the steps of pipeline/site.toml, in kroner: cheap under 700, reasonable under 1 200): Lowby's full pass
+// at 690 kr, Midby's at 700 kr, Topby's at 1 200 kr, and Yetby's with no price yet.
 import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { cityOnMapHref, festivalsHref, mapHref } from '../../site/routes.ts';
-import { KEY } from '../../site/states.ts';
 import { startSite } from './app.ts';
-import { ALBANIA, CLOUDKIZ, GLASGOW, HOT_ICE, KUOF, KWANZA, PARIS, PRAGUE_GOLD, titleOf } from './community.fixture.ts';
-import { city, flies, fliesToNone, inCity, unpriced, weekend } from './planted.ts';
+import {
+  ALBANIA,
+  CLOUDKIZ,
+  GLASGOW,
+  HOT_ICE,
+  KUOF,
+  KWANZA,
+  PARIS,
+  PRAGUE_GOLD,
+  RIGA,
+  titleOf,
+} from './community.fixture.ts';
+import { city, inCity, priced, unpriced } from './planted.ts';
 import { said } from './seen.ts';
 
 const app = await startSite({
@@ -24,25 +34,17 @@ const app = await startSite({
     inCity(db, HOT_ICE, 'kizburg-de', 'KIZBURG');
     inCity(db, KWANZA, 'springfield-de', 'Springfield');
     inCity(db, CLOUDKIZ, 'springfield-2-de', 'Springfield');
-    for (const [id, key, name, lat] of [
-      [PARIS, 'yetby-de', 'Yetby', 53.5],
-      [PRAGUE_GOLD, 'nulby-de', 'Nulby', 51.5],
-      [ALBANIA, 'farby-de', 'Farby', 49.5],
+    for (const [id, key, name, lat, amount] of [
+      [PARIS, 'lowby-de', 'Lowby', 53.5, 690],
+      [PRAGUE_GOLD, 'midby-de', 'Midby', 51.5, 700],
+      [ALBANIA, 'topby-de', 'Topby', 49.5, 1200],
+      [RIGA, 'yetby-de', 'Yetby', 47.5, null],
     ] as const) {
       city(db, key, { name, country: 'DE', at: [lat, 10.5] });
       inCity(db, id, key, name);
-      unpriced(db, id);
+      if (amount === null) unpriced(db, id);
+      else priced(db, id, amount, 'NOK');
     }
-    flies(db, PARIS, [['GLA', 11]]);
-    weekend(db, '2026-11-20', ['GLA'], [{ airport: 'GLA', at: null, standing: KEY.fare_standing.NOT_ASKED }]);
-    flies(db, PRAGUE_GOLD, [['GLA', 11]]);
-    weekend(
-      db,
-      '2027-01-15',
-      ['GLA'],
-      [{ airport: 'GLA', at: '2026-10-30T06:00:00+00:00', standing: KEY.fare_standing.NO_FLIGHT }],
-    );
-    fliesToNone(db, ALBANIA, 'GLA');
   },
 });
 
@@ -113,30 +115,25 @@ async function legendOf(name: string, day: Day): Promise<(string | undefined)[]>
     })
     .map((s) => said(s));
 }
-// why a city's card has no fare, as its flight line says it, from its panel
-async function whyNoFare(key: string, day: Day): Promise<string | undefined> {
-  await app.open(cityOnMapHref(key), day);
-  return said(document.querySelector('main .panel-cards .festival-card .flight'))
-    ?.replace(/^✈ /u, '')
-    .replace(/ · Compare flights ↗(?: · Flights · \d+)?$/u, '');
-}
-
-test('the legend of fares names each bubble with none the way its card says why', async () => {
+test('the legend of pass prices names each bubble by its cheapest full pass, in the steps of the visitor’s currency', async () => {
   await app.open(mapHref());
-  // the home city, as the legend's title names it
-  const home = said(document.querySelector('.map-legend strong'))?.replace(/^Cheapest flight from /u, '');
-  const FAR = `too far from ${home ?? ''} for our flight prices`;
+  expect(said(document.querySelector('.map-legend strong'))).toBe('Cheapest full pass');
   const bands = [...document.querySelectorAll('.map-legend span:not(.size)')].map((s) => said(s));
-  expect(bands.slice(-4)).toEqual(['no flight price yet', 'no flight that weekend', FAR, 'already started']);
-  for (const [key, name, day, why, band] of [
-    ['yetby-de', 'Yetby', '2026-11-01', 'no flight price yet', 'no flight price yet'],
-    ['nulby-de', 'Nulby', '2026-11-01', 'no flight that weekend', 'no flight that weekend'],
-    ['farby-de', 'Farby', '2026-11-01', FAR, FAR],
-    ['yetby-de', 'Yetby', '2026-11-21', 'already started, no flight priced', 'already started'], // its flight left
-  ] as const) {
-    expect(await whyNoFare(key, day)).toBe(why);
-    expect(await legendOf(name, day)).toEqual([band]);
-  }
+  expect(bands).toEqual(['under 700 kr', '700–1 200 kr', 'over 1 200 kr', 'no pass price yet']);
+  for (const [name, band] of [
+    ['Lowby', 'under 700 kr'],
+    ['Midby', '700–1 200 kr'], // at the step: not under it
+    ['Topby', 'over 1 200 kr'],
+    ['Yetby', 'no pass price yet'],
+  ] as const)
+    expect(await legendOf(name, '2026-11-01'), name).toEqual([band]);
+});
+
+test('a city’s panel says what its cheapest full pass costs, and nothing of a price when it has none', async () => {
+  await app.open(cityOnMapHref('lowby-de'));
+  expect(said(document.querySelector('main .panel-head p'))).toBe('1 festival · full passes from 690 kr');
+  await app.open(cityOnMapHref('yetby-de'));
+  expect(said(document.querySelector('main .panel-head p'))).toBe('1 festival');
 });
 
 test('festivals of one city are one bubble, whatever their listings call it, and two cities two', async () => {

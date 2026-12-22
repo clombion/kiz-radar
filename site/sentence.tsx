@@ -14,7 +14,6 @@ import { type Festival, festivals } from './festivals.ts';
 import {
   CHECKED,
   type Choices,
-  choicesAddress,
   DEFAULTS,
   isOn,
   isWith,
@@ -32,14 +31,14 @@ import { currency, money, step } from './money.ts';
 import { createDerived, disposal, Redrawn, type ViewProps } from './mount.tsx';
 import { friendsIn } from './plans.tsx';
 import { done } from './report.ts';
-import { festivalsHref } from './routes.ts';
+import { changed, festivalsHref } from './routes.ts';
 import { KEY } from './states.ts';
-import { calm, flag, home, scrolling } from './ui.ts';
+import { calm, flag, scrolling } from './ui.ts';
 import { plural, text } from './wording.ts';
 
 // every choice at its widest: the defaults with no limit of time or price (the order stays as chosen)
 const { sort: _order, ...UNSORTED } = DEFAULTS;
-const WIDEST = { when: 'year', reach: '' } as const;
+const WIDEST = { when: 'year', price: '' } as const;
 const LOOSEST: Readonly<Omit<Choices, 'sort'>> = { ...UNSORTED, ...WIDEST };
 type NumberChoice = { [K in keyof Choices]: Choices[K] extends number ? K : never }[keyof Choices];
 
@@ -80,33 +79,40 @@ function note(
 const DANCES = [KEY.genre.KIZOMBA, KEY.genre.URBANKIZ, KEY.genre.TARRAXO].map((g) => text('genre', g));
 const VOWEL_FIRST = /^[aeiou]/iu;
 const takesAn = (word: string | null) => VOWEL_FIRST.test(word ?? '');
+// each blank of the sentence carries its own words: "this weekend", "in the next 3 months"
 const WHEN_WORDS: Readonly<Record<When, string>> = {
-  weekend: 'the weekend',
-  months: 'the next 3 months',
-  year: 'the next year',
+  weekend: 'this weekend',
+  months: 'in the next 3 months',
+  year: 'in the next year',
 };
 const WHEN = VALUES.when.map((v) => [v, WHEN_WORDS[v]] as const);
-// the sentence says it in words, the bar in short; the steps are round amounts in the visitor's currency (money.ts)
-const PRICE_WORDS: Readonly<Record<Choices['reach'], string>> = {
-  '': 'any price',
-  fair: 'a reasonable price',
-  cheap: 'a cheap price',
+// the price of a full pass: the sentence says it in words, the bar in short with the amount it is under, a fixed one
+// in the visitor's currency (pipeline/site.toml); read as the page is drawn, once site.json is in
+const PRICE_WORDS: Readonly<Record<Choices['price'], string>> = {
+  '': 'at any price',
+  fair: 'at a reasonable price',
+  cheap: 'at a cheap price',
 };
+const PRICE_SHORT: Readonly<Record<Step, string>> = { fair: 'Reasonable', cheap: 'Cheap' };
 const WHEN_SHORT: Readonly<Record<When, string>> = { weekend: 'This weekend', months: '3 months', year: '1 year' };
-const PRICE = VALUES.reach.map((v) => [v, PRICE_WORDS[v]] as const);
-const limit = (reach: Choices['reach']): number | null => (reach ? step('trip', reach) : null);
-const under = (reach: Step) => money(step('trip', reach), currency);
-const SHORT = {
-  when: VALUES.when.map((v) => [v, WHEN_SHORT[v]] as const),
-  reach: PRICE.map(([v]) => [v, v ? `Under ${under(v)}` : 'Any price'] as const),
-};
+const PRICE = VALUES.price.map((v) => [v, PRICE_WORDS[v]] as const);
+const limit = (price: Choices['price']): number | null => (price ? step('pass', price) : null);
+const priceShort = () =>
+  VALUES.price.map(
+    (v) => [v, v ? `${PRICE_SHORT[v]} (under ${money(step('pass', v), currency)})` : 'Any price'] as const,
+  );
+const WHEN_BAR = VALUES.when.map((v) => [v, WHEN_SHORT[v]] as const);
+// "in France", "in the Netherlands": the countries whose name takes an article, by code
+const WITH_THE: ReadonlySet<string> = new Set(['AE', 'GB', 'NL', 'PH', 'US']);
+const inCountry = (c: { readonly code: string; readonly name: string }): string =>
+  `in ${WITH_THE.has(c.code) ? 'the ' : ''}${c.name}`;
 const LINEUP_WORDS: Readonly<Record<(typeof VALUES.lineup)[number], string>> = {
   0: 'Any size',
   10: '10+ artists',
   20: '20+ artists',
 };
 const LINEUP = VALUES.lineup.map((v) => [v, LINEUP_WORDS[v]] as const);
-const ORDER_WORDS: Readonly<Record<Sort, string>> = { date: 'Soonest first', fare: 'Cheapest first' };
+const ORDER_WORDS: Readonly<Record<Sort, string>> = { date: 'Soonest first', pass: 'Cheapest pass first' };
 const ORDER = VALUES.sort.map((v) => [v, ORDER_WORDS[v]] as const);
 
 // the festivals, once the database is in, or why they could not be read; null while it loads
@@ -118,10 +124,10 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     qs,
     countries.map((c) => c.code),
   );
-  // unknown prices are in at any price, so no choice to keep
-  const kept = (c: Readonly<Choices>): Choices => (c.reach ? c : { ...c, unchecked: 0 });
+  // festivals with no pass price are in at any price, so no choice to keep
+  const kept = (c: Readonly<Choices>): Choices => (c.price ? c : { ...c, unchecked: 0 });
   const first = kept(asked);
-  const [s, set] = chosen(first, (now) => festivalsHref(choicesAddress(now)));
+  const [s, set] = chosen(first, (now) => festivalsHref(changed(now, DEFAULTS)));
   // written by the results' boundary too, should they throw as the festivals come in (unloaded): meant
   const [read, setRead] = createSignal<Read>(null, { ownedWrite: true });
   const left = disposal();
@@ -132,6 +138,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   const [barShown, setBarShown] = createSignal(false);
   const [tabAway, setTabAway] = createSignal(false);
   const [flipped, setFlipped] = createSignal(false);
+  const [lower, setLower] = createSignal(false);
   let hero: HTMLElement | undefined, ruler: HTMLSpanElement | undefined, results: HTMLElement | undefined;
   let bar: HTMLDivElement | undefined;
 
@@ -142,10 +149,14 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     el.style.width = `${ruler.getBoundingClientRect().width + 4}px`;
   };
   // the hint under "anywhere" hangs to the right of it, or to the left where the menu ends near the edge: measured
-  // unflipped, each change drawn at once (flushed)
+  // unflipped, each change drawn at once (flushed). Where the sentence goes on under "anywhere" the hint would lie on
+  // that line, so the sentence's own hint, beneath it, is shown instead (lower).
   const layout = () => {
+    const where = sentenceBlanks.country.getBoundingClientRect(),
+      end = sentenceBlanks.price.getBoundingClientRect();
     flush(() => {
       setFlipped(false);
+      setLower(end.top >= where.bottom);
     });
     const right = hero?.getBoundingClientRect().right;
     if (right !== undefined && whereNote.getBoundingClientRect().right > right)
@@ -199,7 +210,11 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
       HTMLSelectElement,
       `the choice of ${key}`,
     );
-  const DEST: [string, string][] = [['', 'anywhere'], ...countries.map((c): [string, string] => [c.code, c.name])];
+  const DEST: [string, string][] = [
+    ['', 'anywhere'],
+    ...countries.map((c): [string, string] => [c.code, inCountry(c)]),
+  ];
+  const PRICE_BAR = priceShort();
   const DEST_SHORT: [string, string][] = [
     ['', 'Anywhere'],
     ...countries.map((c): [string, string] => [c.code, `${flag(c.code)} ${c.name}`]),
@@ -207,7 +222,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   const sentenceBlanks = {
     when: blank('when', WHEN, { named: 'When' }),
     country: blank('country', DEST, { named: 'Where to' }),
-    reach: blank('reach', PRICE, { named: 'For what price' }),
+    price: blank('price', PRICE, { named: 'For what price' }),
   };
   const whereNote = asElement(
     note('note-bottom', ['click', ' to change where'], { cls: 'flip', on: flipped }),
@@ -271,7 +286,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
       <div class="checks">
         {check(now, 'onnow', 'On now only', on ? null : 'none on today')}
         <For each={CHECKED}>{([k, feature]) => check(now, k, text('feature', feature))}</For>
-        {now.reach ? check(now, 'unchecked', 'Include festivals with unknown prices') : null}
+        {now.price ? check(now, 'unchecked', 'Include festivals with no pass price yet') : null}
       </div>
     </>
   );
@@ -309,12 +324,12 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
       r = read();
     if (r === null || 'unread' in r) return { now, r, rows: null, widened: 0, on: false };
     const day = today(),
-      rows = matches(r.all, now, day, limit(now.reach));
+      rows = matches(r.all, now, day, limit(now.price));
     const widened =
-      rows.length > 0 || (now.when === 'year' && !now.reach)
+      rows.length > 0 || (now.when === 'year' && !now.price)
         ? 0
         : matches(r.all, { ...now, ...WIDEST }, day, null).length;
-    return { now, r, rows, widened, on: matches(r.all, { ...now, onnow: 0 }, day, limit(now.reach)).some(isOn) };
+    return { now, r, rows, widened, on: matches(r.all, { ...now, onnow: 0 }, day, limit(now.price)).some(isOn) };
   });
 
   const counted = (rows: readonly Festival[] | null) => (rows === null ? '' : plural(rows.length, 'festival'));
@@ -486,7 +501,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
           ref={(el) => {
             hero = el;
           }}
-          class={['sentence-hero', arriving() && 'arriving', hintsDone() && 'hints-done']}
+          class={['sentence-hero', arriving() && 'arriving', hintsDone() && 'hints-done', lower() && 'hint-below']}
         >
           {/* a phone's header shows only the logo */}
           <p class="kicker" aria-hidden="true">
@@ -497,16 +512,21 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
             <span aria-hidden="true">{dances(left)}</span>
             <span class="visually-hidden">{` ${text('genre', KEY.genre.KIZOMBA)}`}</span>
             <br class="phone-break" />
-            {' festival in '}
-            {sentenceBlanks.when}
-            {`, flying from ${home().city} to `}
-            <span class="anchor">
-              {sentenceBlanks.country}
-              {whereNote}
-            </span>
-            {' for '}
+            {' festival '}
             <span class="nowrap">
-              {sentenceBlanks.reach}
+              <span class="anchor">
+                {sentenceBlanks.country}
+                {whereNote}
+              </span>
+              {','}
+            </span>{' '}
+            <span class="nowrap">
+              {sentenceBlanks.when}
+              {','}
+            </span>
+            {' with a\u00a0full\u00a0pass '}
+            <span class="nowrap">
+              {sentenceBlanks.price}
               {'.'}
             </span>
             <span
@@ -545,9 +565,9 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
           aria-label="Filters"
         >
           <div class="bar-inner">
-            {blank('when', SHORT.when, { cls: 'mini', named: 'When' })}
+            {blank('when', WHEN_BAR, { cls: 'mini', named: 'When' })}
             <span class="wide-only">{blank('country', DEST_SHORT, { cls: 'mini', named: 'Where to' })}</span>
-            {blank('reach', SHORT.reach, { cls: 'mini', named: 'For what price' })}
+            {blank('price', PRICE_BAR, { cls: 'mini', named: 'For what price' })}
             <span class="bar-count">{counted(last().rows)}</span>
             {more.button(
               'more-panel',

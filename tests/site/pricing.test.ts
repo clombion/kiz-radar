@@ -2,7 +2,7 @@
 // and each has its words.
 import { expect, test } from 'vitest';
 import type { Pass } from '../../site/passes.tsx';
-import { nextChange, type Priced, priceLine, type TierNow, tierNow } from '../../site/pricing.ts';
+import { headline, nextChange, type Priced, priceLine, type TierNow, tierNow } from '../../site/pricing.ts';
 import { KEY } from '../../site/states.ts';
 import { text } from '../../site/wording.ts';
 import { pass, tier } from './samples.ts';
@@ -108,6 +108,6 @@ test('every price line a card shows has its words', () => {
       l.point === 'price' ? text('price', l.key) : text('card_price', l.key, { pass: 'Full pass', price: '80 €' });
     expect(words, `${l.point}.${l.key} has no words`).toBeTruthy();
   }
-  expect(text('card_price', KEY.card_price.FULL_PASS, { sum: '1 €' }, 'cost')).toBeTruthy();
-  expect(text('card_price', KEY.card_price.PACKAGE, { sum: '1 €' }, 'cost')).toBeTruthy();
+  // the price a festival is compared by: its full pass's alone
+  expect(lines.map((l) => headline(l)).filter((h) => h !== null)).toMatchObject([{ amount: 80, currency: 'EUR' }]);
 });

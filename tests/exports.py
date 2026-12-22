@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel
 
 import pipeline
-from pipeline import ROOT, claims, export, fare_store, prompt, tickets_store
+from pipeline import ROOT, claims, export, fare_store, prompt, site_settings, tickets_store
 from pipeline import db as sqlite_db
 from pipeline.db import Transaction
 from pipeline.records import ANSWERS, Airport, City, CsvRow, Place
@@ -34,6 +34,7 @@ EVERYTHING = (
     tickets_store.SITES,
     prompt.ASKED,
     fare_store.FOLDER,
+    site_settings.FILE,
 )
 
 

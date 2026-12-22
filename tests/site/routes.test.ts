@@ -24,7 +24,7 @@ test('an address is read as its view, the parts after it and its query', () => {
     sub: ['event', '7'],
     qs: 'when=all&color=popular',
   });
-  expect(parseRoute(festivalsHref({ reach: 'fair' }))).toEqual({ name: 'finder', sub: [], qs: 'reach=fair' });
+  expect(parseRoute(festivalsHref({ price: 'fair' }))).toEqual({ name: 'finder', sub: [], qs: 'price=fair' });
   expect([sqlHref(), sourcesHref()].map((href) => parseRoute(href).name)).toEqual(['sql', 'sources']);
 });
 

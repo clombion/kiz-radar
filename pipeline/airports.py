@@ -1,8 +1,7 @@
 """The airports a festival can fly to (records.Airport), and the flight a trip to it takes: from home (the airport
-marked home), to an airport within MAX_AIRPORT_KM of its city (pipeline/cities.py; its candidates, the nearest first:
-the one it flies to until a fare elsewhere is worth the way from there, which the site decides). A fare is searched for
-the Friday of its weekend (weekend_friday); the site's links to a search of its flights are for its stay (stay). The one
-rule for the site's events and for the weekends fares searches."""
+marked home), to an airport within MAX_AIRPORT_KM of its city (pipeline/cities.py; its candidates, the nearest first).
+A fare is searched for the Friday of its weekend (weekend_friday); the site's links to a search of its flights are for
+its stay (stay). The one rule for the site's events and for the weekends fares searches."""
 
 import argparse
 import csv
@@ -72,8 +71,7 @@ def flown(
 
 def placed(city: City | None, to: Sequence[Airport]) -> Placed | None:
     """The festival's place when its city is known, with every airport of to within MAX_AIRPORT_KM of it, the nearest
-    first (by code when two are as far): it flies to the nearest until the site finds a fare elsewhere worth the way
-    (site/fares.ts best)."""
+    first (by code when two are as far)."""
     if city is None:
         return None
     near = tuple(

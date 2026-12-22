@@ -110,3 +110,9 @@ export function priceLine(e: Priced, passes: readonly Pass[], day: string): Pric
   if (e.price_state !== KEY.price.PRICED) return { point: 'price', key: e.price_state };
   return { point: 'card_price', ...cardPrice(e, passes, day) };
 }
+
+// The price a festival is compared by, wherever festivals are (the price filter, the order by price, the map's colours,
+// a country's cheapest): its card's full pass at its tier today. A package (its price holds a hotel), a pass sold out
+// and a festival with no price have none; its PriceLine says why.
+export const headline = (price: PriceLine): { readonly amount: number; readonly currency: string } | null =>
+  price.point === 'card_price' && price.key === KEY.card_price.FULL_PASS ? price.now.tier : null;

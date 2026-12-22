@@ -1,10 +1,11 @@
-"""Fare searches, when each festival weekend is searched again, and the fares the site shows.
+"""Fare searches, when each festival weekend is searched again, and what they say of each weekend's fare.
 
 Every search is kept with the offers it saw in the fare history (pipeline/fare_offers/, pipeline/fare_store.py): the
 run's file is written after each search, so a run stopped half way keeps what it found. What a weekend's searches from
 home say of its fare is its standing (pipeline/fare_weekends.py standing): priced, listed, no flight, unanswered
-(searched, and taught nothing), or not asked. The queue reads it here, and the build and the site read it for the fares
-they show (fare_weekends current): the card's fare is the cheapest offer on one ticket of the search its standing is of.
+(searched, and taught nothing), or not asked. The queue reads it here (fare_weekends current): a weekend's fare is the
+cheapest offer on one ticket of the search its standing is of. The site shows none while flight prices are off
+(pipeline/site.toml).
 
 Only festival weekends are searched: the Friday-to-Monday return from home to the airports of each upcoming festival
 (pipeline/airports.py: every airport within MAX_AIRPORT_KM of its city), once per airport and weekend however many

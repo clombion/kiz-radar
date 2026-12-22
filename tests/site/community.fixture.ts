@@ -54,7 +54,7 @@ const TRAVEL = [
   ['sian', GLASGOW, '2026-11-05', null, null, null],
 ] as const;
 // the festivals the tests name, the community's and three others: Paris (on as KUOF is), Albania (in May) and Riga in
-// September; each id, title, first and last day, city, country and weekend Friday
+// September; each id, title, first and last day, city, country and how far the city is from home, in km
 export const PARIS = 16_904,
   ALBANIA = 18_734,
   RIGA = 16_246;
@@ -65,18 +65,18 @@ type Festival = readonly [
   end: string,
   city: string,
   country: string,
-  friday: string,
+  km: number,
 ];
 const FESTIVALS: readonly Festival[] = [
-  [KUOF, 'KUOF – Kizomba & Urban Kiz Oslo Festival', '2026-11-20', '2026-11-22', 'Oslo', 'NO', '2026-11-20'],
-  [HOT_ICE, 'HOT Ice KIZ Festival 11th edition', '2026-11-26', '2026-12-01', 'Riga', 'LV', '2026-11-27'],
-  [GLASGOW, 'Glasgow Kizomba Festival 5.0', '2026-11-06', '2026-11-09', 'Glasgow', 'GB', '2026-11-06'],
-  [PRAGUE_GOLD, 'Prague GOLD KIZ Tarraxo Festival', '2027-01-14', '2027-01-18', 'Prague', 'CZ', '2027-01-15'],
-  [KWANZA, 'Prague Kwanza Festival – 9.edition', '2027-02-11', '2027-02-15', 'Prague', 'CZ', '2027-02-12'],
-  [CLOUDKIZ, 'Cloudkiz Weekender', '2027-02-26', '2027-02-28', 'Enschede', 'NL', '2027-02-26'],
-  [PARIS, 'Paris Kizomba Congress', '2026-11-19', '2026-11-23', 'Paris', 'FR', '2026-11-20'],
-  [ALBANIA, 'Albania Afrolatin Festival', '2027-05-05', '2027-05-11', 'Durrës', 'AL', '2027-05-07'],
-  [RIGA, 'ILKSF Meets HIK Latvia 6th Edition', '2027-09-03', '2027-09-06', 'Riga', 'LV', '2027-09-03'],
+  [KUOF, 'KUOF – Kizomba & Urban Kiz Oslo Festival', '2026-11-20', '2026-11-22', 'Oslo', 'NO', 305],
+  [HOT_ICE, 'HOT Ice KIZ Festival 11th edition', '2026-11-26', '2026-12-01', 'Riga', 'LV', 1054],
+  [GLASGOW, 'Glasgow Kizomba Festival 5.0', '2026-11-06', '2026-11-09', 'Glasgow', 'GB', 703],
+  [PRAGUE_GOLD, 'Prague GOLD KIZ Tarraxo Festival', '2027-01-14', '2027-01-18', 'Prague', 'CZ', 1300],
+  [KWANZA, 'Prague Kwanza Festival – 9.edition', '2027-02-11', '2027-02-15', 'Prague', 'CZ', 1300],
+  [CLOUDKIZ, 'Cloudkiz Weekender', '2027-02-26', '2027-02-28', 'Enschede', 'NL', 889],
+  [PARIS, 'Paris Kizomba Congress', '2026-11-19', '2026-11-23', 'Paris', 'FR', 1297],
+  [ALBANIA, 'Albania Afrolatin Festival', '2027-05-05', '2027-05-11', 'Durrës', 'AL', 2334],
+  [RIGA, 'ILKSF Meets HIK Latvia 6th Edition', '2027-09-03', '2027-09-06', 'Riga', 'LV', 1054],
 ];
 export const FIXTURE_FESTIVALS = FESTIVALS.map(([id]) => id);
 // A festival's title as the fixture pins it, by its id; a festival the fixture does not name is an error.
@@ -87,14 +87,14 @@ export function titleOf(id: number): string {
 }
 
 // A festival of the build as a test reads it, whatever the data says: its title, days (a trip to it back the day after
-// its last), city and country, listed and not cancelled. Its city is the one of that name in its country; a festival the data lacks, or a city cities has no
+// its last), city and country and how far that is from home, listed and not cancelled. Its city is the one of that name in its country; a festival the data lacks, or a city cities has no
 // such one of, is an error.
-export function pinFestival(db: Database, [id, title, start, end, city, country, friday]: Festival): void {
+export function pinFestival(db: Database, [id, title, start, end, city, country, km]: Festival): void {
   db.run(
     `UPDATE events SET title = ?, listed_title = ?, start_date = ?, end_date = ?, city = ?, country_code = ?,
-     city_key = (SELECT key FROM cities WHERE name = ? AND country_code = ?), weekend_friday = ?,
+     city_key = (SELECT key FROM cities WHERE name = ? AND country_code = ?), home_km = ?,
      back_day = date(?, '+1 day'), cancelled = 0, listing = ? WHERE id = ?`,
-    [title, title, start, end, city, country, city, country, friday, end, KEY.listing.LISTED, id],
+    [title, title, start, end, city, country, city, country, km, end, KEY.listing.LISTED, id],
   );
   const changed = db.getRowsModified();
   if (changed !== 1) throw new Error(`festival ${id} (${title}): ${changed} rows of events, not 1`);

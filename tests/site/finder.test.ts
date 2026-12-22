@@ -4,7 +4,6 @@ import type { Festival } from '../../site/festivals.ts';
 import {
   allowedChoices,
   type Choices,
-  choicesAddress,
   DEFAULTS,
   hasWith,
   isDance,
@@ -15,56 +14,70 @@ import {
   WITH,
   withPhrase,
 } from '../../site/finder.ts';
-import { festivalsHref } from '../../site/routes.ts';
+import { changed, festivalsHref } from '../../site/routes.ts';
 import { KEY } from '../../site/states.ts';
-import { festival, flownTo, pass as passOf } from './samples.ts';
+import { festival, pass as passOf, tier } from './samples.ts';
 
 const DAY = '2026-11-02';
 const CHOICES = DEFAULTS;
 const ids = (fs: readonly Festival[]) => fs.map((f) => f.id);
 
-test('a festival is kept while its weekend is within the time chosen: three months, or a year', () => {
+const now = (amount: number) =>
+  ({ state: KEY.tier_today.NOW, tier: { ...tier(amount), lo: null, hi: null }, next: undefined }) as const;
+// a full pass at this amount in the visitor's currency, as a festival is compared by it
+const at = (amount: number): Pick<Festival, 'pass' | 'price'> => ({
+  pass: { amount, said: `${amount}` },
+  price: {
+    point: 'card_price',
+    key: KEY.card_price.FULL_PASS,
+    pass: passOf([tier(amount)]),
+    now: now(amount),
+  },
+});
+
+test('a festival is kept while it starts within the time chosen: three months, or a year', () => {
   const all = [
     festival(1),
-    festival(2, { depart: '2027-01-29' }),
-    festival(3, { depart: '2027-06-04' }),
-    festival(4, { depart: null }),
+    festival(2, { start_date: '2027-01-29', end_date: '2027-01-31' }),
+    festival(3, { start_date: '2027-06-04', end_date: '2027-06-06' }),
+    festival(4, { start_date: '2026-10-30', end_date: '2026-11-03' }), // on now: it has started
   ];
-  expect(ids(matches(all, CHOICES, DAY, null))).toEqual([1, 2]);
-  expect(ids(matches(all, { ...CHOICES, when: 'year' }, DAY, null))).toEqual([1, 2, 3]);
+  expect(ids(matches(all, CHOICES, DAY, null))).toEqual([4, 1, 2]);
+  expect(ids(matches(all, { ...CHOICES, when: 'year' }, DAY, null))).toEqual([4, 1, 2, 3]);
 });
 
 test('the weekend keeps the festivals on any day of the coming one, or of the one under way', () => {
   const all = [
     festival(1), // Friday 6 to Sunday 8 November
     festival(2, { start_date: '2026-11-04', end_date: '2026-11-06' }), // ends on its Friday
-    festival(3, { start_date: '2026-11-13', end_date: '2026-11-15', depart: '2026-11-13' }), // the weekend after
+    festival(3, { start_date: '2026-11-13', end_date: '2026-11-15' }), // the weekend after
   ];
   const weekend = { ...CHOICES, when: 'weekend' } as const;
-  expect(ids(matches(all, weekend, DAY, null))).toEqual([1, 2]); // a Monday: the coming weekend
-  expect(ids(matches(all, weekend, '2026-11-08', null))).toEqual([1, 2]); // its Sunday: the one under way
+  expect(ids(matches(all, weekend, DAY, null))).toEqual([2, 1]); // a Monday: the coming weekend
+  expect(ids(matches(all, weekend, '2026-11-08', null))).toEqual([2, 1]); // its Sunday: the one under way
   expect(ids(matches(all, weekend, '2026-11-09', null))).toEqual([3]);
 });
 
-test('with a price limit a trip is kept within it, a sold-out one never, and an unknown one when asked for', () => {
+test('with a price limit a full pass under it is kept; a package or a pass sold out never, no price when asked for', () => {
   const pass = passOf([], { event_id: 4 });
-
   const soldOut: Festival['price'] = { point: 'card_price', key: KEY.card_price.SOLD_OUT, pass };
+  const packaged: Festival['price'] = {
+    point: 'card_price',
+    key: KEY.card_price.PACKAGE,
+    pass,
+    now: now(100),
+  };
   const all = [
-    festival(1, { trip: 2999 }),
-    festival(2, { trip: 3001 }),
-    festival(3, { trip: null }),
-    festival(4, { trip: 1000, price: soldOut }),
+    festival(1, at(699)),
+    festival(2, at(700)),
+    festival(3),
+    festival(4, { price: soldOut }),
+    festival(5, { price: packaged }),
   ];
-  expect(ids(matches(all, CHOICES, DAY, 3000))).toEqual([1]);
-  expect(ids(matches(all, { ...CHOICES, unchecked: 1 }, DAY, 3000))).toEqual([1, 3]);
-  expect(ids(matches(all, { ...CHOICES, reach: '' }, DAY, null))).toEqual([1, 2, 3, 4]);
-});
-
-test('with a price limit a festival whose flight has left is out: its trip is the pass alone', () => {
-  const all = [festival(1, { trip: 900, begun: true, phase: KEY.phase.ON }), festival(2, { trip: 2999 })];
-  expect(ids(matches(all, CHOICES, DAY, 3000))).toEqual([2]);
-  expect(ids(matches(all, CHOICES, DAY, null))).toEqual([1, 2]); // at any price it is in
+  const cheap = { ...CHOICES, price: 'cheap' } as const;
+  expect(ids(matches(all, cheap, DAY, 700))).toEqual([1]); // under the step, not up to it
+  expect(ids(matches(all, { ...cheap, unchecked: 1 }, DAY, 700))).toEqual([1, 3]);
+  expect(ids(matches(all, CHOICES, DAY, null))).toEqual([1, 2, 3, 4, 5]);
 });
 
 test('a festival is kept by its country, a dance or highlight, a checkbox and its line-up', () => {
@@ -91,24 +104,16 @@ test('on now only keeps the festivals on today', () => {
   expect([isOn(all[0] ?? festival(0)), isOn(all[1] ?? festival(0))]).toEqual([false, true]);
 });
 
-test('the soonest first, or the cheapest trip, then the cheapest flight, then the soonest', () => {
+test('the soonest first, or the cheapest full pass, then the soonest, those with none last', () => {
   const all = [
-    festival(1, { depart: '2026-11-20', trip: null, fare: null }),
-    festival(2, { depart: '2026-11-13', trip: 2500 }),
-    festival(3, { depart: '2026-11-27', trip: 2000, fare: { home: true } }),
-    festival(4, { depart: '2026-11-06', trip: 2000 }),
-    festival(5, {
-      depart: '2026-12-04',
-      trip: null,
-      fare: flownTo(90, '2026-12-07'),
-    }),
-    festival(6, { depart: '2026-12-11', trip: null, fare: null }),
+    festival(1, { start_date: '2026-11-20' }),
+    festival(2, { start_date: '2026-11-13', ...at(900) }),
+    festival(3, { start_date: '2026-11-27', ...at(650) }),
+    festival(4, { start_date: '2026-11-06', ...at(650) }),
+    festival(5, { start_date: '2026-11-05' }),
   ];
-  expect(ids(matches(all, CHOICES, DAY, null))).toEqual([4, 2, 1, 3, 5, 6]);
-  expect(ids(matches(all, { ...CHOICES, sort: 'fare' }, DAY, null))).toEqual([3, 4, 2, 5, 1, 6]);
-  // at one trip, a festival whose flight has left reads none, as its trip does
-  const tied = [festival(7, { depart: '2026-11-06' }), festival(8, { depart: '2026-11-13', begun: true })];
-  expect(ids(matches(tied, { ...CHOICES, sort: 'fare' }, DAY, null))).toEqual([8, 7]);
+  expect(ids(matches(all, CHOICES, DAY, null))).toEqual([5, 4, 2, 1, 3]);
+  expect(ids(matches(all, { ...CHOICES, sort: 'pass' }, DAY, null))).toEqual([4, 3, 2, 5, 1]);
 });
 
 test('a with names a dance or a highlight, and reads as one', () => {
@@ -123,11 +128,11 @@ test('a with names a dance or a highlight, and reads as one', () => {
   expect(hasWith(festival(1), KEY.feature.POOL_PARTY)).toBe(false);
 });
 
-test('every choice of every blank and filter comes back from the address it writes, any price among them', () => {
+test('every choice of every blank and filter comes back from the address it writes', () => {
   const countries = ['NO', 'PT'];
   const allowed = allowedChoices(countries);
   const back = (s: Readonly<Choices>) => {
-    const qs = new URL(`https://x/${festivalsHref(choicesAddress(s))}`).hash.split('?')[1] ?? '';
+    const qs = new URL(`https://x/${festivalsHref(changed(s, DEFAULTS))}`).hash.split('?')[1] ?? '';
     return readChoices(qs, countries);
   };
   expect(new Set(Object.keys(allowed))).toEqual(new Set(Object.keys(DEFAULTS))); // every choice has its values
@@ -138,8 +143,16 @@ test('every choice of every blank and filter comes back from the address it writ
       expect(back(s), `${key}=${value}`).toEqual({ state: s, dropped: [] });
     }
   }
-  // any price is written as "any", and an older link's empty reach still reads as any price
-  expect(choicesAddress({ ...DEFAULTS, reach: '' })).toEqual({ reach: 'any' });
-  expect(readChoices('reach=', countries).state.reach).toBe('');
-  expect(readChoices('reach=150', countries).dropped).toEqual(['reach=150']);
+});
+
+test('what an older link chose that the page chooses no more is named as left out, the rest of it kept', () => {
+  const countries = ['NO', 'PT'];
+  // the price of a trip with its flight, the order by it, and a price step that is none
+  expect(readChoices('reach=cheap&country=PT', countries)).toEqual({
+    state: { ...DEFAULTS, country: 'PT' },
+    dropped: ['reach=cheap'],
+  });
+  expect(readChoices('reach=any', countries).dropped).toEqual(['reach=any']);
+  expect(readChoices('sort=fare', countries)).toEqual({ state: DEFAULTS, dropped: ['sort=fare'] });
+  expect(readChoices('price=150', countries).dropped).toEqual(['price=150']);
 });

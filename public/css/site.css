@@ -813,6 +813,12 @@ select.plain:focus-visible {
 .hints-done .note {
   opacity: 0;
 }
+.hint-below .note-bottom {
+  display: none;
+}
+.hint-below .note-inline {
+  display: flex;
+}
 .hints-done .note-inline {
   display: none;
 }
@@ -2853,10 +2859,6 @@ html:has(dialog.peek[open]) {
 .peek-flights li {
   padding: 0.6rem 0 0.6rem 0.7rem;
   border-bottom: 1px solid var(--border);
-  border-left: 3px solid transparent;
-}
-.peek-flights li.chosen {
-  border-left-color: var(--accent);
 }
 .peek-flights p {
   margin: 0.1rem 0;
@@ -2864,20 +2866,13 @@ html:has(dialog.peek[open]) {
 .flight-where {
   overflow-wrap: anywhere;
 }
-.flight-fare {
-  font-size: 0.95rem;
-}
-/* the search that compares every airport, over them, and each airport's own under its fare */
+/* the search that compares every airport, over them, and each airport's own under it */
 .flight-all {
   margin: 0 0 0.4rem;
   font-weight: 600;
 }
 .flight-link {
   font-size: 0.95rem;
-}
-/* a cheaper trip on separate tickets, under the airport's fare */
-.flight-transfer {
-  font-size: 0.9rem;
 }
 .flights-btn {
   white-space: nowrap;
@@ -3085,27 +3080,11 @@ html:has(dialog.peek[open]) {
       display var(--dur-fade) allow-discrete;
   }
 }
-/* prices in a card's foot: the total and its parts, or the pass alone; the quick view of every pass */
-.festival-card .cost {
-  margin: 0;
-  font-size: 0.92rem;
-  color: var(--muted);
-}
-.festival-card .cost strong {
-  color: var(--text);
-  font-size: 1rem;
-}
-.festival-card .cost-parts,
+/* the pass's price in a card's foot; the quick view of every pass */
 .festival-card .pass-price {
   margin: 0;
   font-size: 0.88rem;
   color: var(--muted);
-}
-.festival-card .cost-parts strong {
-  font-weight: 600;
-}
-.festival-card .cost-parts strong.easy {
-  color: var(--good);
 }
 .pass-btn {
   font-weight: 600;

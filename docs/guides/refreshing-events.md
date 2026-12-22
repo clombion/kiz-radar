@@ -10,7 +10,7 @@ when to start one by hand, and how to run the same steps locally. Why an answer 
 | -- | -- | -- |
 | **Refresh events** | the 3rd of each month, or by hand | scrapes kizomba-world, reads the ticket pages, asks Claude what is due, loads the answers, resolves the artists, asks the merge review, commits; then starts **Refresh places and rates** |
 | **Refresh places and rates** | after Refresh events, or by hand | checks every state in the data (`mise run audit`), geocodes new cities and adds them to `pipeline/cities.csv`, refreshes the exchange rates and the merge suggestions, commits; then starts **Publish site** |
-| **Refresh fares** | by hand: Google turns away searches from GitHub's runners | searches the festival weekends due, commits the searches (`pipeline/fare_offers/`); then starts **Publish site** |
+| **Refresh fares** | by hand: Google turns away searches from GitHub's runners | searches the festival weekends due, commits the searches (`pipeline/fare_offers/`), which the site shows none of while flight prices are off (`pipeline/site.toml`); then starts **Publish site** |
 | **Publish site** | every push to `main`, and after the above | audits the data, builds the site and its database, publishes |
 | **Actions up to date** | monthly | fails naming each action pin with a release at least two weeks old it isn't on |
 | **Tests** | every push | `mise run check` |
@@ -64,33 +64,33 @@ Chromium, which `fares.yml` installs without its headless shell), one browser a 
 reads the answer the page's scripts receive (its `GetShoppingResults` call, which Google serves only to a request the
 page itself signs) through fli, at the commit `pyproject.toml`'s `fares` group pins: each way out is priced as the
 cheapest return that leaves by it ("From N euros round trip total"), with its stops on the way out; the ways back are
-not read, so the site says the stops "out". The page a plain request gets lists no flight for most weekends the browser
-finds priced, so the browser is the one reader; the history's searches of it are kept as `google_chrome`'s, and its
-`google` rows are the outbound page's that a plain request got, read before (with fli's private call that read that page
-alone). Every search is kept, with every offer it saw, in the fare history: a Parquet file per run in
+not read, so the stops kept are the way out's. The page a plain request gets lists no flight for most weekends the
+browser finds priced, so the browser is the one reader; the history's searches of it are kept as `google_chrome`'s, and
+its `google` rows are the outbound page's that a plain request got, read before (with fli's private call that read that
+page alone). Every search is kept, with every offer it saw, in the fare history: a Parquet file per run in
 `pipeline/fare_offers/`, never written again once the run is over (`mise run fares -- show` lists them, the latest
-first). What a festival weekend's searches from home say of its fare is its standing (below), which the queue, the build
-and the site read; the card's fare is the cheapest offer on one ticket of the search its standing is of. Home is the
-airport marked `home` in `pipeline/airports.csv`; a festival's airports are its city's decided ones, the first its
-nearest ([The airports a city flies to](city-airports.md)), else every one within 250 km of its city. Every weekend is
-searched for any flight. Its nearest is searched on the intervals below; the others (extras) half as often
-(`EXTRA_SLOWER`), and only after every nearest airport's weekend due that day, within the run's searches. Each weekend
-Google answered is asked of a reseller too, three seconds later and the same: Kiwi.com's flight search, open to all, no
-key. Its search keeps the id of Google's it was asked with (`asked_with`); one kept before it did is paired by time,
-with Google's made last before it from and to the same airports for the same Friday and flights. Each of its trips is
-kept with its stops each way, the airlines flying it and the tickets it is booked on: a way out or back whose flights
-are in more than one of Kiwi's fare components (the part of each flight's id before its last `_`) is a self-transfer, on
-separate tickets. The weekend's Flights add its cheapest self-transfer when it is cheaper than the fare, or there is
-none ("self-transfer, separate tickets · reseller's price"); it is never the card's. Google lists some direct flights
-with no price: Widerøe's, to anyone searching from outside Norway, as GitHub's runners are. For those, and for a page
-that lists no flight, the card takes the reseller's cheapest on one ticket, and says it is a reseller's price, likely
-cheaper from the airlines. A reseller that fails is kept as failed, and fails no run; a trip of its answer that cannot
-be read (an id whose parts cannot be matched to its flights) is left out, and the answer's other trips kept. The fares
-kept before the history was (every version of `fares.csv`, `fare_jobs.csv` and the older `docs/data/fares.csv` on main)
-are in it too, each search tagged with the file and commit it comes from (`backfill`); their stops are known only when
-there were none. A "no price" among them was asked of no reseller (and there also meant a timeout, an answer that could
-not be read or a sweep that failed), so, as for any search of Google's listing no flight with no reseller's answer, it
-says nothing of its weekend.
+first). What a festival weekend's searches from home say of its fare is its standing (below), which the queue reads; a
+weekend's fare is the cheapest offer on one ticket of the search its standing is of. Home is the airport marked `home`
+in `pipeline/airports.csv`; a festival's airports are its city's decided ones, the first its nearest
+([The airports a city flies to](city-airports.md)), else every one within 250 km of its city. Every weekend is searched
+for any flight. Its nearest is searched on the intervals below; the others (extras) half as often (`EXTRA_SLOWER`), and
+only after every nearest airport's weekend due that day, within the run's searches. Each weekend Google answered is
+asked of a reseller too, three seconds later and the same: Kiwi.com's flight search, open to all, no key. Its search
+keeps the id of Google's it was asked with (`asked_with`); one kept before it did is paired by time, with Google's made
+last before it from and to the same airports for the same Friday and flights. Each of its trips is kept with its stops
+each way, the airlines flying it and the tickets it is booked on: a way out or back whose flights are in more than one
+of Kiwi's fare components (the part of each flight's id before its last `_`) is a self-transfer, on separate tickets.
+The weekend's Flights add its cheapest self-transfer when it is cheaper than the fare, or there is none ("self-transfer,
+separate tickets · reseller's price"); it is never the card's. Google lists some direct flights with no price:
+Widerøe's, to anyone searching from outside Norway, as GitHub's runners are. For those, and for a page that lists no
+flight, the card takes the reseller's cheapest on one ticket, and says it is a reseller's price, likely cheaper from the
+airlines. A reseller that fails is kept as failed, and fails no run; a trip of its answer that cannot be read (an id
+whose parts cannot be matched to its flights) is left out, and the answer's other trips kept. The fares kept before the
+history was (every version of `fares.csv`, `fare_jobs.csv` and the older `docs/data/fares.csv` on main) are in it too,
+each search tagged with the file and commit it comes from (`backfill`); their stops are known only when there were none.
+A "no price" among them was asked of no reseller (and there also meant a timeout, an answer that could not be read or a
+sweep that failed), so, as for any search of Google's listing no flight with no reseller's answer, it says nothing of
+its weekend.
 
 A weekend's standing (`fare_weekends.standing`, the `fare_standing` states of the
 [States table](../reference/states.md)) is that of its latest search from home that says one of these, with the
@@ -106,8 +106,8 @@ A search that says none of them teaches nothing: it failed, or Google's page lis
 was not asked, or found none for a weekend further ahead than that. The history keeps searches for direct flights alone,
 made when an extra was searched so: one teaches `priced` or `listed` as any search does, and no flight never, as a
 flight with stops may fly that weekend. A weekend searched whose searches all taught nothing is `unanswered`; one never
-searched, `not_asked`. The site says "no flight price yet" for both, and "no flight that weekend" for `no_flight`; when
-"checked" a weekend was is the search its standing is of, and none when no search taught one.
+searched, `not_asked`. The site shows none of it: flight prices are off (`pipeline/site.toml`), so the build publishes
+no fare, and the history is kept for when they are shown.
 
 To add the airports festivals to come can fly to, download OurAirports' `airports.csv` (ourairports.com/data, public
 domain) and run `mise run airports -- <its path>`: it adds every large or medium airport with scheduled service and an
@@ -125,12 +125,12 @@ place, and names each; then `mise run build:data`.
 Each run searches Google 20 times (`FARE_BUDGET`, below), and keeps a quarter of them (`PAIR_SHARE`) for pairs: weekends
 it searched from home are searched from another city too, Oslo the most and Stavanger or Trondheim on a few
 (`PAIR_ORIGINS`), the same day, Google alone: of those Google priced from home, as a pair is of two fares. They are for
-measuring how well Bergen's price predicts those cities', and the site shows none of them: its fares are home's. Each
-run then writes `pipeline/fare_accuracy.md` (`mise run fares -- accuracy`): for each city and family (whether Bergen's
-fare flies direct out), the pairs, the offset to Bergen's price (the median of the city's price less Bergen's), and how
-far that offset, fitted on earlier weeks' pairs alone, misses each later week's, with how many were scored. A city and
-family is fit to be shown on the site, once visitors can pick their city, when at least 20 pairs are scored and 80% of
-them are within €40.
+measuring how well Bergen's price predicts those cities', and the site shows none of them. Each run then writes
+`pipeline/fare_accuracy.md` (`mise run fares -- accuracy`): for each city and family (whether Bergen's fare flies direct
+out), the pairs, the offset to Bergen's price (the median of the city's price less Bergen's), and how far that offset,
+fitted on earlier weeks' pairs alone, misses each later week's, with how many were scored. A city and family is fit to
+be shown on the site, once visitors can pick their city, when at least 20 pairs are scored and 80% of them are within
+€40.
 
 Searches are 20 seconds apart (`PAUSE`): Google refused none of the browser's searches made that far apart, and refused
 a plain request after 22 made 10 seconds apart. A search answered at its first try takes about 50 seconds on GitHub's

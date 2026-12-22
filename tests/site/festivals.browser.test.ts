@@ -90,12 +90,12 @@ test('a festival’s card and the Friends tab say who may go apart from who is g
   expect(said(who?.querySelector('h4'))).toBe('Who’s going0 · 1 maybe');
   expect(tags(who)).toEqual(['maybe']);
   // the Festivals page holding Prague Kwanza alone, its weekend's in its country: no friends going, as Siân only may
-  await app.open(festivalsHref({ country: 'CZ', when: 'weekend', reach: 'any' }), '2027-02-12');
+  await app.open(festivalsHref({ country: 'CZ', when: 'weekend' }), '2027-02-12');
   expect(cardTitles()).toEqual([titleOf(KWANZA)]);
   expect(main()?.querySelector('.friends')).toBeNull();
   expect(said(main())).not.toMatch(/ going to /u);
   // against it, the page holding Glasgow alone, where Christina and Siân teach: the line says who is going
-  await app.open(festivalsHref({ country: 'GB', when: 'weekend', reach: 'any' }), '2026-11-06');
+  await app.open(festivalsHref({ country: 'GB', when: 'weekend' }), '2026-11-06');
   expect(said(main()?.querySelector('.friends > span:last-child'))).toBe('Christina and Siân are going to this one.');
   await app.open(friendsHref());
   expect(rowOf('Prague Kwanza')?.lines).toEqual(['maybe: Siân']);

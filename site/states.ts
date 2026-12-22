@@ -348,20 +348,16 @@ export const STATES = {
  "card_price": {
   "full_pass": {
    "disposition": "card",
-   "wording": "{price} full pass",
-   "forms": {
-    "cost": "Cost {sum}, without accommodation"
-   },
+   "wording": "Full pass {price}",
+   "forms": {},
    "icon": null,
    "link": null,
    "counts": null
   },
   "package": {
    "disposition": "card",
-   "wording": "{price} package with hotel",
-   "forms": {
-    "cost": "Cost {sum}, hotel included"
-   },
+   "wording": "Package with hotel {price}",
+   "forms": {},
    "icon": null,
    "link": null,
    "counts": null

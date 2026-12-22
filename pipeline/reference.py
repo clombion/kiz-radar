@@ -9,7 +9,7 @@ from collections.abc import Iterable
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from pipeline import ROOT, claims, fare_store, records, states, tickets_store
+from pipeline import ROOT, claims, fare_store, records, site_settings, states, tickets_store
 from pipeline import prompt as prompts
 
 DOCS = ROOT / 'docs' / 'reference'
@@ -119,6 +119,11 @@ def files() -> str:
         csvs,
         '## Folders',
         folders,
+        '## Settings',
+        table(
+            ['File', 'Record', 'It is'],
+            [[f'`{site_settings.FILE}`', f'`{site_settings.Settings.__name__}`', summary(site_settings.Settings)]],
+        ),
     )
 
 

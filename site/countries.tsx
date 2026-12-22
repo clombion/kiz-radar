@@ -1,26 +1,30 @@
-// Countries: which scenes are worth a trip from home. One row per country: what's coming up, what the
-// flights to those festivals cost, and what the scene is like.
+// Countries: which scenes are worth a trip from home. One row per country: what's coming up, what a full pass costs
+// there and how far it is, and what the scene is like.
 
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { createMemo, For } from 'solid-js';
 import { artistCountries } from './artists.tsx';
 import { check, chosen, leftOut, segments } from './controls.tsx';
 import { one, q, sql } from './db.ts';
-import { cheapestFlights } from './fares.ts';
-import { festivals } from './festivals.ts';
-import { money, within } from './money.ts';
+import { cheapest, type Compared, type Festival, festivals } from './festivals.ts';
+import { byMode } from './mode.ts';
+import { under } from './money.ts';
 import type { ViewProps } from './mount.tsx';
 import { artistsHref, changed, countriesHref, festivalsHref, mapHref, readState } from './routes.ts';
 import { num, opt, str } from './rows.ts';
-import { countryName, flag, home, monthYear } from './ui.ts';
+import { countryName, flag, home, km, monthYear } from './ui.ts';
 
-// sorted by: festivals coming up, the cheapest flight, the share of visiting artists
-type Sort = 'upcoming' | 'fare' | 'open';
-const SORTS: readonly (readonly [Sort, string])[] = [
-  ['upcoming', 'Festivals coming up'],
-  ['fare', 'Flight price'],
-  ['open', 'Visiting artists'],
-];
+// sorted by: festivals coming up, the cheapest full pass, the nearest festival, the share of visiting artists; what a
+// country is sorted by is the design's (mode.ts)
+const SORTS = byMode({
+  without: [
+    ['upcoming', 'Coming up'],
+    ['pass', 'Pass'],
+    ['near', 'Nearest'],
+    ['open', 'Artists'],
+  ],
+});
+type Sort = (typeof SORTS)[number][0];
 
 // share of teacher and DJ bookings that go to artists from elsewhere, in words
 const scene = (pct: number | null) =>
@@ -42,32 +46,47 @@ const COUNTRY = {
   imported_pct: opt(num),
   unknown_country: num,
   upcoming: opt(num),
-  reachable: opt(num),
 } as const;
 type Country = { [K in keyof typeof COUNTRY]: ReturnType<(typeof COUNTRY)[K]> } & {
   readonly name: string;
-  readonly fare: { readonly airport_city: string | null; readonly price: number } | null;
+  readonly pass: Compared | null; // the cheapest full pass of its festivals coming up
+  readonly near: Near | null; // the nearest of them to the home city
 };
+// the nearest of a country's festivals coming up: how far, in which city, and whether they are all in that one city
+interface Near {
+  readonly km: number;
+  readonly city: string;
+  readonly alone: boolean;
+}
+function nearest(of: readonly Festival[]): Near | null {
+  const placed = of.flatMap((e) => (e.home_km === null || e.city === null ? [] : [{ km: e.home_km, city: e.city }]));
+  const [first] = placed.toSorted((a, b) => a.km - b.km);
+  return first === undefined ? null : { ...first, alone: new Set(of.map((e) => e.city_key)).size === 1 };
+}
 
 export function countries({ qs }: ViewProps): JSX.Element {
   const read = readState(qs, DEFAULTS, { sort: SORTS.map(([v]) => v), all: [0, 1] });
   const [st, set] = chosen<Readonly<typeof DEFAULTS>>(read.state, (now) => countriesHref(changed(now, DEFAULTS)));
   const withArtists = new Set(artistCountries());
-  // the cheapest Fri→Mon return to any of the country's upcoming festivals, and the city it lands in
-  const fares = cheapestFlights(festivals());
+  const coming = new Map<string | null, Festival[]>();
+  for (const e of festivals()) coming.set(e.country_code, [...(coming.get(e.country_code) ?? []), e]);
   // "coming up" runs from today to the last listed festival; most are only listed a few months ahead
   const last = one({ d: opt(str) }, sql`SELECT max(start_date) AS d FROM event_rows WHERE upcoming`)?.d ?? null;
   const rows: Country[] = q(
     COUNTRY,
-    sql`SELECT cs.*, u.upcoming, u.reachable FROM country_stats cs
-      LEFT JOIN (SELECT country_code, sum(upcoming) AS upcoming, sum(upcoming AND airport IS NOT NULL) AS reachable
-        FROM event_rows GROUP BY country_code) u ON u.country_code = cs.country_code
+    sql`SELECT cs.*, u.upcoming FROM country_stats cs
+      LEFT JOIN (SELECT country_code, sum(upcoming) AS upcoming FROM event_rows GROUP BY country_code) u
+        ON u.country_code = cs.country_code
       WHERE cs.country_code IS NOT NULL`,
-  ).map((r) => ({ ...r, name: countryName(r.country_code), fare: fares.get(r.country_code) ?? null }));
+  ).map((r) => {
+    const there = coming.get(r.country_code) ?? [];
+    return { ...r, name: countryName(r.country_code), pass: cheapest(there), near: nearest(there) };
+  });
   const up = (r: Country) => r.upcoming ?? 0;
   const orders: Record<Sort, (a: Country, b: Country) => number> = {
     upcoming: (a, b) => up(b) - up(a) || b.events - a.events,
-    fare: (a, b) => (a.fare?.price ?? 1e9) - (b.fare?.price ?? 1e9) || up(b) - up(a),
+    pass: (a, b) => (a.pass?.amount ?? 1e9) - (b.pass?.amount ?? 1e9) || up(b) - up(a),
+    near: (a, b) => (a.near?.km ?? 1e9) - (b.near?.km ?? 1e9) || up(b) - up(a),
     open: (a, b) => (b.imported_pct ?? -1) - (a.imported_pct ?? -1) || up(b) - up(a),
   };
   const shown = createMemo(() => {
@@ -82,7 +101,7 @@ export function countries({ qs }: ViewProps): JSX.Element {
         <header class="page-intro">
           <h1>Where the scenes are</h1>
           <p>
-            {`Every country with festivals in the listings: how many are coming up, what flying there from ${home().city} costs, and whether the line-ups are mostly local or international.`}
+            {`Every country with festivals in the listings: how many are coming up, how far they are from ${home().city}, what a full pass costs, and whether the line-ups are mostly local or international.`}
           </p>
         </header>
         <div class="map-bar">
@@ -106,24 +125,23 @@ export function countries({ qs }: ViewProps): JSX.Element {
   );
 }
 
-// the cheapest flight to a country, or why there is none
-function flightLine(r: Country): JSX.Element {
-  const cheap = r.fare !== null && within(r.fare.price, 'flight', 'cheap');
+// what a full pass costs in a country with festivals coming up, and how far the nearest of them is:
+//   🎟 Full passes from ~750 kr · nearest 1 297 km (Paris)
+function passLine(r: Country): JSX.Element {
+  if ((r.upcoming ?? 0) === 0) return null;
+  const cheap = r.pass !== null && under(r.pass.amount, 'pass', 'cheap');
   return (
     <p class={['flight', cheap && 'easy']}>
-      {r.fare ? (
-        <>
-          {'✈ from '}
-          <strong>{money(r.fare.price, 'EUR', { approx: true })}</strong>
-          {` to ${r.fare.airport_city}`}
-        </>
+      {'🎟 '}
+      {r.pass === null ? (
+        <span class="muted">No pass price yet</span>
       ) : (
-        <span class="muted">
-          {(r.upcoming ?? 0) > 0 && (r.reachable ?? 0) === 0
-            ? `✈ too far from ${home().city} for our flight prices`
-            : '✈ no flight prices yet'}
-        </span>
+        <>
+          {'Full passes from '}
+          <strong>{r.pass.said}</strong>
+        </>
       )}
+      {r.near === null ? null : `\u00a0· ${r.near.alone ? '' : 'nearest '}${km(r.near.km)} (${r.near.city})`}
     </p>
   );
 }
@@ -162,7 +180,7 @@ function row(r: Country, artists: ReadonlySet<string>): JSX.Element {
           <span>{r.upcoming === 1 ? 'festival coming up' : 'festivals coming up'}</span>
         </p>
       </div>
-      {flightLine(r)}
+      {passLine(r)}
       {sceneLine(r)}
       {r.taxi_dancers ? (
         <p class="c-fact">{`${r.taxi_dancers} of its ${r.events} listed festivals with taxi dancers`}</p>

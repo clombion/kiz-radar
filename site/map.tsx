@@ -1,4 +1,4 @@
-// Map: one bubble per city (size = festivals, colour = flight price) and the festivals in view as cards.
+// Map: one bubble per city (size = festivals, colour = the cheapest full pass) and the festivals in view as cards.
 // On a phone the list is a sheet over the map that peeks at the bottom and slides up.
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
 import type { JSX } from 'kiz-jsx/jsx-runtime';
@@ -6,19 +6,20 @@ import { createEffect, createSignal, flush, For, onSettled, Show } from 'solid-j
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import { asElement, debounced, styled } from './bits.ts';
 import { choices, dropdown, leftOut, paged, searchField } from './controls.tsx';
+import { span } from './currency.ts';
 import { needs, q, sql } from './db.ts';
-import { ALREADY_STARTED, eventCard, flightLine, tooFarSaid } from './eventcard.tsx';
-import { type Festival, withDetails } from './festivals.ts';
+import { eventCard } from './eventcard.tsx';
+import { cheapest, type Compared, type Festival, withDetails } from './festivals.ts';
 import { Drawing } from './icons.ts';
-import { currency, money, step, within } from './money.ts';
+import { byMode } from './mode.ts';
+import { currency, money, step, under } from './money.ts';
 import { disposal, redrawing, Redrawn, type ViewProps } from './mount.tsx';
 import { get } from './net.ts';
 import { done } from './report.ts';
 import { changed, cityOf, cityOnMapHref, eventOnMapHref, mapHref, readState, showInAddressBar } from './routes.ts';
 import { EVENT } from './rows.ts';
-import { KEY } from './states.ts';
-import { countryName, flag, home } from './ui.ts';
-import { plural, text } from './wording.ts';
+import { countryName, flag } from './ui.ts';
+import { plural } from './wording.ts';
 
 const WORLD = new URL(/* @vite-ignore */ '../vendor/countries-50m.json', import.meta.url); // world-atlas, copied by the build
 type Land = FeatureCollection<Polygon | MultiPolygon, { name: string }>;
@@ -51,39 +52,24 @@ interface City {
   readonly events: readonly Placed[];
   readonly n: number;
   readonly popular: number;
-  readonly minFare: number | null;
-  readonly home: boolean; // a festival there is in the home city
-  readonly unpriced: ReadonlySet<string>; // what the cards of its festivals still to fly to with no fare say why
+  readonly pass: Compared | null; // the cheapest full pass of its festivals, when one has a price
 }
 // the festivals in view, by city, with what each city's bubble shows
 function citiesOf(events: readonly Placed[]): City[] {
   // each city as its festivals are added, built in place (City is read-only)
-  const groups = new Map<
-    string,
-    Omit<City, 'events' | 'n' | 'popular' | 'minFare' | 'home' | 'unpriced'> & { events: Placed[] }
-  >();
+  const groups = new Map<string, Omit<City, 'events' | 'n' | 'popular' | 'pass'> & { events: Placed[] }>();
   for (const e of events) {
     const k = e.city_key;
     const g = groups.get(k) ?? { key: k, city: e.city, cc: e.country_code, lat: e.lat, lon: e.lon, events: [] };
     g.events.push(e);
     groups.set(k, g);
   }
-  return [...groups.values()].map((c) => {
-    const fares = c.events.flatMap((e) => (e.fare && !e.fare.home ? [e.fare.price] : []));
-    return {
-      ...c,
-      home: c.events.some((e) => e.fare?.home === true),
-      n: c.events.length,
-      popular: c.events.reduce((sum, e) => sum + e.popular_artists, 0),
-      minFare: fares.length > 0 ? Math.min(...fares) : null,
-      unpriced: new Set(
-        c.events.flatMap((e) => {
-          const line = flightLine(e);
-          return line.kind === 'unpriced' ? [line.words] : [];
-        }),
-      ),
-    };
-  });
+  return [...groups.values()].map((c) => ({
+    ...c,
+    n: c.events.length,
+    popular: c.events.reduce((sum, e) => sum + e.popular_artists, 0),
+    pass: cheapest(c.events),
+  }));
 }
 type Band = readonly [string, (c: City) => boolean, string];
 // its bands made as they are drawn, as their words may read the site's data
@@ -98,39 +84,34 @@ const bubble = (c: City, scheme: Scheme) =>
     fillOpacity: 0.85,
     bubblingMouseEvents: false,
   }).bindTooltip(
-    `${c.city} · ${plural(c.n, 'festival')}${c.home ? ' · no flight needed' : c.minFare === null ? '' : ` · flights from ${money(c.minFare)}`}`,
+    `${c.city} · ${plural(c.n, 'festival')}${c.pass === null ? '' : ` · full passes from ${c.pass.said}`}`,
     { direction: 'top', offset: [0, -6] },
   );
-const COLORS = [
-  ['fare', 'Flight price'],
-  ['popular', 'Well-known artists'],
-] as const;
+// what the bubbles can be coloured by is the design's (mode.ts)
+const COLORS = byMode({
+  without: [
+    ['pass', 'Pass price'],
+    ['popular', 'Well-known artists'],
+  ],
+});
 type Color = (typeof COLORS)[number][0];
 const COLOR_BY: Readonly<Record<Color, Scheme>> = {
-  fare: {
-    title: () => `Cheapest flight from ${home().city}`,
+  // by a full pass's price steps, fixed amounts in the visitor's currency (pipeline/site.toml)
+  pass: {
+    title: () => 'Cheapest full pass',
     bands: () => [
       [
-        `under ${money(step('flight', 'cheap'), currency)}`,
-        (c) => c.home || (c.minFare != null && within(c.minFare, 'flight', 'cheap')), // home: no flight needed
+        `under ${money(step('pass', 'cheap'), currency)}`,
+        (c) => c.pass !== null && under(c.pass.amount, 'pass', 'cheap'),
         '--good',
       ],
       [
-        `${money(step('flight', 'cheap'), currency)}–${money(step('flight', 'fair'), currency)}`,
-        (c) => c.minFare != null && within(c.minFare, 'flight', 'fair'),
+        span(step('pass', 'cheap'), step('pass', 'fair'), currency),
+        (c) => c.pass !== null && under(c.pass.amount, 'pass', 'fair'),
         '--mid',
       ],
-      [`over ${money(step('flight', 'fair'), currency)}`, (c) => c.minFare != null, '--bad'],
-      // with none, what a card of the city says of a flight still to take, the most hopeful first; else its flights
-      // are not to take
-      ...(
-        [
-          [text('fare_standing', KEY.fare_standing.NOT_ASKED), '--none'],
-          [text('fare_standing', KEY.fare_standing.NO_FLIGHT), '--muted'],
-          [tooFarSaid(), '--map-border'],
-        ] as const
-      ).map(([words, color]): Band => [words, (c) => c.unpriced.has(words), color]),
-      [ALREADY_STARTED, () => true, '--surface-2'],
+      [`over ${money(step('pass', 'fair'), currency)}`, (c) => c.pass !== null, '--bad'],
+      ['no pass price yet', () => true, '--none'],
     ],
   },
   popular: {
@@ -150,7 +131,7 @@ const WHEN = [
 type When = (typeof WHEN)[number][0];
 
 // what the URL can say about the map
-const DEFAULTS: { when: When; color: Color; country: string } = { when: 'upcoming', color: 'fare', country: '' };
+const DEFAULTS: { when: When; color: Color; country: string } = { when: 'upcoming', color: 'pass', country: '' };
 const placed = (e: Festival): e is Placed =>
   e.city !== null && e.city_key !== null && e.country_code !== null && e.lat !== null && e.lon !== null;
 
@@ -452,7 +433,7 @@ export function map({ sub, qs }: ViewProps): JSX.Element {
             </h2>
             <p>
               {count(p.c.n)}
-              {p.c.minFare === null ? '' : ` · flights from ${money(p.c.minFare)}`}
+              {p.c.pass === null ? '' : ` · full passes from ${p.c.pass.said}`}
             </p>
           </header>
           {cards(p.c.events)}

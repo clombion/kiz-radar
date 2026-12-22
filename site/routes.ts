@@ -145,17 +145,19 @@ export const go = (href: string): void => location.assign(new URL(href, document
 export const showInAddressBar = (href: string): void => history.replaceState(null, '', href);
 
 // A view's state in the URL. Each key keeps the type of its default; a value not in `allowed` keeps the default, and is
-// named among the dropped (key=value), for the view to say so (controls.tsx leftOut); a key the defaults don't have is
-// no state.
+// named among the dropped (key=value), for the view to say so (controls.tsx leftOut), as is a key the view once had
+// (retired); any other key the defaults don't have is no state.
 type Defaults = Readonly<Record<string, string | number>>;
 export function readState<D extends Defaults>(
   qs: string,
   defaults: D,
   allowed: { readonly [K in keyof D]?: readonly D[K][] } = {},
+  retired: readonly string[] = [],
 ): { state: { -readonly [K in keyof D]: D[K] }; dropped: string[] } {
   const s: Record<string, string | number> = { ...defaults };
   const dropped: string[] = [];
   for (const [k, v] of new URLSearchParams(qs)) {
+    if (retired.includes(k)) dropped.push(`${k}=${v}`);
     if (!Object.hasOwn(defaults, k)) continue; // not even an inherited one, such as constructor
     const d = defaults[k];
     const x = typeof d === 'number' ? Number(v) : v;

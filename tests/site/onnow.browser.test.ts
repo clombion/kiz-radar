@@ -1,53 +1,44 @@
-// A festival on now, on Friday 6 November 2026: its days, its card's tag and its cost without the flight, and the
-// Festivals page's On now filter. The fixture's festivals: Glasgow, on from Friday 6 to Monday 9 November; KUOF, to
-// come on 20–22 November; Paris's row pinned in Oslo on Saturday 7 and Sunday 8 November, its weekend's Friday the
-// 6th, so its flight left today; Prague Kwanza, from Thursday 11 February 2027, its Friday the 12th; and Cloudkiz,
+// A festival on now, on Friday 6 November 2026: its days, its card's tag, and the Festivals page's On now filter. The
+// fixture's festivals: Glasgow, on from Friday 6 to Monday 9 November; KUOF, to come on 20–22 November; Paris's row
+// pinned in Oslo on Saturday 7 and Sunday 8 November; Prague Kwanza, from Thursday 11 February 2027; and Cloudkiz,
 // unpriced, on 26–28 February. Every other festival is moved to 2031. Each of the first four has one full pass of
-// 1 240 kr on sale and a fare for its weekend.
+// 1 240 kr on sale.
 import { expect, test } from 'vitest';
 import { festivalsHref } from '../../site/routes.ts';
-import { KEY } from '../../site/states.ts';
 import { startSite } from './app.ts';
 import { CLOUDKIZ, GLASGOW, KUOF, KWANZA, PARIS, pinFestival, titleOf } from './community.fixture.ts';
-import { flies, movedAway, priced, type Searched, unpriced, weekend } from './planted.ts';
+import { flies, homeOf, movedAway, priced, unpriced } from './planted.ts';
 import { cardTitled, cardTitles, mapCardOf, said } from './seen.ts';
 
-const AT = '2026-10-30T06:00:00+00:00';
-const fare = (code: string): Searched => ({
-  airport: code,
-  at: AT,
-  standing: KEY.fare_standing.PRICED,
-  fare: { price: 120, stops: 0 },
-});
 const SATURDAY = PARIS;
+let home = ''; // the home city's name, read as the data is planted
 const app = await startSite({
   now: '2026-11-06',
   plant: (db) => {
+    home = homeOf(db).name;
     movedAway(db, [GLASGOW, KUOF, SATURDAY, KWANZA, CLOUDKIZ]);
-    pinFestival(db, [SATURDAY, titleOf(SATURDAY), '2026-11-07', '2026-11-08', 'Oslo', 'NO', '2026-11-06']);
+    pinFestival(db, [SATURDAY, titleOf(SATURDAY), '2026-11-07', '2026-11-08', 'Oslo', 'NO', 305]);
     for (const id of [GLASGOW, SATURDAY, KUOF, KWANZA]) priced(db, id, 1240, 'NOK');
     unpriced(db, CLOUDKIZ);
     flies(db, GLASGOW, [['GLA', 11]]);
     flies(db, SATURDAY, [['OSL', 37]]);
     flies(db, KUOF, [['OSL', 37]]);
     flies(db, KWANZA, [['PRG', 12]]);
-    weekend(db, '2026-11-06', ['GLA', 'OSL'], [fare('GLA'), fare('OSL')]);
-    weekend(db, '2026-11-20', ['OSL'], [fare('OSL')]);
-    weekend(db, '2027-02-12', ['PRG'], [fare('PRG')]);
   },
 });
 
 // a festival's card opened on the map, on the day given or else the start's
 const cardOf = async (id: number, day?: `${number}-${number}-${number}`) => await mapCardOf(app, id, day);
 const main = () => document.querySelector('main');
-// what a card says of its pass and flight, and its tag
-const costOf = (card: Element) => said(card.querySelector('.cost-parts'));
+// what a card says of its pass and of getting there, and its tag
+const passOf = (card: Element) => said(card.querySelector('.pass-price'));
+const travelOf = (card: Element) => said(card.querySelector('.flight'));
 const tagOf = (card: Element) => said(card.querySelector('.now-tag'));
 
 test('a festival is on from its first day to its last, both included, and still to attend while it is', async () => {
   // Glasgow on the Festivals page of its country, on a day: its tag, untagged, or not listed
   const glasgowOn = async (day: `${number}-${number}-${number}`) => {
-    await app.open(festivalsHref({ reach: 'any', country: 'GB' }), day);
+    await app.open(festivalsHref({ country: 'GB' }), day);
     return cardTitles().includes(titleOf(GLASGOW)) ? (tagOf(cardTitled(titleOf(GLASGOW))) ?? 'untagged') : 'not listed';
   };
   expect(await glasgowOn('2026-11-05')).toBe('untagged'); // the day before
@@ -71,44 +62,29 @@ test('a festival on now has an On now tag before its place on its card, and one 
   expect(tagOf(await cardOf(KUOF))).toBeUndefined();
 });
 
-test('a festival’s flight has left from its weekend’s Friday, whether it is on or not', async () => {
+test('a festival on now says its pass and how far it is as one to come does, its flights linked while it flies out', async () => {
   const glasgow = await cardOf(GLASGOW);
   // the search of its stay's flights is linked through the day it flies out on, which is today
-  expect([tagOf(glasgow), costOf(glasgow)]).toEqual([
+  expect([tagOf(glasgow), passOf(glasgow), travelOf(glasgow)]).toEqual([
     'On now',
-    '1 240 kr full pass · already started, no flight priced · Compare flights ↗',
+    '🎟 Full pass 1 240 kr',
+    `✈ 703 km from ${home} · Compare flights ↗ · Getting there · 1`,
   ]);
-  // Saturday's festival, not on yet, its Friday flight today
-  const saturday = await cardOf(SATURDAY);
-  expect([tagOf(saturday), costOf(saturday)]).toEqual([
+  const kuof = await cardOf(KUOF);
+  expect([tagOf(kuof), passOf(kuof), travelOf(kuof)]).toEqual([
     undefined,
-    '1 240 kr full pass · already started, no flight priced · Compare flights ↗',
+    '🎟 Full pass 1 240 kr',
+    `✈ 305 km from ${home} · Compare flights ↗ · Getting there · 1`,
   ]);
-  expect(costOf(await cardOf(KUOF))).toMatch(
-    /^1 240 kr full pass \+ ~1 \d{3} kr flight to Oslo, then 37 km · Compare flights ↗ · Flights · 1$/u,
-  );
-  // a festival on whose weekend's flight is still to leave (one that starts on a Thursday) keeps its flight, until
-  // its Friday has gone
-  const thursday = await cardOf(KWANZA, '2027-02-11');
-  expect([tagOf(thursday), costOf(thursday)]).toEqual([
+  // past the day it flies out on, how far it is alone, with a price or none
+  const thursday = await cardOf(KWANZA, '2027-02-12');
+  expect([tagOf(thursday), passOf(thursday), travelOf(thursday)]).toEqual([
     'On now',
-    expect.stringMatching(/^1 240 kr full pass \+ ~1 \d{3} kr flight to Prague · Compare flights ↗$/u),
+    '🎟 Full pass 1 240 kr',
+    `✈ 1 300 km from ${home}`,
   ]);
-  expect(costOf(await cardOf(KWANZA, '2027-02-13'))).toBe('1 240 kr full pass · already started, no flight priced');
-});
-
-test('the cost of a festival on now leaves the flight out: its weekend’s return has begun', async () => {
-  const started = costOf(await cardOf(GLASGOW));
-  expect(started).toMatch(/full pass · already started, no flight priced · Compare flights ↗$/u);
-  expect(started).not.toContain('+');
-  // and with no price, the flight line says the same
   const unpricedOn = await cardOf(CLOUDKIZ, '2027-02-27');
-  expect([tagOf(unpricedOn), said(unpricedOn.querySelector('.flight'))]).toEqual([
-    'On now',
-    '✈ already started, no flight priced',
-  ]);
-  // one to come adds its flight
-  expect(costOf(await cardOf(KUOF))).toMatch(/full pass \+ .*flight/u);
+  expect([tagOf(unpricedOn), travelOf(unpricedOn)]).toEqual(['On now', `✈ 889 km from ${home}`]);
 });
 
 // the Festivals page's On now box, its label, and the tags under the sentence
@@ -118,11 +94,11 @@ const onNow = () =>
   );
 const box = () => onNow()?.querySelector('input');
 const sentenceTags = () => [...(main()?.querySelectorAll('.sentence-hero .with-tag .tag') ?? [])].map((t) => said(t));
-// by their weekend, the two of 6 November as listed: Saturday's, Glasgow, KUOF
-const ALL = [titleOf(SATURDAY), titleOf(GLASGOW), titleOf(KUOF)];
+// by their first day: Glasgow, Saturday's, KUOF
+const ALL = [titleOf(GLASGOW), titleOf(SATURDAY), titleOf(KUOF)];
 
 test('the filters keep only the festivals on today, shown as an On now tag and kept in the address', async () => {
-  await app.open(festivalsHref({ reach: 'any' }));
+  await app.open(festivalsHref());
   expect(cardTitles()).toEqual(ALL);
   expect([box()?.checked, box()?.disabled]).toEqual([false, false]);
   box()?.click(); // in a panel the page shows only once opened: a click of the DOM's
@@ -135,12 +111,12 @@ test('the filters keep only the festivals on today, shown as an On now tag and k
   main()?.querySelector<HTMLButtonElement>('.sentence-hero .with-tag button[aria-label="Remove “On now”"]')?.click();
   expect([cardTitles(), sentenceTags(), location.hash.includes('onnow')]).toEqual([ALL, [], false]);
   // an address asking for what the filter is not leaves it off
-  await app.open(festivalsHref({ reach: 'any', onnow: 2 }));
+  await app.open(festivalsHref({ onnow: 2 }));
   expect([box()?.checked, cardTitles()]).toEqual([false, ALL]);
 });
 
 test('with no festival on today among those the other choices keep, the filter is off and says why', async () => {
-  await app.open(festivalsHref({ reach: 'any', country: 'NO' }));
+  await app.open(festivalsHref({ country: 'NO' }));
   expect(box()?.disabled).toBe(true);
   expect(said(onNow())).toBe('On now only (none on today)');
   expect(cardTitles()).toEqual([titleOf(SATURDAY), titleOf(KUOF)]);

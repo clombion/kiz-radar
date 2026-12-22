@@ -9,7 +9,10 @@ import { code } from './sources.ts';
 // words that mean something else where they are written; each must still be found, so none outlives its use. A key
 // is oxlint's house/states' (lint/states.ts, with its fixtures): it is refused where a state is compared or passed,
 // whatever its name means elsewhere, so it needs no list.
-const HOMONYMS = new Set<string>([]);
+const HOMONYMS = new Set<string>([
+  'countries.tsx: Pass', // an order of the countries, by what a full pass costs: no kind of pass
+  'countries.tsx: Full pass', // "Full passes from", of a country's festivals: no card's price
+]);
 
 // every words of the table, and each form of them, as the fragments a page could compose: whole words in quotes, and
 // the runs between {names} long enough to be words of their own

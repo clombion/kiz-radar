@@ -8,65 +8,58 @@ elsewhere: its Content-Security-Policy (`public/index.html`) allows only its own
 
 ## The festival list
 
-The landing page is a sentence you complete: "I want to go to a Kizomba festival in the next 3 months, flying from
-Bergen to anywhere for a cheap price." Each underlined part is a choice; the time is the weekend (the coming one, or the
-one under way from Friday to Sunday: a festival on any of its days), the next 3 months or the next year (a festival
-whose weekend's Friday is within it). The matching festivals appear below as cards, 30 at a time. Under the sentence,
-**Show all festivals** (the next year, at any price) and **this weekend only** (at any price) take you to the cards,
-with the bar shown at once. Once the sentence scrolls away, a bar under the header keeps the time and price choices in
-view, with the rest under Filters. The choices live in the address, so a view can be bookmarked or shared; an address
-asking for a choice the page doesn't have (an old link's `reach=150`, say) says so at the top, and the page shows its
-defaults for it. Any price is `reach=any` (an empty value would be left out of the address and read as the default, a
-cheap price; an older link's `reach=` still reads as any price).
+The landing page is a sentence you complete: "I want to go to a Kizomba festival anywhere, in the next 3 months, with a
+full pass at any price." Each underlined part is a choice. The place is anywhere or a country ("in France"). The time is
+this weekend (the coming one, or the one under way from Friday to Sunday: a festival on any of its days), the next 3
+months or the next year (a festival that starts within it; one on now is in). The matching festivals appear below as
+cards, 30 at a time. Under the sentence, **Show all festivals** (the next year, at any price) and **this weekend only**
+(at any price) take you to the cards, with the bar shown at once. Once the sentence scrolls away, a bar under the header
+keeps the time and price choices in view, with the rest under Filters. The choices live in the address, so a view can be
+bookmarked or shared; an address asking for a choice the page doesn't have says so at the top, and the page shows its
+defaults for it. That holds for what the page once chose and chooses no more: a link's `reach=cheap` (the price of a
+trip with its flight) or `sort=fare` is named there, and the rest of the link is kept.
 
-The price is the trip's: the full pass at today's price plus the Friday-to-Monday return flight. A festival on now
-(between its first and its last day, both included, on the visitor's day: phase `on`) is still listed. From its
-weekend's Friday, when the return priced leaves (`flightBegun` in `site/fares.ts`; a festival that starts on a Thursday
-can still be flown to that day), its trip is the full pass alone, as on its card and for "Cheapest first"; a price limit
-leaves it out, as a trip without its flight says nothing of what going costs. At any price, and on This week, it is in.
+The site shows no flight price: `flight_prices = "off"` in `pipeline/site.toml`, the one position, with which the build
+publishes no fare. What differs between the design without flight prices and one with them is a table with a row for
+each design (`site/mode.ts`), so a second design has every such table to fill.
 
-| Price chosen | Shown | Sold-out passes | Unknown pass or flight price |
+The price is the full pass's, at today's price (`headline` in `site/pricing.ts`): the one price festivals are compared
+by, in the price choice, the order, the map's colours and a country's line. A package with a hotel has no such price
+(its amount holds the hotel), nor a pass sold out, nor a festival with no price. The steps are fixed amounts in each
+currency, set by the admin in `pipeline/site.toml` and never converted from one another: a dancer's budget does not
+follow the prices. Cheap keeps about nine festivals a year; reasonable leaves out the dearer group, which starts at
+about 1 280 kr. A pass is under a step when it costs less than it, as the page shows it (a converted amount rounded).
+
+| Price chosen | Shown | Packages and sold-out passes | No pass price yet |
 | -- | -- | -- | -- |
-| a cheap price | trips under 3 000 kr (€300, $350) | left out | left out, unless "Include festivals with unknown prices" is ticked |
-| a reasonable price | trips under 5 000 kr (€500, $550) | left out | the same |
-| any price | every festival | shown, marked | shown (the checkbox isn't offered: they are in already) |
+| a cheap price | full passes under 700 kr (€70, $75) | left out | left out, unless "Include festivals with no pass price yet" is ticked |
+| a reasonable price | full passes under 1 200 kr (€110, $120) | left out | the same |
+| any price | every festival | shown | shown (the checkbox isn't offered: they are in already) |
 
-"Cheapest first" orders by the trip, then the flight. When the time and price leave nothing, the list offers to widen
-just those. Filters has "On now only", which keeps the festivals on today (a tag under the sentence, "On now", takes it
-off again; `onnow=1` in the address); when none of the festivals the other choices keep is on today, it is off and
-greyed, saying "(none on today)".
+The bar says each step with its amount: "Cheap (under 700 kr)". "Cheapest pass first" orders by the full pass, those
+with none last. When the time and price leave nothing, the list offers to widen just those. Filters has "On now only",
+which keeps the festivals on today (a tag under the sentence, "On now", takes it off again; `onnow=1` in the address);
+when none of the festivals the other choices keep is on today, it is off and greyed, saying "(none on today)".
 
 A card shows the dates, the city, the styles, up to three highlights (taxi dancers, a hotel in the pass), a few names
-from the line-up, and the cost: "Cost ~2 810 kr, without accommodation", then "1 500 kr full pass + ~1 310 kr flight to
-Oslo, then 37 km" (the airport priced, and the distance on). A festival flies to its city's airports as decided
-([The airports a city flies to](city-airports.md)), else to every airport within 250 km of its city; the card's flight
-is the best of their fares (`best` in `site/fares.ts`, which the trip, the price filter and the order by price read
-too): the cheapest of the airports within 100 km (`FAR_KM`), the nearer at one price, unless one farther away is cheaper
-by more than €40 (`WORTH_EUR`, in euros as the fares are, about the train or bus on and the time); with no fare within
-100 km, the cheapest of the others. With no fare at any of them, the card says "✈ no flight that weekend" when every one
-stands at no flight, else "✈ no flight price yet"; a festival that flies to no airport (its city not served, or none of
-its decided airports in the data) says "✈ too far from Bergen for our flight prices". The fare is the weekend's
-Friday-to-Monday return, and links to nothing. After it, "Compare flights ↗" opens Google Flights' search for the
+from the line-up, its pass ("🎟 Full pass from ~750 kr · price goes up 15 Jan", "🎟 Package with hotel from ~6 400 kr")
+and how to get there: "✈ 1 297 km from Bergen · Compare flights ↗ · Getting there · 3". The distance is between the
+festival's city and the home city (`events.home_km`). A festival flies to its city's airports as decided
+([The airports a city flies to](city-airports.md)), else to every airport within 250 km of its city; one within reach of
+none says "no airport within 250 km" after its distance. "Compare flights ↗" opens Google Flights' search for the
 festival's stay, to all its airports at once: out on its first day, back on its last when it ends before noon (a last
 night that ran on) and the day after otherwise, one night at least (`stay` in `pipeline/airports.py`). The build writes
 the search (`pipeline/flight_link.py`, `event_searches` in the site database), so the link is of the festival's own days
-and airports; it stays through the day the stay flies out on, on a card that says its flight has left too, and a
-festival at home, cancelled or no longer listed has none. "Flights · 3" after it opens the airports over the page (a
-dialog: Escape, × or a tap outside closes it, and the focus goes back to the button). Under its title, the stay ("From
-Bergen · out Thu 28 Jan, back Tue 2 Feb"), then "Compare all 3 airports on Google Flights ↗", the card's search (with
-one airport, "Flights to Oslo Airport on Google Flights ↗"), then each airport, in the order the search compares them
-(the city's decision's, else the nearest first): how far it is from the festival, its fare (or, by its standing, "no
-flight price yet" when it is not searched yet or its searches taught nothing, "no flight that weekend", or "no price
-found" when it lists flights with none; a reseller's price says so, and that it is likely cheaper from the airlines
-flying it), its stops each way known ("direct out", "1 stop out": Google's price is the return's, its stops the way
-out's; a reseller's "1 stop out, direct back"; "stops not known"), when the search that says it was made, a reseller's
-cheaper trip on separate tickets under it ("self-transfer, separate tickets · reseller's price, likely cheaper from
-Norwegian Air Shuttle and easyJet"), never the card's, and its own search for the stay ("Flights to ORY ↗"), whether it
-has a fare or not; the card's marked "on the card". Opening a card shows the full line-up, the other highlights, the
-venue and the organisers. A festival in Bergen needs no flight; its card says so. A festival on now has a small "On now"
-tag before its place (and before its name in the Friends lists and a person's plans), as a community's trip under way
-has "Now"; once its weekend's flight has left, its cost leaves the flight out: "1 240 kr full pass · already started, no
-flight priced".
+and airports; it stays through the day the stay flies out on, after which the card says the distance alone, and a
+festival at home, cancelled or no longer listed has none. "Getting there · 3" after it opens the airports over the page
+(a dialog titled "Getting to" the festival: Escape, × or a tap outside closes it, and the focus goes back to the
+button). Under its title, the stay ("From Bergen · out Thu 28 Jan, back Tue 2 Feb"), then "Compare all 3 airports on
+Google Flights ↗", the card's search (with one airport, "Flights to Oslo Airport on Google Flights ↗"), then each
+airport, in the order the search compares them (the city's decision's, else the nearest first): how far it is from the
+festival, and its own search for the stay ("Flights to ORY ↗"). Its foot says the links open Google Flights on these
+dates, to change there. Opening a card shows the full line-up, the other highlights, the venue and the organisers. A
+festival in Bergen needs no flight; its card says so. A festival on now has a small "On now" tag before its place (and
+before its name in the Friends lists and a person's plans), as a community's trip under way has "Now".
 
 Which pass a card prices is the pipeline's choice (the per-person full pass; at a festival of several dance styles its
 Kizomba full pass when it sells one; else a package with a hotel for one); its price on the day is the browser's, from
@@ -87,17 +80,17 @@ sides only.
 - **This week:** the festivals on any day of the current calendar week, Monday to Sunday, those under way among them;
   Explore opens on it.
 
-- **Map:** one bubble per city (`pipeline/cities.csv`, however the listings spell it), coloured by the cheapest flight
-  (or by well-known artists), beside the festivals in view. A city with no fare is coloured by what a card there says
-  why, in its words, the most hopeful first ("no flight price yet", "no flight that weekend", "too far from Bergen for
-  our flight prices"), else "already started": its festivals' flights have left, or they are over. A city's address is
-  its key (`#map/city/munich-de`). A festival is in its city's country. A link from Countries narrows it to a country,
-  which Filters shows and can clear.
+- **Map:** one bubble per city (`pipeline/cities.csv`, however the listings spell it), coloured by its cheapest full
+  pass, in the price steps ("under 700 kr", "700–1 200 kr", "over 1 200 kr", "no pass price yet"), or by well-known
+  artists, beside the festivals in view. A city's address is its key (`#map/city/munich-de`). A festival is in its
+  city's country. A link from Countries narrows it to a country, which Filters shows and can clear.
 
 - **Artists:** each teacher and DJ, how often and where they are booked, and their page leading with what is coming up.
   "Next festival soonest" orders everyone, those with nothing coming last.
 
-- **Countries:** each scene's festivals coming up, the cheapest flight there, and how international its line-ups are.
+- **Countries:** each scene's festivals coming up, its cheapest full pass and how far its nearest festival is ("🎟 Full
+  passes from ~750 kr · nearest 1 297 km (Paris)"), and how international its line-ups are; sorted by what is coming up,
+  the pass, the nearest or the visiting artists.
 
 - **Friends:** "Who's going where" (`site/friends.tsx`), for a visitor, who has no account yet. Its second row under the
   header, as Explore's, holds its places: **Near Bergen** (the people living within `NEAR_KM`, 200 km, of the home
@@ -143,13 +136,12 @@ and, for the curious, the SQL page and the source code on GitHub.
 
 The sources page (`#sources`, `site/sources.tsx`) has no tab: the footer's line reaches it. It credits each source in a
 short section: the festival listings (kizomba-world.com, under CC BY-SA 4.0, the festival data here shared under the
-same licence, and what the data covers and when it was built, from `site.json`); the flight prices (Google Flights
-through fli, how often a weekend is searched as `WEEKS_APART` in `pipeline/fares.py` has it, and where a reseller's
-price stands in for Google's); the pass prices; the exchange rates (the European Central Bank); the borders (Natural
-Earth, through world-atlas) and the places (Nominatim, © OpenStreetMap contributors, ODbL); the airports (OurAirports);
-and the code and the libraries and fonts the page uses. By the admin's rule the page promotes no one: it names no
-reseller (of fares or of tickets) and no AI model or its maker, which a test of `tests/site/sources.browser.test.ts`
-holds. A new source of data is credited there.
+same licence, and what the data covers and when it was built, from `site.json`); the flight links (each festival's
+search of Google Flights); the pass prices; the exchange rates (the European Central Bank); the borders (Natural Earth,
+through world-atlas) and the places (Nominatim, © OpenStreetMap contributors, ODbL); the airports (OurAirports); and the
+code and the libraries and fonts the page uses. By the admin's rule the page promotes no one: it names no reseller of
+tickets and no AI model or its maker, which a test of `tests/site/sources.browser.test.ts` holds. A new source of data
+is credited there.
 
 ## A community's page
 

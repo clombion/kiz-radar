@@ -14,8 +14,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+import pipeline
 from pipeline import (
     ROOT,
     airports,
@@ -27,6 +28,7 @@ from pipeline import (
     fare_store,
     fare_weekends,
     flight_link,
+    site_settings,
 )
 from pipeline import db as sqlite_db
 from pipeline.claims import CityClaim, NotServed, Small
@@ -36,21 +38,18 @@ from pipeline.records import (
     City,
     Community,
     Membership,
-    Offer,
     Person,
     Place,
     PlanRow,
-    Search,
     Seeded,
     Spelling,
     Spot,
     StayRow,
     Travel,
-    digest,
     now,
     today,
 )
-from tests.exports import EXPORT, committed, festival, placed, shaped
+from tests.exports import committed, festival, placed, shaped
 from tests.fakes import Memory
 
 # an artist's own bookings in some roles: once per festival and role, a member's booking with their couple left to
@@ -197,24 +196,6 @@ class In(BaseModel, frozen=True):
     country: str | None
 
 
-class Flight(BaseModel, frozen=True):
-    airport: str
-    depart: dt.date
-    back: dt.date
-    price: float
-    fetched_at: dt.datetime
-    stops_out: int | None
-    stops_back: int | None
-    resold: str | None
-
-
-class Transfer(BaseModel, frozen=True):
-    airport: str
-    depart: dt.date
-    price: float
-    airlines: str
-
-
 class Ranked(BaseModel, frozen=True):
     airport: str
     rank: int
@@ -235,83 +216,6 @@ class Searched(BaseModel, frozen=True):
 def built[R: BaseModel](site_db: Path, record: type[R], sql: str) -> set[R]:
     with sqlite_db.opened(site_db, 'ro') as db:
         return set(db.rows(record, sql))
-
-
-@pytest.mark.usefixtures('home_airports')
-def test_every_weekend_to_come_is_written_with_its_standing_and_the_search_that_taught_it(
-    memory: Memory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A planted history and day, apart from the committed ones: a weekend priced, one whose search failed, one with no
-    flight and one never searched each have their row, checked by the search that taught (none when none did)."""
-    day = dt.date(2026, 11, 2)
-    friday = dt.date(2026, 11, 20)
-    at = dt.datetime(2026, 11, 1, 6, tzinfo=dt.UTC)
-
-    def search(airport: str, outcome: enums.FareOutcome, vendor: enums.FareVendor, then: dt.datetime) -> Search:
-        offers = (
-            Offer(price=120, ticket=enums.FareTicket.ONE_TICKET, stops_out=0, stops_back=None, airlines=('SAS',)),
-        )
-        return Search(
-            id=digest(f'{airport} {vendor} {then}'),
-            at=then,
-            origin='BGO',
-            airport=airport,
-            depart=friday,
-            mode=enums.FareMode.ANY,
-            vendor=vendor,
-            outcome=outcome,
-            note='refused' if outcome == enums.FareOutcome.FAILED else None,
-            offers=offers if outcome == enums.FareOutcome.OFFERS else (),
-        )
-
-    google, kiwi = enums.FareVendor.GOOGLE, enums.FareVendor.KIWI
-    priced = search('LIS', enums.FareOutcome.OFFERS, google, at)
-    empty = search('LYS', enums.FareOutcome.NONE, google, at)
-    history = [
-        priced,
-        search('LIS', enums.FareOutcome.FAILED, google, at + dt.timedelta(days=1)),
-        search('GLA', enums.FareOutcome.FAILED, google, at),
-        empty,
-        search('LYS', enums.FareOutcome.NONE, kiwi, at + dt.timedelta(seconds=3)),
-    ]
-    live = dict.fromkeys([(a, friday) for a in ('LIS', 'GLA', 'LYS', 'PRG')], True)
-    monkeypatch.setattr(fare_store, 'read', lambda: history)
-
-    def weekends_of(_: object, on: dt.date) -> fare_weekends.Weekends:
-        return live if on == day else {}
-
-    monkeypatch.setattr(fare_weekends, 'weekends_of', weekends_of)
-    monkeypatch.setattr(build_site_db, 'today', lambda: day)
-    src = tmp_path / 'src.sqlite'
-    with sqlite_db.opened(src, 'rwc') as s, s.transaction() as x:
-        x.script('create table events (city text, country text, start_date text, cancelled integer, listing text)')
-    db = memory()
-    db.attach('src', src, 'ro')
-    with db.transaction() as x:
-        for table in ('fare_searches', 'fares', 'fare_transfers'):
-            x.script(build_site_db.TABLES[table])
-        build_site_db.fares(x)
-    written = db.rows(Searched, 'select airport, depart, standing, searched_at from fare_searches')
-    assert set(written) == {
-        Searched(airport='LIS', depart=friday, standing=enums.FareStanding.PRICED, searched_at=priced.at),
-        Searched(airport='GLA', depart=friday, standing=enums.FareStanding.UNANSWERED, searched_at=None),
-        Searched(airport='LYS', depart=friday, standing=enums.FareStanding.NO_FLIGHT, searched_at=empty.at),
-        Searched(airport='PRG', depart=friday, standing=enums.FareStanding.NOT_ASKED, searched_at=None),
-    }
-    assert db.rows(
-        Flight, 'select airport, depart, return as back, price, fetched_at, stops_out, stops_back, resold from fares'
-    ) == [
-        Flight(
-            airport='LIS',
-            depart=friday,
-            back=friday + dt.timedelta(days=3),
-            price=120,
-            fetched_at=priced.at,
-            stops_out=0,
-            stops_back=None,
-            resold=None,
-        )
-    ]
 
 
 def test_who_s_going_is_what_people_csv_and_plans_csv_say(site_db: Path) -> None:
@@ -753,49 +657,61 @@ def test_a_city_however_spelt_is_one_city_and_a_festival_is_in_its_country(site_
     assert apart == 0
 
 
-def test_a_fare_is_the_one_the_fare_history_gives_its_weekend_back_the_monday_after(site_db: Path) -> None:
-    committed(fare_store.FOLDER)  # the history
-    placed()  # where the festivals fly to
-    with sqlite_db.opened(EXPORT, 'ro') as db:
-        listed = db.rows(fare_weekends.Listed, fare_weekends.LISTED.format(events='events'), (enums.Listing.LISTED,))
-    found = fare_weekends.current(fare_store.read(), fare_weekends.weekends_of(listed, today())).values()
-    monday = dt.timedelta(days=3)  # out on the Friday, back on the Monday
-    flights = 'select airport, depart, return as back, price, fetched_at, stops_out, stops_back, resold from fares'
-    assert built(site_db, Flight, flights) == {
-        Flight(
-            airport=c.airport,
-            depart=c.friday,
-            back=c.friday + monday,
-            price=c.fare.offer.price,
-            fetched_at=c.fare.search.at,
-            stops_out=c.fare.offer.stops_out,
-            stops_back=c.fare.offer.stops_back,
-            resold=build_site_db.airlines(c.fare.offer) if c.fare.search.vendor == enums.FareVendor.KIWI else None,
-        )
-        for c in found
-        if c.fare is not None
+class Far(BaseModel, frozen=True):
+    city_key: str | None
+    home_km: int | None
+
+
+def test_the_build_publishes_no_fare(site_db: Path) -> None:
+    """Flight prices are off (pipeline/site.toml): no table or view of the site database is of fares, whatever the
+    fare history holds."""
+    committed(fare_store.FOLDER)
+    assert fare_store.read()
+    with sqlite_db.opened(site_db, 'ro') as db:
+        named = db.value(int, "select count(*) from sqlite_master where name like '%fare%'")
+    assert named == 0
+
+
+def test_a_festival_is_as_far_from_home_as_its_city_is_from_the_home_city(site_db: Path) -> None:
+    """home_km is the distance between the two cities' places, in whole km: none for a festival in no city, nothing in
+    the home city itself."""
+    placed()
+    base = build_site_db.home_city(cities.index())
+    by_key = {c.key: c for c in City.read()}
+    far = built(site_db, Far, 'select city_key, home_km from events')
+    assert {f.home_km for f in far if f.city_key is None} <= {None}
+    assert {f for f in far if f.city_key is not None} == {
+        Far(city_key=k, home_km=round(cities.km(base.lat, base.lon, by_key[k].lat, by_key[k].lon)))
+        for k in {f.city_key for f in far if f.city_key is not None}
     }
-    searches = 'select airport, depart, standing, searched_at from fare_searches'
-    assert built(site_db, Searched, searches) == {
-        Searched(
-            airport=c.airport,
-            depart=c.friday,
-            standing=c.standing.state,
-            searched_at=None if (s := c.standing.searched) is None else s.at,
-        )
-        for c in found
-    }
-    transfers = 'select airport, depart, price, airlines from fare_transfers'
-    assert built(site_db, Transfer, transfers) == {
-        Transfer(
-            airport=c.airport,
-            depart=c.friday,
-            price=c.transfer.offer.price,
-            airlines=' and '.join(dict.fromkeys(c.transfer.offer.airlines)),
-        )
-        for c in found
-        if c.transfer is not None
-    }
+    assert {f.home_km for f in far if f.city_key == base.key} <= {0}
+
+
+class StepsSaid(BaseModel, frozen=True):
+    pass_steps: dict[str, site_settings.Steps]
+
+
+def test_the_site_s_settings_are_flight_prices_off_and_a_pass_s_steps_in_each_currency(site_db: Path) -> None:
+    """pipeline/site.toml as committed is read whole, and its steps are what the build gives the page; a
+    position of flight prices the site has no design for, a currency left out, one the site does not show and steps
+    out of order are each refused."""
+    committed(site_settings.FILE)
+    settings = site_settings.read()
+    assert settings.flight_prices == 'off'
+    page = StepsSaid.model_validate_json((site_db.parent / Path(build_site_db.SITE_JSON).name).read_text())
+    assert page.pass_steps == settings.pass_steps
+    assert set(page.pass_steps) == {'NOK', 'EUR', 'USD'}
+    text = pipeline.data(site_settings.FILE).read_text(encoding='utf-8')
+    for change in (
+        ('flight_prices = "off"', 'flight_prices = "on"'),
+        ('[pass_steps.USD]', '[pass_steps.GBP]'),
+        ('[pass_steps.USD]\ncheap = 75\nfair = 120\n', ''),
+        ('cheap = 700', 'cheap = 1200'),
+        ('flight_prices = "off"', 'flight_prices = "off"\nfares = true'),
+    ):
+        assert change[0] in text
+        with pytest.raises(ValidationError):
+            _ = site_settings.parsed(text.replace(*change))
 
 
 # Glasgow: the festival Friday 6 to Monday 9 November, Christina leaving on the Monday at 19:10, Siân arriving on the

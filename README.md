@@ -1,14 +1,15 @@
 # Kiz Radar
 
-Kiz Radar finds Kizomba, Urban Kiz and Tarraxo festivals worth flying to from Bergen: every festival listed on
-[kizomba-world.com](https://kizomba-world.com/), what the trip costs (the full pass and the Friday-to-Monday flight),
-and who teaches and DJs where. It is at [clombion.github.io/kiz-radar](https://clombion.github.io/kiz-radar/).
+Kiz Radar finds Kizomba, Urban Kiz and Tarraxo festivals to travel to from Bergen: every festival listed on
+[kizomba-world.com](https://kizomba-world.com/), what its full pass costs, how to get there, and who teaches and DJs
+where. It is at [clombion.github.io/kiz-radar](https://clombion.github.io/kiz-radar/).
 
 ## Why
 
 A festival's listing rarely says what going costs: the pass price hides in its description or on a ticket page, and the
-flight is a search of its own. Kiz Radar reads both for every festival, each month, so the question "which Kizomba
-festivals can I fly to this spring for under 3 000 kr?" is one sentence on one page.
+flight is a search of its own. Kiz Radar reads the pass price of every festival, each month, and links each festival to
+the search of its flights, so the question "which Kizomba festivals this spring have a full pass under 700 kr?" is one
+sentence on one page.
 
 ## How
 

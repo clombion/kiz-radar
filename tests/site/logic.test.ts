@@ -108,7 +108,7 @@ test('the state table answers what it has, and refuses what it hasn’t', () => 
 });
 
 test('an address leaves out a choice with no value, and a section is found by its name', () => {
-  expect(parseRoute(festivalsHref({ reach: '', friends: false, with: null, when: 'year', x: undefined }))).toEqual({
+  expect(parseRoute(festivalsHref({ price: '', friends: false, with: null, when: 'year', x: undefined }))).toEqual({
     name: 'finder',
     sub: [],
     qs: 'when=year',

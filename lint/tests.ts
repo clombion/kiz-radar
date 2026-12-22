@@ -19,7 +19,6 @@ const ALLOWED = [
   'currency',
   'days',
   'db',
-  'fares',
   'find',
   'finder',
   'fold',

@@ -218,7 +218,7 @@ test('the tabs and the brand from a community’s page go to the site’s root',
 test('the currency asked for stays through a choice, a tab and a community’s page', async () => {
   // the festivals in, so nothing of the first view is still to draw
   const frame = await framed(`${ROOT}?cur=eur${festivalsHref()}`, '.festival-cards, .sentence-results .empty');
-  const months = frame.contentDocument?.querySelector<HTMLSelectElement>('.sentence-hero select');
+  const months = frame.contentDocument?.querySelector<HTMLSelectElement>('.sentence-hero select[aria-label="When"]');
   if (months) {
     months.selectedIndex = 0;
     months.dispatchEvent(new Event('change'));

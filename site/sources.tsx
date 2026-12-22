@@ -42,13 +42,8 @@ export function sources(): JSX.Element {
         </>,
       )}
       {part(
-        'Flight prices',
-        <>
-          Flight prices are Friday-to-Monday returns from {city} found on Google Flights with{' '}
-          <a href="https://github.com/punitarani/fli">fli</a>. A festival’s weekend is searched again every week in the
-          five weeks before it, and less often the further away it is, down to every six weeks.
-        </>,
-        'Where Google shows a flight with no price, and for a cheaper trip on separate tickets, the price is a reseller’s, and the site says so. Prices change often, so check before booking.',
+        'Flight links',
+        `Each festival links to Google Flights for a return from ${city} on its days, to every airport it can fly to.`,
       )}
       {part(
         'Pass prices',
