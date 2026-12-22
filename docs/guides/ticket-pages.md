@@ -16,7 +16,8 @@ waits for (`waits_for`):
 | -- | -- | -- |
 | `page` | agent | find its ticket page: [step 1](#1-find-the-page) |
 | `recipe` | agent | write a recipe for its site: [Writing a recipe](writing-a-recipe.md) |
-| `recipe_fix` | agent | the recipe no longer fits the page (`layout_broken`): fix it |
+| `recipe_fix` | agent | the recipe no longer fits the page (`layout_broken`): repair it, [Writing a recipe](writing-a-recipe.md#draft-check-propose-accept) |
+| `recipe_review` | admin | a repaired or new recipe, or an answer that none can read the site, waits: `recipe accept` or `recipe refuse` it; an agent may accept a repair that changes nothing |
 | `session` | agent | its reads keep failing (`refused`, `unreachable` three times in a row): `retry` it with a visible browser |
 | `agent` | agent | no two models agreed on its first read (`disputed`): settle it, [step 3](#3-the-first-read) |
 | `sales_open` | organiser | its sales are announced but not open (`not_yet`); nothing to do |
@@ -56,7 +57,7 @@ It reads the page by its site's recipe and prints its tickets, and logs the read
 | the tickets | `read` | step 3 |
 | its page says its sales are closed | `closed`: no rows, and the page's words match its recipe's `closed` pattern | nothing: the card says "Ticket sales closed", and every monthly run reads it again |
 | no recipe for the site | the site is new | [write a recipe](writing-a-recipe.md), read again |
-| `layout_broken` | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, a row lacks its key, name, price, amount or currency, or shows a currency symbol of several the recipe doesn't settle; each a fault it prints, and the page is kept as a snapshot (`pipeline/tickets/snapshots/`, never committed) | fix the recipe |
+| `layout_broken` | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, a row lacks its key, name, price, amount or currency, or shows a currency symbol of several the recipe doesn't settle; each a fault it prints, and the page is kept as a snapshot | [repair the recipe](writing-a-recipe.md#draft-check-propose-accept) |
 | `refused` | an HTTP error and no rows | `mise run tickets -- retry ID`, with a visible browser |
 | `unreachable` | the page didn't load | check the address; `retry` |
 
@@ -64,8 +65,8 @@ It reads the page by its site's recipe and prints its tickets, and logs the read
 
 A page an organiser closes after its first read (Billetweb's "Page suspended") is read as `closed` by its site's recipe,
 whose `closed` pattern says how the site words it; `page --state closed` is for a festival with no first read. A site
-whose closed page the recipe doesn't know yet breaks it (`layout_broken`): add the page's words to its `closed` pattern
-([Writing a recipe](writing-a-recipe.md)) and read again.
+whose closed page the recipe doesn't know yet breaks it (`layout_broken`): repair the recipe with the page's words in
+its `closed` pattern ([Writing a recipe](writing-a-recipe.md#draft-check-propose-accept)).
 
 ## 3. The first read
 
@@ -97,8 +98,9 @@ mise run resolve
 mise run export     # names the export to commit
 ```
 
-Commit the export with `pipeline/tickets/` (its `status.csv` included) and `pipeline/prompts/asked/`. The site's
-database is built from them and never committed: `mise run build:data` builds it to look at locally.
+Commit the export with `pipeline/tickets/` (its `status.csv`, a recipe's repairs and proposal included) and
+`pipeline/prompts/asked/`. The site's database is built from them and never committed: `mise run build:data` builds it
+to look at locally.
 
 ## How the prices follow the page
 

@@ -264,7 +264,10 @@ LITERALS = {
     frozenset({'address', 'html'}),  # where a recipe's widget finds its event id, records.Widget
     frozenset({'fr', 'es', 'pt'}),  # kizomba-world's translations
     frozenset({'extract', 'rooms_genres', 'prices'}),  # the extraction passes, prompt.PassName
-    frozenset({'first_read', 'merge_review'}),  # the prompts that are no pass, prompt.Name
+    frozenset({'first_read', 'merge_review', 'recipe_repair'}),  # the prompts that are no pass, prompt.Name
+    frozenset(
+        {'agent', 'admin'}
+    ),  # who makes a repair's candidate besides a model, or accepts or refuses it, records.Maker
     # a ticket row's fields, records.RowField, and its two currencies, records.SymbolUnsettled
     frozenset(Row.model_fields),
     frozenset({'currency', 'alt_currency'}),

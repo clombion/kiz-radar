@@ -1,8 +1,8 @@
 """Every record the pipeline keeps or asks for as JSON, one pydantic model each: the extraction passes' answers and the
 merge reviews (pipeline/extract/answers/), a ticket page's log (pipeline/tickets/log/), first reads and disputes
-(pipeline/tickets/reads/, disputed/), site recipes (pipeline/tickets/sites/) and snapshots of ticket pages
-(pipeline/tickets/snapshots/). The schema a model answers to is
-generated from its record (pipeline/prompt.py), so the record is the one statement of its shape.
+(pipeline/tickets/reads/, disputed/), site recipes (pipeline/tickets/sites/), snapshots of ticket pages
+(pipeline/tickets/snapshots/) and the repairs of recipes (pipeline/tickets/repairs/, proposed/). The schema a model
+answers to is generated from its record (pipeline/prompt.py), so the record is the one statement of its shape.
 
 Each record is strict (a value of another type, or a field the record has not, is refused) and frozen, and is read from
 its JSON text (parse), where an enum's value is its state's key. A rule a field's type can't say is the record's
@@ -14,6 +14,7 @@ import csv
 import datetime as dt
 import hashlib
 import io
+import json
 import re
 import unicodedata as ud
 from collections.abc import Iterable
@@ -54,6 +55,9 @@ from pipeline.enums import (
     Model,
     PassKind,
     Plan,
+    Repair,
+    RepairChange,
+    RepairRefusal,
     Role,
     RoomKind,
     Sales,
@@ -62,6 +66,7 @@ from pipeline.enums import (
     Style,
     SuggestionCalendar,
     SuggestionCountries,
+    Unreadable,
     Waiting,
 )
 from pipeline.enums import FirstRead as FirstReadState
@@ -70,7 +75,7 @@ type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 JSON: TypeAdapter[Json] = TypeAdapter(Json)  # any JSON text, as its value
 
 type PassName = Literal['extract', 'rooms_genres', 'prices']  # the extraction passes (pipeline/prompt.py)
-type Name = PassName | Literal['first_read', 'merge_review']  # every prompt, by name
+type Name = PassName | Literal['first_read', 'merge_review', 'recipe_repair']  # every prompt, by name
 
 DIGITS = 16  # a hash (a prompt's, the links a search was of) is the first DIGITS hex digits of a SHA-256
 SHORT = 8  # a recipe's version names its file by this many
@@ -862,8 +867,11 @@ class Symbol(Record):
         return self
 
 
+SiteName = Annotated[str, Field(pattern=r'^[a-z0-9-]+$')]  # a ticket site's name, its recipe's file's
+
+
 class Site(Record):
-    site: Annotated[str, Field(pattern=r'^[a-z0-9-]+$')]
+    site: SiteName
     hosts: Annotated[
         tuple[str, ...], Field(min_length=1, description='Hosts of the pages festivals link to that this recipe reads.')
     ]
@@ -997,6 +1005,291 @@ class Snapshot(Record):
     fetched: tuple[Fetched, ...]
     address: Url | None = Field(description='The address the browser read, None when none was opened.')
     visible: bool
+
+
+# ---- repairing a recipe (pipeline/tickets_repair.py)
+
+
+def dumped_recipe(recipe: PageRecipe | ApiRecipe) -> str:
+    """A recipe as its file holds it (tickets/sites/<site>.json): JSON indented by two, non-ASCII as it is."""
+    return (
+        json.dumps(recipe.model_dump(mode='json', by_alias=True, exclude_unset=True), ensure_ascii=False, indent=2)
+        + '\n'
+    )
+
+
+def recipe_version(recipe: PageRecipe | ApiRecipe) -> str:
+    """The version a recipe's file has once it holds this recipe (tickets_store.sites)."""
+    return f'{recipe.site}@{digest(dumped_recipe(recipe), SHORT)}'
+
+
+class UnreadableAnswer(Record):
+    """That no recipe can read the site, why, and the words of its page that show it."""
+
+    reason: Unreadable
+    quote: Quote
+
+
+def answer_kind(value: object) -> str:
+    """Which answer a repair answer's JSON, or its value, is: unreadable, or a recipe of its kind."""
+    match value:
+        case UnreadableAnswer() | {'reason': str()}:
+            return 'unreadable'
+        case _:
+            return recipe_kind(value)
+
+
+class RepairAnswer(Record):
+    """The answer to a recipe's repair: a recipe for the site, or that none can read it."""
+
+    answer: Annotated[
+        Annotated[PageRecipe, Tag('page')]
+        | Annotated[ApiRecipe, Tag('api')]
+        | Annotated[UnreadableAnswer, Tag('unreadable')],
+        Discriminator(answer_kind),
+    ]
+
+
+class RepairPage(Record):
+    """A festival's ticket page as its snapshot holds it: the address the browser read, its text, and its rendered
+    HTML."""
+
+    url: Url
+    text: str
+    html: str
+
+
+class RepairFestival(Record):
+    """A festival on the site, as a repair is asked about it: its page, its latest failed read, the tickets of its
+    latest read with rows, and its page as its snapshot holds it."""
+
+    event_id: int
+    page: Url
+    failure: Failed | None
+    tickets: tuple[QuestionTicket, ...]
+    shown: RepairPage | None
+
+
+class RepairQuestion(Record):
+    """A site whose recipe to repair, or to write: its recipe (None for a new site) and its festivals."""
+
+    site: SiteName
+    hosts: tuple[str, ...]
+    recipe: Recipe | None
+    festivals: tuple[RepairFestival, ...]
+
+
+class Drafted(Record):
+    """A draft's question: the site, the hosts of its pages, and the repair prompt it follows, archived
+    (tickets/drafts/recipe-<site>.asked.json)."""
+
+    site: SiteName
+    hosts: Annotated[tuple[str, ...], Field(min_length=1)]
+    prompt: Hash
+
+
+class Money(Record):
+    amount: Annotated[float, Field(ge=0)]
+    currency: Currency
+
+
+class PricesChanged(Record):
+    change: Literal[RepairChange.PRICES_CHANGED]
+    event_id: int
+    key: Text
+    before: Money
+    after: Money
+
+
+class NamesChanged(Record):
+    change: Literal[RepairChange.NAMES_CHANGED]
+    event_id: int
+    key: Text
+    before: Text
+    after: Text
+
+
+class TicketsGone(Record):
+    change: Literal[RepairChange.TICKETS_GONE]
+    event_id: int
+    keys: Annotated[tuple[Text, ...], Field(min_length=1)]
+
+
+class NewTickets(Record):
+    change: Literal[RepairChange.NEW_TICKETS]
+    event_id: int
+    keys: Annotated[tuple[Text, ...], Field(min_length=1)]
+
+
+class KeysAllNew(Record):
+    change: Literal[RepairChange.KEYS_ALL_NEW]
+    event_id: int
+    gone: Annotated[tuple[Text, ...], Field(min_length=1, description='The keys of its latest read with rows.')]
+    keys: Annotated[tuple[Text, ...], Field(min_length=1, description='The keys the candidate reads.')]
+
+
+class ClosedPage(Record):
+    change: Literal[RepairChange.CLOSED_PAGE]
+    event_id: int
+    notice: Text
+
+
+class VisibleChanged(Record):
+    change: Literal[RepairChange.VISIBLE_CHANGED]
+    visible: bool
+
+
+class WaitChanged(Record):
+    change: Literal[RepairChange.WAIT_CHANGED]
+    wait: int
+
+
+class ResellerChanged(Record):
+    change: Literal[RepairChange.RESELLER_CHANGED]
+    reseller: Text | None
+
+
+class NewSite(Record):
+    change: Literal[RepairChange.NEW_SITE]
+
+
+type Change = Annotated[
+    PricesChanged
+    | NamesChanged
+    | TicketsGone
+    | NewTickets
+    | KeysAllNew
+    | ClosedPage
+    | VisibleChanged
+    | WaitChanged
+    | ResellerChanged
+    | NewSite,
+    Discriminator('change'),
+]
+
+
+class RecordError(Record):
+    """Where in a record a value is refused, and pydantic's type of the error."""
+
+    loc: tuple[str | int, ...]
+    type: Text
+
+
+class Invalid(Record):
+    refusal: Literal[RepairRefusal.INVALID]
+    errors: Annotated[tuple[RecordError, ...], Field(min_length=1)]
+
+
+class OtherSite(Record):
+    refusal: Literal[RepairRefusal.OTHER_SITE]
+    site: SiteName
+
+
+class HostsDropped(Record):
+    refusal: Literal[RepairRefusal.HOSTS_DROPPED]
+    hosts: Annotated[tuple[str, ...], Field(min_length=1)]
+
+
+class NotRead(Record):
+    refusal: Literal[RepairRefusal.NOT_READ]
+    event_id: int
+    faults: tuple[Fault, ...] = Field(description='The faults of its layout_broken read.')
+
+
+class PriceUnquoted(Record):
+    refusal: Literal[RepairRefusal.PRICE_UNQUOTED]
+    event_id: int
+    key: Text
+    amount: Annotated[float, Field(ge=0)]
+    price: Text
+
+
+class SoldOutDropped(Record):
+    refusal: Literal[RepairRefusal.SOLD_OUT_DROPPED]
+
+
+class SymbolsChanged(Record):
+    refusal: Literal[RepairRefusal.SYMBOLS_CHANGED]
+
+
+class QuoteAbsent(Record):
+    refusal: Literal[RepairRefusal.QUOTE_ABSENT]
+
+
+class ByPerson(Record):
+    refusal: Literal[RepairRefusal.PERSON]
+
+
+type Refusal = Annotated[
+    Invalid
+    | OtherSite
+    | HostsDropped
+    | NotRead
+    | PriceUnquoted
+    | SoldOutDropped
+    | SymbolsChanged
+    | QuoteAbsent
+    | ByPerson,
+    Discriminator('refusal'),
+]
+
+
+class Proposed(Record):
+    repair: Literal[Repair.PROPOSED]
+    candidate: Version
+    changes: tuple[Change, ...]
+
+
+class Accepted(Record):
+    repair: Literal[Repair.ACCEPTED]
+    recipe: Version
+    changes: tuple[Change, ...]
+    reads: Annotated[tuple[Stamp, ...], Field(min_length=1, description='The log entries it was accepted on.')]
+
+
+class Refused(Record):
+    repair: Literal[Repair.REFUSED]
+    candidate: Version | None = Field(description='None when its record refuses it.')
+    reasons: Annotated[tuple[Refusal, ...], Field(min_length=1)]
+
+
+class Rejected(Record):
+    repair: Literal[Repair.REJECTED]
+    candidate: Version | None = Field(description='None for an unreadable answer.')
+    reasons: Annotated[tuple[Refusal, ...], Field(min_length=1)]
+
+
+class Unread(Record):
+    repair: Literal[Repair.UNREADABLE]
+    reason: Unreadable
+    quote: Quote
+
+
+type Outcome = Annotated[Proposed | Accepted | Refused | Rejected | Unread, Discriminator('repair')]
+
+
+class Checked(Record):
+    """A festival's read a candidate was checked on: its snapshot's, or the log entry's of a live read."""
+
+    event_id: int
+    at: Stamp
+
+
+type Maker = Model | Literal['agent', 'admin']  # a model, an agent in a session, or the admin
+
+
+class RepairEntry(Record):
+    """An attempt to repair a site's recipe, or to write one for a new site, and its outcome
+    (tickets/repairs/<site>.jsonl)."""
+
+    at: Stamp
+    site: SiteName
+    hosts: Annotated[tuple[str, ...], Field(min_length=1)]
+    broken: Version | None = Field(description='The recipe it repairs; None for a new site.')
+    prompt: Hash = Field(description='The repair prompt the candidate answered (pipeline/prompts/asked/).')
+    by: Maker = Field(description='Who made the candidate, or accepted or refused it.')
+    checked: tuple[Checked, ...]
+    outcome: Outcome
 
 
 # ---- rows of the CSV files the steps share

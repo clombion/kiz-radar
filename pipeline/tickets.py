@@ -10,17 +10,19 @@
     mise run tickets -- page ID URL --note N  # where a festival with no known page sells
     mise run tickets -- page ID --state S --note N  # or not_yet, offline, closed, none_found
     mise run tickets -- run            # the monthly Action, in two parts: run --part pages, then run --part models
+    mise run tickets -- recipe draft|snapshot|check|propose|accept|refuse SITE  # repair a recipe (tickets_repair)
 
-A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent writes one per
-site. read applies it in a browser (read_page.rows) and appends one entry per attempt to tickets/log/<event_id>.jsonl
-(records.LogEntry): read (with every row: key, name, price as shown, amount, currency, a second price when the site
-shows one, sold out), empty (none listed: an API's empty list, or no rows on a site that hides its sold-out tickets),
-closed (no rows, and the page says its sales are closed or suspended in words its recipe's closed pattern matches, which
-the entry quotes), refused (no rows and an HTTP error), unreachable (the page could not be reached or would not load),
-or layout_broken (the recipe's selectors fail, no rows on a site that shows its sold-out tickets, two rows with one key,
-a row without its key, name, price, amount or currency, or a currency symbol of several the recipe doesn't settle: each
-a fault the entry names, and the recipe needs an agent; the page is kept as a snapshot, tickets/snapshots/). A read that
-can't be made here at all (no browser would start) is no entry: the run stops reading pages, and fails.
+A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent drafts one per
+site, which a person accepts (recipe; pipeline/tickets_repair.py). read applies it in a browser (read_page.rows) and
+appends one entry per attempt to tickets/log/<event_id>.jsonl (records.LogEntry): read (with every row: key, name, price
+as shown, amount, currency, a second price when the site shows one, sold out), empty (none listed: an API's empty list,
+or no rows on a site that hides its sold-out tickets), closed (no rows, and the page says its sales are closed or
+suspended in words its recipe's closed pattern matches, which the entry quotes), refused (no rows and an HTTP error),
+unreachable (the page could not be reached or would not load), or layout_broken (the recipe's selectors fail, no rows on
+a site that shows its sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency,
+or a currency symbol of several the recipe doesn't settle: each a fault the entry names, and the recipe needs repairing;
+the page is kept as a snapshot, tickets/snapshots/, for the repair's check). A read that can't be made here at all (no
+browser would start) is no entry: the run stops reading pages, and fails.
 
 A first read (tickets/reads/<event_id>.json, a records.FirstRead) says which pass each ticket is, by its key, from the
 rows of one logged read (rows_at) and the festival's description: every ticket is in a tier or skipped, and dates and
@@ -49,14 +51,14 @@ it is read again. record checks a draft or a first read the same way, moving the
 
 A festival's ticket page is known when it is the shop's page an agent chose (tickets/pages.csv: page, or read --url,
 which replaces its first read's page, which then needs making again), its first read's, or its first full link to a
-ticket shop (a site a recipe reads, or one a site claim says no recipe can). Each festival
-still to come waits for something (enums.Waiting), or for nothing: its ticket page found (its links are cut short
-or go to no ticket shop; tickets/pages.csv, written by page, records how an agent found it sells them: its shop's
-page, or that its sales haven't opened, happen offline or are closed, or that a search found no page, which holds
-until its links change), a recipe for its site (unless a site claim says a recipe can't read the site),
-its recipe fixed, its sales to open, or an agent when no two models agreed; one whose reads keep failing waits
-for a session. tickets/status.csv holds, for every festival the source database lists, what it waits for (nothing
-once it is over), its first_read state, how it sells and its known page; page, read, retry, record and run write it
+ticket shop (a site a recipe reads, or one a site claim says no recipe can). Each festival still to come waits for
+something (enums.Waiting), or for nothing: its ticket page found (its links are cut short or go to no ticket shop;
+tickets/pages.csv, written by page, records how an agent found it sells them: its shop's page, or that its sales haven't
+opened, happen offline or are closed, or that a search found no page, which holds until its links change), a recipe for
+its site (unless a site claim says a recipe can't read the site), its recipe fixed, a person's review of its recipe's
+repair, its sales to open, or an agent when no two models agreed; one whose reads keep failing waits for a session.
+tickets/status.csv holds, for every festival the source database lists, what it waits for (nothing once it is over), its
+first_read state, how it sells and its known page; page, read, retry, record, run and recipe propose and accept write it
 again. Waiting is backlog, not a failure.
 
 Re-reads: a dated festival (every tier on sale has an end date and none is limited to a number of tickets) once its
@@ -341,8 +343,8 @@ def cmd_read(db: sqlite_db.Reader, event_id: int, url: str | None = None, *, vis
     url, site = f.page
     if not site:
         sys.exit(
-            f'{event_id}: no recipe for {host(url)}; write tickets/sites/<site>.json '
-            '(its record: pipeline/records.py, Recipe) from the page, then read again'
+            f'{event_id}: no recipe for {host(url)}; draft one, naming its site: mise run tickets -- recipe draft SITE '
+            f'--host {host(url)} (docs/guides/writing-a-recipe.md)'
         )
     with Browsers() as browsers:
         entry, kept = snapshotted(event_id, url, site, browsers, visible=visible)
@@ -355,7 +357,12 @@ def cmd_read(db: sqlite_db.Reader, event_id: int, url: str | None = None, *, vis
             f'{event_id}: {entry.status}: '
             + ('; '.join(map(told, entry.faults)) or entry.why)
             + (f'; try: mise run tickets -- retry {event_id}' if entry.status == Status.REFUSED else '')
-            + (f'\nits page is kept in {shown(kept)}' if kept else '')
+            + (
+                f'\nits page is kept in {shown(kept)}; repair its recipe: mise run tickets -- recipe draft '
+                f'{site.recipe.site}'
+                if kept
+                else ''
+            )
         )
     if entry.status == Status.CLOSED:
         print(f'{event_id}: its page says its sales are closed ({entry.notice}), read at {entry.at.isoformat()}')
@@ -572,7 +579,10 @@ class Run:
                 append(f.id, entry)
                 print(f'{f.id}: {entry.status}' + (f': {entry.why}' if isinstance(entry, Failed) else ''))
                 if isinstance(entry, Failed) and entry.status == Status.LAYOUT_BROKEN:
-                    self.alarms.append(f'{f.id}: layout broken ({entry.why}); the recipe {entry.recipe} needs an agent')
+                    self.alarms.append(
+                        f'{f.id}: layout broken ({entry.why}); repair the recipe {entry.recipe}: mise run tickets -- '
+                        f'recipe draft {f.page.site.recipe.site}'
+                    )
                 elif streak(log(f.id)) == REFUSALS:
                     self.alarms.append(
                         f'{f.id}: {REFUSALS} failed reads in a row; read it in a session: mise run tickets -- retry '
@@ -661,6 +671,9 @@ class Args(argparse.Namespace):
     only: set[int] | None = None
     limit: int | None = None
     part: Part | None = None
+    action: str = ''
+    site: str = ''
+    host: list[str] | None = None
 
 
 def parser() -> argparse.ArgumentParser:
@@ -690,6 +703,15 @@ def parser() -> argparse.ArgumentParser:
     )
     _ = pg.add_argument('--note', required=True, help='how it was found, or why there is none')
     _ = pg.add_argument('--by', default='agent', help='who found it')
+    rc = sub.add_parser(
+        'recipe', help="repair a site's recipe, or write one for a new site (pipeline/tickets_repair.py)"
+    )
+    _ = rc.add_argument('action', choices=RECIPE_ACTIONS)
+    _ = rc.add_argument('site', help="the site's name, its recipe's file's (tickets/sites/SITE.json)")
+    _ = rc.add_argument('--host', action='append', help='a host of its pages, for a new site (draft)')
+    _ = rc.add_argument(
+        '--by', default='agent', help='who made the draft, or accepts or refuses it: agent, admin, or a model'
+    )
     run = sub.add_parser('run', help='the monthly Action')
     _ = run.add_argument('--only', type=sqlite_db.festival_ids, help='only these festivals, by id: "16909,18806"')
     _ = run.add_argument('--limit', type=sqlite_db.at_least_one, help='first reads by the models for this many at most')
@@ -699,13 +721,49 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
+RECIPE_ACTIONS = ('draft', 'snapshot', 'check', 'propose', 'accept', 'refuse')
+
+
+def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
+    from pipeline import tickets_repair as repair
+
+    by = repair.maker(a.by)
+    match a.action:
+        case 'draft':
+            repair.cmd_draft(db, a.site, a.host or ())
+        case 'snapshot':
+            repair.cmd_snapshot(db, a.site)
+        case 'check':
+            repair.cmd_check(db, a.site)
+        case 'propose':
+            repair.cmd_propose(db, a.site, by)
+        case 'accept':
+            repair.cmd_accept(db, a.site, by)
+        case _:
+            repair.cmd_refuse(db, a.site, by)
+
+
+def reads_pages(a: Args) -> bool:
+    """Whether the command reads ticket pages from the web, where a recipe may need a visible browser."""
+    match a.cmd:
+        case 'read' | 'retry':
+            return True
+        case 'recipe':
+            return a.action in {'snapshot', 'accept'}
+        case 'run':
+            return a.part != 'models'
+        case _:
+            return False
+
+
 def main() -> None:
     a = parser().parse_args(namespace=Args())
-    if a.cmd in {'read', 'retry'} or (a.cmd == 'run' and a.part != 'models'):  # a recipe may need a visible browser
+    if reads_pages(a):
         from pipeline import read_page
 
         read_page.on_display()
-    # every command but todo, changes and run requires its festival's id (parser), so it is an int there, 0 included
+    # every command but todo, changes, recipe and run requires its festival's id (parser), so it is an int there, 0
+    # included
     match a.cmd, a.id:
         case 'check', int(i):
             return cmd_check(i)
@@ -714,22 +772,29 @@ def main() -> None:
         case _:
             pass
     with src_db() as db:
-        match a.cmd, a.id:
-            case 'todo', _:
-                cmd_todo(db)
-            case 'read', int(i):
-                cmd_read(db, i, a.url)
-            case 'draft', int(i):
-                cmd_draft(db, i)
-            case 'record', int(i):
-                cmd_record(db, i)
-            case 'retry', int(i):
-                cmd_retry(db, i)
-            case 'page', int(i):
-                cmd_page(db, i, Sold(a.url, a.state, a.note, a.by))
-            case _:
-                cmd_run(db, a.only, a.limit, (a.part,) if a.part else PARTS)
+        on_export(db, a)
     return None
+
+
+def on_export(db: sqlite_db.Reader, a: Args) -> None:
+    """The commands that read the export."""
+    match a.cmd, a.id:
+        case 'todo', _:
+            cmd_todo(db)
+        case 'read', int(i):
+            cmd_read(db, i, a.url)
+        case 'draft', int(i):
+            cmd_draft(db, i)
+        case 'record', int(i):
+            cmd_record(db, i)
+        case 'retry', int(i):
+            cmd_retry(db, i)
+        case 'page', int(i):
+            cmd_page(db, i, Sold(a.url, a.state, a.note, a.by))
+        case 'recipe', _:
+            cmd_recipe(db, a)
+        case _:
+            cmd_run(db, a.only, a.limit, (a.part,) if a.part else PARTS)
 
 
 if __name__ == '__main__':

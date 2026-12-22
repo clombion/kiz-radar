@@ -116,7 +116,9 @@ festival's link to one is a known ticket page. `tickets.waiting` gives what a fe
 (`waits_by_default`), and the claim for its page's site replaces that state when it is the one the claim names. The
 admin's site claims are files of the `claims/` submodule; today they are sites behind a check that a visitor is human
 (not to be bypassed), sites whose prices change with the visitor's currency or are images, and a site with no ticket ids
-on its page, each waiting for `nothing` instead of `recipe`.
+on its page, each waiting for `nothing` instead of `recipe`. A site claim is also how the admin accepts a repair's
+answer that no recipe can read a site (`unreadable`, [Writing a recipe](../guides/writing-a-recipe.md)): while that
+answer waits, its festivals wait for `recipe_review`, and once a claim is of each of its hosts, for what the claim says.
 
 A site claim is stale once it departs from nothing: a recipe reads its site now, or no festival the source database
 lists has its known ticket page there. Both change only with a commit (a recipe, the export), never with the date.
@@ -130,16 +132,22 @@ A new or unmapped state fails at the first of these that meets it:
 
 1. **When it is written or read:** records and SQL checks are built from the table, so a log, read, answer or database
    row with a value outside the table is refused.
+
 2. **In the type check and Tests:** basedpyright refuses a state name the code's enums don't have, the site's scans find
    one in its code, and the per-state tests of each choosing function fail.
+
 3. **The audit:** `mise run audit` runs in **Tests** and first in **Refresh places and rates**. It catches what bypasses
    the first two, such as a hand edit of `pages.csv`, `status.csv`, the decisions and plans, or a claim. It reads every
    row of the shared CSVs, and the first reads and answers to their current prompts (one to another prompt waits to be
    asked again, and is not loaded), each as its record. It reports *"0 refused, 0 stale"*, and otherwise exits 1, naming
    each instance on stderr:
+
    - **Refused:** a value its record refuses, such as one that is no state of its point, named by file, line or place in
      it, and what the record allows.
    - **Stale:** a site claim for a site a recipe now reads, or one no festival has its known ticket page on.
+
+   It reads, too, each site's repairs (`pipeline/tickets/repairs/`), each line as a `RepairEntry`, and each proposal
+   (`pipeline/tickets/proposed/`) as a recipe that the site's latest repair proposed.
 
 **Waits** states don't fail it. They have an owner, `status.csv` lists them, and the site words them, so a dispute, a
 broken recipe or a ticket no reason fits never stops the site from updating.

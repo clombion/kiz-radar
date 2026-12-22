@@ -8,6 +8,10 @@ from typing import Literal
 type Point = Literal[
     'page_read',
     'layout_fault',
+    'repair',
+    'repair_refusal',
+    'repair_change',
+    'unreadable',
     'call_cause',
     'sales',
     'ticket',
@@ -80,6 +84,58 @@ class LayoutFault(StrEnum):
     ROW_REFUSED = 'row_refused'
     SYMBOL_UNSETTLED = 'symbol_unsettled'
     DUPLICATE_KEY = 'duplicate_key'
+
+
+@unique
+class Repair(StrEnum):
+    """the repair states"""
+
+    PROPOSED = 'proposed'
+    ACCEPTED = 'accepted'
+    REFUSED = 'refused'
+    REJECTED = 'rejected'
+    UNREADABLE = 'unreadable'
+
+
+@unique
+class RepairRefusal(StrEnum):
+    """the repair_refusal states"""
+
+    INVALID = 'invalid'
+    OTHER_SITE = 'other_site'
+    HOSTS_DROPPED = 'hosts_dropped'
+    NOT_READ = 'not_read'
+    PRICE_UNQUOTED = 'price_unquoted'
+    SOLD_OUT_DROPPED = 'sold_out_dropped'
+    SYMBOLS_CHANGED = 'symbols_changed'
+    QUOTE_ABSENT = 'quote_absent'
+    PERSON = 'person'
+
+
+@unique
+class RepairChange(StrEnum):
+    """the repair_change states"""
+
+    PRICES_CHANGED = 'prices_changed'
+    NAMES_CHANGED = 'names_changed'
+    TICKETS_GONE = 'tickets_gone'
+    NEW_TICKETS = 'new_tickets'
+    KEYS_ALL_NEW = 'keys_all_new'
+    CLOSED_PAGE = 'closed_page'
+    VISIBLE_CHANGED = 'visible_changed'
+    WAIT_CHANGED = 'wait_changed'
+    RESELLER_CHANGED = 'reseller_changed'
+    NEW_SITE = 'new_site'
+
+
+@unique
+class Unreadable(StrEnum):
+    """the unreadable states"""
+
+    HUMAN_CHECK = 'human_check'
+    VISITOR_CURRENCY = 'visitor_currency'
+    PRICE_IMAGES = 'price_images'
+    NO_TICKET_IDS = 'no_ticket_ids'
 
 
 @unique
@@ -213,6 +269,7 @@ class Waiting(StrEnum):
     PAGE = 'page'
     RECIPE = 'recipe'
     RECIPE_FIX = 'recipe_fix'
+    RECIPE_REVIEW = 'recipe_review'
     SESSION = 'session'
     AGENT = 'agent'
     SALES_OPEN = 'sales_open'

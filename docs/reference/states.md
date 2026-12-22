@@ -10,6 +10,10 @@ Every data point and every state it can be in; why the world is closed is in [St
 | -- | -- | -- |
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
 | **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `duplicate_key` | tickets_reading |
+| **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable` | tickets_repair |
+| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `quote_absent`, `person` | tickets_repair.check |
+| **repair_change**, each change a candidate recipe makes that the person accepting it sees | `prices_changed`, `names_changed`, `tickets_gone`, `new_tickets`, `keys_all_new`, `closed_page`, `visible_changed`, `wait_changed`, `reseller_changed`, `new_site` | tickets_repair.check |
+| **unreadable**, a ticket site no recipe can read, by why | `human_check`, `visitor_currency`, `price_images`, `no_ticket_ids` | the repair answer |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
 | **sales**, a festival with no full link to its ticket page, as an agent found it (tickets/pages.csv) | `shop`, `not_yet`, `offline`, `closed`, `none_found` | tickets.py page --state |
 | **ticket**, each ticket of a read ticket page | `in_tier`, `skipped`, `unread` | the first read; tickets_store.unread_keys |
@@ -21,7 +25,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | **re_read**, a festival with a first read, by when its page is read again | `dated`, `monthly` | tickets_store.recheck |
 | **first_read**, a festival, by whether it needs a (new) first read | `not_needed`, `none`, `past`, `awaits_answer`, `current`, `redo_prompt`, `redo_description`, `redo_festival`, `redo_page`, `redo_unread`, `disputed` | tickets_state.why_first_read |
 | **answer**, a festival's answer of one extraction pass | `none`, `current`, `stale` | answers.state |
-| **waits_for**, each festival, by what its prices from its ticket page wait for | `page`, `recipe`, `recipe_fix`, `session`, `agent`, `sales_open`, `nothing` | tickets_state.waiting, in tickets/status.csv |
+| **waits_for**, each festival, by what its prices from its ticket page wait for | `page`, `recipe`, `recipe_fix`, `recipe_review`, `session`, `agent`, `sales_open`, `nothing` | tickets_state.waiting, in tickets/status.csv |
 | **price**, each festival, by what its card can say of its price | `priced`, `other_passes_only`, `page_unread`, `page_empty`, `not_yet`, `offline`, `closed`, `none_found`, `not_looked` | prices.price_state, in price_status |
 | **tier_today**, a pass's price on the day it is viewed | `now`, `from`, `next`, `sold_out`, `ended` | pricing.ts tierNow |
 | **card_price**, a priced festival, by what its card says on the day it is viewed | `full_pass`, `package`, `sold_out`, `ended` | pricing.ts cardPrice |
@@ -74,6 +78,34 @@ Every data point and every state it can be in; why the world is closed is in [St
 | layout_fault · `row_refused` | kept | — | — | a row lacks its key, name, price, amount or currency, or holds a value its record refuses |
 | layout_fault · `symbol_unsettled` | kept | — | — | a row shows a currency symbol of several the recipe does not settle |
 | layout_fault · `duplicate_key` | kept | — | — | two rows have one key |
+| repair · `proposed` | waits | — | admin: accept it (tickets recipe accept) or refuse it (tickets recipe refuse) | a candidate passed the check on the snapshots of the site's pages |
+| repair · `accepted` | kept | — | — | a person accepted the candidate, and its live reads of the site's pages passed the check |
+| repair · `refused` | kept | — | — | the check refused a draft; a repair that waits for a person still waits |
+| repair · `rejected` | kept | — | — | a person refused the repair that waited for them, or its live reads failed the check as they accepted it |
+| repair · `unreadable` | waits | — | admin: write the site's claim, or refuse it (tickets recipe refuse) | the answer is that no recipe can read the site, with words of its pages that show why |
+| repair_refusal · `invalid` | kept | — | — | its record refuses the candidate recipe |
+| repair_refusal · `other_site` | kept | — | — | it names another site than the recipe it repairs |
+| repair_refusal · `hosts_dropped` | kept | — | — | it leaves out a host of the recipe it repairs |
+| repair_refusal · `not_read` | kept | — | — | a page of the site, which answered, gives no rows by it, and is neither a page that lists none nor a closed one |
+| repair_refusal · `price_unquoted` | kept | — | — | a row's amount is no number its price shows |
+| repair_refusal · `sold_out_dropped` | kept | — | — | it drops the sold-out field of the recipe it repairs |
+| repair_refusal · `symbols_changed` | kept | — | — | it settles currency symbols otherwise than the recipe it repairs, where no read failed on one |
+| repair_refusal · `quote_absent` | kept | — | — | an unreadable answer's words are on none of the site's pages |
+| repair_refusal · `person` | kept | — | — | a person refused it |
+| repair_change · `prices_changed` | kept | — | — | a ticket's amount or currency differs from its latest read |
+| repair_change · `names_changed` | kept | — | — | a ticket's name differs from its latest read |
+| repair_change · `tickets_gone` | kept | — | — | tickets of its latest read are not on the page |
+| repair_change · `new_tickets` | kept | — | — | the page has tickets its latest read has not |
+| repair_change · `keys_all_new` | kept | — | — | the candidate reads none of the tickets the latest read with rows saw: a new set of tickets, or the wrong part of the page — the person judges from the names |
+| repair_change · `closed_page` | kept | — | — | the page reads as closed |
+| repair_change · `visible_changed` | kept | — | — | it reads the site in a visible browser, or no longer does |
+| repair_change · `wait_changed` | kept | — | — | it lets the page settle for another time |
+| repair_change · `reseller_changed` | kept | — | — | it names another reseller, or none |
+| repair_change · `new_site` | kept | — | — | the site has no recipe yet, so no read to compare with |
+| unreadable · `human_check` | kept | — | — | its pages answer with a check that a visitor is human, which is not to be bypassed |
+| unreadable · `visitor_currency` | kept | — | — | its prices are shown in the visitor's currency, which changes between loads |
+| unreadable · `price_images` | kept | — | — | its prices are images |
+| unreadable · `no_ticket_ids` | kept | — | — | its page gives its tickets no ids |
 | call_cause · `checker` | kept | — | — | the answer failed the checker twice, the second time with the checker's lines |
 | call_cause · `truncated` | kept | — | — | the answer stopped before its end (stop_reason other than end_turn) |
 | call_cause · `transient` | kept | — | — | the service was busy or unreachable for now: a timeout, a lost connection, HTTP 429 or 5xx |
@@ -135,6 +167,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | waits_for · `page` | waits | — | agent: find the page | no known ticket page: kizomba-world cut its link short, gave none, or gave links to no ticket shop |
 | waits_for · `recipe` | waits | — | agent: write the recipe | its ticket page is on a site with no recipe |
 | waits_for · `recipe_fix` | waits | — | agent: fix the recipe | its latest read broke the recipe: the page no longer fits it |
+| waits_for · `recipe_review` | waits | — | admin: accept or refuse it | a candidate recipe for its site, or an answer that no recipe can read the site, waits for a person |
 | waits_for · `session` | waits | — | agent: read it in a session | its reads keep failing |
 | waits_for · `agent` | waits | — | agent: settle it | no two models agreed on its first read |
 | waits_for · `sales_open` | waits | — | organiser | its sales are announced but not open |

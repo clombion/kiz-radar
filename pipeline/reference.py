@@ -76,6 +76,26 @@ FOLDERS: list[tuple[str, str, tuple[type, ...]]] = [
     ),
     (f'{tickets_store.SITES}/<site>.json', "a ticket site's recipe", (records.PageRecipe, records.ApiRecipe)),
     (
+        f'{tickets_store.DRAFTS}/recipe-<site>.json',
+        "a site's recipe, or that none can read it, an agent is making, beside the prompt it follows",
+        (records.RepairAnswer,),
+    ),
+    (
+        f'{tickets_store.DRAFTS}/recipe-<site>.asked.json',
+        "what a site's draft answers: the hosts of its pages, and the repair prompt, archived",
+        (records.Drafted,),
+    ),
+    (
+        f'{tickets_store.REPAIRS}/<site>.jsonl',
+        "each repair of a site's recipe, or recipe written for a new site, and its outcome, appended to",
+        (records.RepairEntry,),
+    ),
+    (
+        f'{tickets_store.PROPOSED}/<site>.json',
+        'a recipe a repair proposed, until a person accepts or refuses it',
+        (records.PageRecipe, records.ApiRecipe),
+    ),
+    (
         f'{tickets_store.SNAPSHOTS}/<id>/<stamp>/{tickets_store.SNAPSHOT}',
         "a festival's ticket page as its latest read kept fetched it, beside the files it fetched (never committed)",
         (records.Snapshot,),

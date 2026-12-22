@@ -5,7 +5,8 @@ may take down a page's shop when its organiser closes it.
 
 A read takes its page from a Source: the web (Live), which can keep what it fetched as it reads it, so that a read that
 broke its recipe leaves a snapshot (records.Snapshot, tickets/snapshots/) to read again with another recipe; or such a
-snapshot (Kept), read with no network. A layout_broken read names its faults, each a layout_fault state."""
+snapshot (Kept), read with no network, as a repair's check does (pipeline/tickets_repair.py). A layout_broken read names
+its faults, each a layout_fault state."""
 
 import contextlib
 import datetime as dt

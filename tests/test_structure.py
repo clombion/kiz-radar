@@ -304,3 +304,28 @@ def test_none_is_said_as_none_not_by_the_truth_of_a_record() -> None:
             if value_of_a_truthy_record(n) and id(n) not in conditions
         ]
     assert found == []
+
+
+def callers(name: str) -> set[str]:
+    """Each function of the pipeline that calls name, as module.function."""
+    out: set[str] = set()
+    for p in sorted((ROOT / 'pipeline').rglob('*.py')):
+        tree = ast.parse(p.read_text(encoding='utf-8'))
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef):
+                calls = (n for n in ast.walk(fn) if isinstance(n, ast.Call))
+                if any(
+                    isinstance(c.func, ast.Name | ast.Attribute)
+                    and name in {getattr(c.func, 'id', None), getattr(c.func, 'attr', None)}
+                    for c in calls
+                ):
+                    out.add(f'{p.stem}.{fn.name}')
+    return out
+
+
+def test_only_the_repair_accepts_a_recipe_and_writes_the_repairs() -> None:
+    """A repair is accepted only once its live reads passed the check (tickets_repair.cmd_accept), and the repairs and
+    proposals are written only through tickets_repair.write, which keeps a proposal with its proposed repair."""
+    assert callers('Accepted') == {'tickets_repair.cmd_accept'}
+    assert callers('append_repair') == {'tickets_repair.write'}
+    assert callers('proposal_path') <= {'tickets_repair.write', 'tickets_repair.proposal', 'tickets_repair.cmd_accept'}

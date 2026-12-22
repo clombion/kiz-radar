@@ -36,6 +36,7 @@ from pipeline.tickets_store import (
     Site,
     host,
     latest_read,
+    pending,
     read_at,
     site_for,
     sites,
@@ -336,10 +337,20 @@ UNSOLD = states.total(
 
 def waiting(f: Festival) -> Waiting:
     """What the festival waits for before its prices can come from its ticket page (enums.Waiting): what it waits for
-    by default, unless a claim for its page's site (pipeline/claims.py) replaces that."""
+    by default, unless a claim for its page's site (pipeline/claims.py) replaces that, or a repair of its site's
+    recipe waits for a person (reviewed)."""
     w = waits_by_default(f)
     o = claims.sites().get(host(f.page.url)) if f.page else None
-    return o.then if o and w == o.instead_of else w
+    return o.then if o and w == o.instead_of else reviewed(f, w)
+
+
+def reviewed(f: Festival, w: Waiting) -> Waiting:
+    """recipe_review for a festival waiting for its site's recipe, or its fix, while a repair of the site's recipe as
+    it stands (none, for a new site) waits for a person (tickets_store.pending); else w."""
+    if w not in {Waiting.RECIPE, Waiting.RECIPE_FIX} or not f.page:
+        return w
+    r = pending().get(host(f.page.url))
+    return Waiting.RECIPE_REVIEW if r and r.broken == (f.page.site.version if f.page.site else None) else w
 
 
 def waits_by_default(f: Festival) -> Waiting:

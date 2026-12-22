@@ -12,11 +12,13 @@ And the reply's token ceiling (extract/ask.py, MAX_TOKENS): it shapes no answer 
 it is cut short and no answer at all (call_cause truncated); raising it would only ask everything again for nothing.
 
 The current prompts are current(name): the three extraction passes' (pipeline/extract/prompts/<template>.md, answered
-as a records.Batch of its entries; PASSES) and the first read's (the prices prompt,
+as a records.Batch of its entries; PASSES), the first read's (the prices prompt,
      then pipeline/tickets/prompts/first-read.md,
-answered as records.FirstReadAnswer, the part of a first read a model writes). An answer or a first read records the
-hash it answered, and is current while is_current(name, hash). Whatever writes one archives its prompt first
-(archive(), whose Archived saving an answer takes), so every hash a file names has its text in
+answered as records.FirstReadAnswer, the part of a first read a model writes), a merge's review's
+(pipeline/extract/prompts/merge-review.md) and a recipe's repair's (pipeline/tickets/prompts/recipe-repair.md, answered
+as records.RepairAnswer, by an agent through mise run tickets -- recipe; pipeline/tickets_repair.py). An answer, a
+first read or a repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one
+archives its prompt first (archive(), whose Archived saving an answer takes), so every hash a file names has its text in
 pipeline/prompts/asked/<hash>.md, which asked() reads back only while it still has that hash.
 """
 
@@ -236,10 +238,14 @@ FRAMING = f'Batch input:\n{QUESTION}'  # an extraction pass's message
 
 @cache
 def current(name: Name) -> Prompt:
-    """The current prompt of an extraction pass, or of the first read ('first_read')."""
+    """The current prompt of an extraction pass, of the first read ('first_read'), of a merge's review
+    ('merge_review'), or of a recipe's repair ('recipe_repair')."""
     if name == 'first_read':
         system = current('prices').system + '\n\n' + template(TICKETS_DIR / 'prompts' / 'first-read.md')
         return Prompt(system, records.FirstReadAnswer, records.ReadQuestion, QUESTION)
+    if name == 'recipe_repair':
+        repair = template(TICKETS_DIR / 'prompts' / 'recipe-repair.md')
+        return Prompt(repair, records.RepairAnswer, records.RepairQuestion, QUESTION)
     if name == 'merge_review':
         merge = template(EXTRACT_DIR / 'prompts' / 'merge-review.md')
         return Prompt(merge, records.MergeAnswer, records.MergeQuestion, f'Pair:\n{QUESTION}')

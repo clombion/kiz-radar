@@ -1,6 +1,6 @@
 """The ticket pages' files (pipeline/tickets/, see pipeline/tickets.py): the sites' recipes, the log of reads, the
-first reads, drafts and disputes, and the snapshots of reads that broke their recipe; the checks a first read is held
-to; and what a first read and its rows record."""
+first reads, drafts and disputes, the snapshots of reads that broke their recipe, and the repairs of recipes
+(pipeline/tickets_repair.py); the checks a first read is held to; and what a first read and its rows record."""
 
 import datetime as dt
 import json
@@ -14,9 +14,9 @@ from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
-from pipeline import data, files, states
+from pipeline import claims, data, files, states
 from pipeline import prompt as prompts
-from pipeline.enums import PassKind, Recheck, SkipReason, Status, Style
+from pipeline.enums import PassKind, Recheck, Repair, SkipReason, Status, Style
 from pipeline.extract import check_output, prices
 from pipeline.records import (
     LOG_ENTRY,
@@ -35,6 +35,7 @@ from pipeline.records import (
     Read,
     ReadHeader,
     ReadTier,
+    RepairEntry,
     Row,
     Sale,
     Snapshot,
@@ -50,6 +51,8 @@ SITES, READS, DRAFTS, LOG, DISPUTED, PARTIAL = (
     f'{TICKETS}/{d}' for d in ('sites', 'reads', 'drafts', 'log', 'disputed', 'partial')
 )
 SNAPSHOTS = f'{TICKETS}/snapshots'  # the snapshots of reads, never committed
+# each site's repairs, and the candidate recipes that wait for a person (pipeline/tickets_repair.py)
+REPAIRS, PROPOSED = f'{TICKETS}/repairs', f'{TICKETS}/proposed'
 SNAPSHOT = 'snapshot.json'  # a snapshot's record, in its folder
 REFUSALS = 3
 BOOTCAMP = re.compile(r'(?i)boot\s*-?camp')
@@ -102,8 +105,13 @@ def sites() -> dict[str, Site]:
             recipe = RECIPE.validate_json(path.read_bytes())
         except ValidationError as e:
             sys.exit('; '.join(errors(e, str(shown(path)))))
-        out[recipe.site] = Site(recipe, f'{recipe.site}@{digest(path.read_bytes(), SHORT)}')
+        out[recipe.site] = Site(recipe, version(recipe, path.read_bytes()))
     return out
+
+
+def version(recipe: PageRecipe | ApiRecipe, raw: bytes) -> str:
+    """A recipe's version, as the file holding it has it: its site and the file's hash."""
+    return f'{recipe.site}@{digest(raw, SHORT)}'
 
 
 def site_for(url: str, known: Mapping[str, Site]) -> Site | None:
@@ -135,14 +143,20 @@ def log(event_id: int) -> list[LogEntry]:
 def append(event_id: int, entry: LogEntry) -> None:
     """Add a line to the festival's log: the entry's fields as it was made (a failure that reached no address has
     none), keys sorted."""
-    data(LOG).mkdir(parents=True, exist_ok=True)
-    with (data(LOG) / f'{event_id}.jsonl').open('a', encoding='utf-8') as f:
-        _ = f.write(
-            json.dumps(entry.model_dump(mode='json', exclude_unset=True), ensure_ascii=False, sort_keys=True) + '\n'
-        )
+    jsonl(
+        data(LOG) / f'{event_id}.jsonl',
+        json.dumps(entry.model_dump(mode='json', exclude_unset=True), ensure_ascii=False, sort_keys=True),
+    )
 
 
-# ---- snapshots
+def jsonl(path: Path, line: str) -> None:
+    """Append a line to a file of JSON lines, its folder made first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a', encoding='utf-8') as f:
+        _ = f.write(line + '\n')
+
+
+# ---- snapshots and repairs
 
 
 def stamped(at: dt.datetime) -> str:
@@ -167,6 +181,67 @@ def snapshot(event_id: int) -> tuple[Snapshot, Path] | None:
     """The festival's snapshot, of its latest read kept, with its folder; None when none is kept."""
     found = sorted(data(SNAPSHOTS).glob(f'{event_id}/*/{SNAPSHOT}'))
     return (Snapshot.model_validate_json(found[-1].read_bytes()), found[-1].parent) if found else None
+
+
+def repairs(site: str) -> list[RepairEntry]:
+    """The site's repairs (tickets/repairs/<site>.jsonl), oldest first."""
+    path = data(REPAIRS) / f'{site}.jsonl'
+    if not path.exists():
+        return []
+    out: list[RepairEntry] = []
+    for n, s in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+        if s.strip():
+            try:
+                out.append(RepairEntry.model_validate_json(s))
+            except ValidationError as e:
+                sys.exit('; '.join(errors(e, f'{shown(path)} line {n}')))
+    return out
+
+
+def append_repair(entry: RepairEntry) -> None:
+    jsonl(
+        data(REPAIRS) / f'{entry.site}.jsonl',
+        json.dumps(entry.model_dump(mode='json'), ensure_ascii=False, sort_keys=True),
+    )
+
+
+class Standing(NamedTuple):
+    """What a repair's outcome is to the site's repairs: whether it stands in place of the repair before it (a draft
+    the check refused leaves that one standing), and whether, standing, it waits for a person."""
+
+    stands: bool
+    waits: bool
+
+
+STANDING = states.total(
+    'repair',
+    {
+        Repair.PROPOSED: Standing(stands=True, waits=True),
+        Repair.ACCEPTED: Standing(stands=True, waits=False),
+        Repair.REFUSED: Standing(stands=False, waits=False),
+        Repair.REJECTED: Standing(stands=True, waits=False),
+        Repair.UNREADABLE: Standing(stands=True, waits=True),
+    },
+    'tickets_store.STANDING',
+)
+
+
+def standing(site: str) -> RepairEntry | None:
+    """The site's repair that stands: its latest, but for drafts the check refused since."""
+    return next((e for e in reversed(repairs(site)) if STANDING[e.outcome.repair].stands), None)
+
+
+def pending() -> dict[str, RepairEntry]:
+    """{host: the repair of a site on that host that stands, while it waits for a person}: an unreadable answer is
+    settled once a site claim is of each of its hosts (pipeline/claims.py)."""
+    claimed = claims.sites()
+    out: dict[str, RepairEntry] = {}
+    for path in sorted(data(REPAIRS).glob('*.jsonl')):
+        if not (last := standing(path.stem)) or not STANDING[last.outcome.repair].waits:
+            continue
+        if not (last.outcome.repair == Repair.UNREADABLE and all(h in claimed for h in last.hosts)):
+            out |= dict.fromkeys(last.hosts, last)
+    return out
 
 
 def latest_read(entries: Sequence[LogEntry]) -> Read | None:

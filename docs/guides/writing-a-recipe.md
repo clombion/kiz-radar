@@ -3,7 +3,9 @@
 A recipe says where a ticket site's rows are, so that every later read of its pages is code. One per site:
 `pipeline/tickets/sites/<site>.json`, a `PageRecipe` or an `ApiRecipe` of `pipeline/records.py`, whose field
 descriptions are the reference. Write one when `mise run tickets -- read ID` says the site has none (the festival waits
-for a `recipe`), and fix one when it says `layout_broken` (`recipe_fix`).
+for a `recipe`), and repair one when it says `layout_broken` (`recipe_fix`). Either way it is a draft that a check reads
+the site's pages with and that is accepted on live reads of every festival on the site
+([Draft, check, propose, accept](#draft-check-propose-accept)): by the admin, or by an agent when it changes nothing.
 
 ## Look at the page
 
@@ -56,12 +58,86 @@ API's address) or embedded in its page (Kizzbee's variations). Each field is a p
 the page that may name the ticket's values, or a text built from them, so each ticket is read from its own record. It
 reads with plain requests, no browser; an empty list is a page that lists nothing.
 
-## Check it
+## Draft, check, propose, accept
+
+A read that breaks its recipe keeps the page as it fetched it, the festival's snapshot in
+`pipeline/tickets/snapshots/<id>/<stamp>/` (never committed, and only the latest kept): what plain requests fetched, the
+browser's page as a HAR archive, its rendered HTML and its text. Its log entry names its faults, each a `layout_fault`
+state (`row_refused: row 0 (FULL PASS): price, amount, currency`).
 
 ```bash
-mise run tickets -- read ID
+mise run tickets -- recipe draft SITE            # the prompt and its question, and a draft to fill
+mise run tickets -- recipe draft SITE --host H   # a new site: the hosts its pages are on
 ```
 
-The read prints the rows: every ticket once, each with its key, name, price, amount and currency. Then go on with the
-first read ([Prices from ticket pages](ticket-pages.md)). A site no recipe can read (behind a check that a visitor is
-human) gets a site claim instead ([Claims](../concepts/claims.md)), and its festivals wait for nothing.
+`pipeline/tickets/drafts/recipe-SITE.prompt.md` is the repair prompt (`pipeline/tickets/prompts/recipe-repair.md`) and
+its question: the site's recipe, and for each festival on the site its latest failed read with its faults, the tickets
+of its latest read with rows, and its page as its snapshot holds it, without its scripts (but those holding JSON),
+styles and comments: the snapshot's folder has it whole. `recipe-SITE.asked.json` keeps the hosts the draft is for and
+the prompt, archived. `recipe-SITE.json` is the draft answer, prefilled with the recipe the page no longer fits: edit it
+into one that fits, or replace it with `{"answer": {"reason": ..., "quote": ...}}` when no recipe can read the site, the
+reason an `unreadable` state and the quote words of its page that show it.
+
+A new site has no snapshot, and a draft that reads an address its snapshot never fetched (a widget's page the snapshot
+never opened, another API address) needs a new one: once the draft is a recipe,
+`mise run tickets -- recipe snapshot SITE` reads each festival on the site live by it and keeps each page, logging
+nothing. `check` and `propose` say so, and record nothing, when a snapshot can't answer the draft, or holds a page that
+refused or didn't answer: that says nothing of the draft.
+
+```bash
+mise run tickets -- recipe check SITE     # what propose would record, writing nothing
+mise run tickets -- recipe propose SITE   # record it
+```
+
+The check reads each festival's snapshot by the draft, with no network: a page recipe in a browser whose every request
+the HAR archive answers or aborts, an API recipe from the files fetched. It refuses the draft for each `repair_refusal`:
+another site, a host or the sold-out field dropped, its currency symbols settled otherwise where no read failed on one,
+a page that gives no rows (`not_read`, with the read's faults), or an amount its price doesn't show; an unreadable
+answer whose words are on no page. Otherwise it passes, and lists what the draft changes, each a `repair_change`:
+prices, names, tickets gone or new, none of the tickets the latest read with rows saw (`keys_all_new`: a new set of
+tickets, or the wrong part of the page, which the names tell), a page read as closed, `visible`, `wait`, `reseller`, or
+a new site.
+
+`check`, `propose` and `accept` print each festival the draft was read on side by side, to decide on:
+
+```text
+examplesite: passes, with 1 change, each below:
+
+Fest (7)
+  ticket page: https://tickets.example/fest
+  snapshot: pipeline/tickets/snapshots/7/20261001T050000Z/page.txt
+  keys_all_new (the candidate reads none of the tickets …): {"event_id": 7, "gone": ["a"], "keys": ["z"]}
+  latest read with rows, 2026-09-01              | the proposal, read live, 2026-12-22
+  Full pass  52.00 EUR                           | Pass  52.00 EUR
+```
+
+The festival's title and id, its ticket page, the text of the page its snapshot keeps (or the snapshot's folder, for a
+site read with plain requests), what the draft changes of it, and its latest read with rows beside the draft's read: the
+same ticket on a line, those gone or new against a blank, each with its name and amount; a read with no rows says what
+it read instead (`closed: …`, `layout_broken: …`).
+
+`propose` appends the outcome to `pipeline/tickets/repairs/SITE.jsonl` (a `RepairEntry`, naming the prompt the draft
+followed). A `refused` draft stays to be fixed, and a repair that waits for the admin still waits. A passing one becomes
+`pipeline/tickets/proposed/SITE.json`, a `proposed` repair, and an unreadable answer an `unreadable` one, either in
+place of any that waited; the site's festivals wait for `recipe_review` until the admin settles it:
+
+```bash
+mise run tickets -- recipe accept SITE --by admin   # read each festival live by it; write it if they pass
+mise run tickets -- recipe refuse SITE --by admin
+```
+
+`accept` reads each festival on the site once, live, by the proposal and checks those reads the same way. When they
+pass, the proposal becomes `sites/SITE.json` (the version those reads name), the reads are logged, and the repair is
+`accepted`, naming who accepted it; when they don't, it is `rejected` and nothing else is written. The admin
+(`--by admin`) accepts any repair; an agent or a model (`--by agent`, the default) only one whose live reads change
+nothing. Its accept of one that changes something prints the festivals side by side and stops with "this change waits
+for the admin", recording nothing: the proposal still waits. A page that refused or didn't answer, or no festival left
+on the site to read, records nothing: the proposal still waits. An `unreadable` answer is accepted by writing a site
+claim for the site's hosts ([Claims](../concepts/claims.md)), which settles it, and its festivals wait for what the
+claim says. `refuse` rejects it (`person`). Each writes `pipeline/tickets/status.csv` again. `--by` is `agent`, `admin`
+or a model.
+
+Never edit `pipeline/tickets/repairs/` or `pipeline/tickets/proposed/` by hand: `tickets.py` writes them, and
+`mise run audit` refuses a line that is no repair and a proposal no proposed repair names.
+
+Then go on with the first read ([Prices from ticket pages](ticket-pages.md)).

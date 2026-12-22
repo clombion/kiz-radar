@@ -23,10 +23,13 @@ from pipeline.enums import (
     PassKind,
     Price,
     Recheck,
+    Repair,
+    RepairRefusal,
     Sales,
     SkipReason,
     Status,
     Style,
+    Unreadable,
     Waiting,
 )
 from pipeline.enums import FirstRead as FirstReadState
@@ -36,6 +39,7 @@ from pipeline.records import (
     JSON,
     RECIPE,
     ApiRecipe,
+    ByPerson,
     Dispute,
     DuplicateKey,
     Embedded,
@@ -48,6 +52,7 @@ from pipeline.records import (
     FromJson,
     FromPage,
     FromText,
+    Invalid,
     Json,
     LogEntry,
     ModelReads,
@@ -58,11 +63,16 @@ from pipeline.records import (
     Priced,
     PricedPass,
     PricedTier,
+    Proposed,
     Provenance,
     Rate,
     Read,
     ReadPass,
     ReadTier,
+    RecordError,
+    Refused,
+    Rejected,
+    RepairEntry,
     Row,
     RowRefused,
     Sale,
@@ -72,6 +82,7 @@ from pipeline.records import (
     Stamped,
     StatusRow,
     SymbolUnsettled,
+    Unread,
     Widget,
     real_day,
 )
@@ -763,9 +774,77 @@ def test_what_a_festival_waits_for(f: tickets_state.Festival, expected: Waiting)
     assert tickets_state.waiting(f) == expected
 
 
+def repair(
+    outcome: Proposed | Refused | Rejected | Unread, broken: str | None = SITE.version, host: str = 'my.weezevent.com'
+) -> RepairEntry:
+    """A repair of the site on the host, of the recipe as broken."""
+    return RepairEntry(
+        at=AT,
+        site=host.split('.')[-2],
+        hosts=(host,),
+        broken=broken,
+        prompt='0' * 16,
+        by='agent',
+        checked=(),
+        outcome=outcome,
+    )
+
+
+PROPOSED = Proposed(repair=Repair.PROPOSED, candidate='weezevent@00000000', changes=())
+UNREAD = Unread(repair=Repair.UNREADABLE, reason=Unreadable.HUMAN_CHECK, quote='Checking your browser')
+BY_PERSON = Rejected(repair=Repair.REJECTED, candidate=None, reasons=(ByPerson(refusal=RepairRefusal.PERSON),))
+A_DRAFT = Refused(  # a draft its record refuses
+    repair=Repair.REFUSED,
+    candidate=None,
+    reasons=(Invalid(refusal=RepairRefusal.INVALID, errors=(RecordError(loc=('answer',), type='missing'),)),),
+)
+NEW_PAGE = 'https://shop.new.example/fest'
+REVIEW_CASES = [  # what a festival waits for once its site's repairs are these
+    (festival(page=KnownPage(PAGE, SITE), log=(broken(stamp(2)),)), (repair(PROPOSED),), Waiting.RECIPE_REVIEW),
+    (festival(page=KnownPage(PAGE, SITE), log=(broken(stamp(2)),)), (repair(UNREAD),), Waiting.RECIPE_REVIEW),
+    (festival(page=KnownPage(PAGE, SITE), log=(broken(stamp(2)),)), (repair(BY_PERSON),), Waiting.RECIPE_FIX),
+    # a draft the check refused leaves the proposal before it waiting
+    (
+        festival(page=KnownPage(PAGE, SITE), log=(broken(stamp(2)),)),
+        (repair(PROPOSED), repair(A_DRAFT)),
+        Waiting.RECIPE_REVIEW,
+    ),
+    (festival(page=KnownPage(PAGE, SITE), log=(broken(stamp(2)),)), (repair(A_DRAFT),), Waiting.RECIPE_FIX),
+    # a repair of the recipe as it stood before: the recipe changed since, so it no longer waits on that one
+    (
+        festival(page=KnownPage(PAGE, SITE), log=(broken(stamp(2)),)),
+        (repair(PROPOSED, 'weezevent@ffffffff'),),
+        Waiting.RECIPE_FIX,
+    ),
+    # a new site's recipe proposed
+    (
+        festival(need=FirstReadState.NONE, page=KnownPage(NEW_PAGE, None)),
+        (repair(PROPOSED, None, 'shop.new.example'),),
+        Waiting.RECIPE_REVIEW,
+    ),
+    # an unreadable answer for a site a claim settles: the claim says what its festivals wait for
+    (
+        festival(need=FirstReadState.NONE, page=KnownPage('https://held.example/fest', None)),
+        (repair(UNREAD, None, 'held.example'),),
+        Waiting.NOTHING,
+    ),
+    # a repair that waits changes nothing for a festival that waits for no recipe
+    (festival(page=KnownPage(PAGE, SITE), log=(entry(ROWS),)), (repair(PROPOSED),), Waiting.NOTHING),
+]
+
+
+@pytest.mark.parametrize(('f', 'entries', 'expected'), REVIEW_CASES)
+def test_a_festival_waits_for_a_review_while_its_sites_repair_does(
+    f: tickets_state.Festival, entries: tuple[RepairEntry, ...], expected: Waiting
+) -> None:
+    for e in entries:
+        tickets_store.append_repair(e)
+    assert tickets_state.waiting(f) == expected
+
+
 def test_every_waits_for_state_is_reached() -> None:
     """waiting() is total over its states: the cases above reach them all."""
-    assert {expected for _, expected in WAITS_CASES} == set(Waiting)
+    assert {expected for _, expected in WAITS_CASES} | {expected for *_, expected in REVIEW_CASES} == set(Waiting)
 
 
 def test_the_status_lists_every_festival_past_ones_too(files: Path) -> None:

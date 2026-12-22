@@ -8,8 +8,10 @@ Refused: every row of the CSV files the steps share (tickets/pages.csv, tickets/
 plans), each read as its record (pipeline/records.py); every fare search of the fare history (pipeline/fare_store.py);
 every claim of the claims repository, read as its record and named by its digest; and the data the load takes: every
 answer and first read to its current prompt (one to another prompt waits to be asked again, and is not loaded), read as
-its record. Stale: a site claim for a site a recipe now reads, or one no festival the source database lists has its
-known ticket page on. Each finding goes to stderr; then "N refused, M stale", exiting 1 when either is not 0.
+its record; and each site's repairs, each line as a repair, and each proposal, as a recipe its site's latest repair
+proposed (pipeline/tickets_repair.py). Stale: a site claim for a site a recipe now reads, or one no festival the source
+database lists has its known ticket page on. Each finding goes to stderr; then "N refused, M stale", exiting 1 when
+either is not 0.
 """
 
 import argparse
@@ -25,11 +27,14 @@ from pipeline import prompt as prompts
 from pipeline.claims import CityClaim, SiteClaim
 from pipeline.extract import answers
 from pipeline.records import (
+    RECIPE,
     Airport,
     Answered,
     City,
     CsvRow,
     FirstRead,
+    Proposed,
+    RepairEntry,
     Stamped,
     errors,
     today,
@@ -78,6 +83,33 @@ def refused(event_ids: set[int]) -> list[str]:
                 _ = FirstRead.parse(path.read_bytes())
             except ValidationError as e:
                 out += errors(e, shown(path))
+    return out + repairs_refused()
+
+
+def repairs_refused() -> list[str]:
+    """Each line of a site's repairs that is no repair, and each proposal that is no recipe or that the site's
+    standing repair (tickets_store.standing), a proposed one, does not name (pipeline/tickets_repair.py)."""
+    out: list[str] = []
+    latest: dict[str, RepairEntry] = {}
+    for path in sorted(data(tickets_store.REPAIRS).glob('*.jsonl')):
+        for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            try:
+                entry = RepairEntry.model_validate_json(line)
+            except ValidationError as e:
+                out += errors(e, f'{shown(path)} line {n}')
+                continue
+            if tickets_store.STANDING[entry.outcome.repair].stands:
+                latest[path.stem] = entry
+    for path in sorted(data(tickets_store.PROPOSED).glob('*.json')):
+        try:
+            recipe = RECIPE.validate_json(path.read_bytes())
+        except ValidationError as e:
+            out += errors(e, shown(path))
+            continue
+        last = latest.get(path.stem)
+        named = tickets_store.version(recipe, path.read_bytes())
+        if not (last and isinstance(last.outcome, Proposed) and last.outcome.candidate == named):
+            out.append(f'{shown(path)}: no proposed repair of {path.stem} names it')
     return out
 
 

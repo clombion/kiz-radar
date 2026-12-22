@@ -12,7 +12,7 @@ in a session.
 | write or review the site's code, its Solid views | the conventions in [CLAUDE.md](../CLAUDE.md), and the site's checks in [CONTRIBUTING.md](../CONTRIBUTING.md#checks) |
 | refresh the festivals, or ask the models again after a prompt changed | [Refreshing the events](guides/refreshing-events.md) |
 | get a festival's prices from its ticket page | [Prices from ticket pages](guides/ticket-pages.md) |
-| write or fix a recipe for a ticket site | [Writing a recipe](guides/writing-a-recipe.md) |
+| write or repair a recipe for a ticket site, or accept a repair | [Writing a recipe](guides/writing-a-recipe.md) |
 | merge two artists, or say where one is from | [Reviewing artists](guides/reviewing-artists.md) |
 | see what waits for review, and settle a home or a merge from the browser | [The review dashboard](guides/the-review-dashboard.md) |
 | decide which airports a festival city flies to | [The airports a city flies to](guides/city-airports.md) |
