@@ -4,10 +4,11 @@ the page's own scripts sign) is read through fli (punitarani/fli, pinned in pypr
 a plain request gets lists no flight for most weekends that the browser finds priced, so the browser is the one reader.
 
 The answer lists the ways out, each priced as the cheapest return that leaves by it ("From N euros round trip total"),
-with the stops it makes on the way out; the ways back are never read. fli builds the page's address (_tfs.build_tfs,
-_tfs.page_url) and reads the answer (_wire.iter_wrb_chunks, then _decoders.parse_flight_row over the first chunk's
-inner[2] and inner[3], as fli reads the page's own data): private names at the commit pinned, which
-tests/test_google_search.py reads recorded answers through, so a pin that moves them fails there.
+with the stops it makes on the way out; the ways back are never read. The page's address carries the search's token
+(pipeline/flight_link.py, the one the site's links carry), and fli reads the answer (_wire.iter_wrb_chunks, then
+_decoders.parse_flight_row over the first chunk's inner[2] and inner[3], as fli reads the page's own data): private
+names at the commit pinned, which tests/test_google_search.py reads recorded answers through, so a pin that moves them
+fails there; the same tests hold the token equal to the one fli builds (_tfs.build_tfs).
 
 What the browser gets is kept apart from what an answer says (answered): an answer is its ways out, priced or listed
 with no price, or none, which is written only for an answer that says itself it has none (says_none: the tokens of
@@ -32,17 +33,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from fli.core import build_flight_segments, resolve_airport
-from fli.models import FlightSearchFilters, MaxStops, PassengerInfo, SortBy
 from fli.search._decoders import parse_flight_row
-from fli.search._tfs import build_tfs, page_url
 from fli.search._wire import iter_wrb_chunks
 from fli.search.client import SOCS_COOKIE
 from fli.search.exceptions import SearchRejectedError
 from patchright.sync_api import Error
 from patchright.sync_api import TimeoutError as TimedOut
 
-from pipeline import read_page
+from pipeline import flight_link, read_page
 from pipeline.calls import Declined, why
 from pipeline.enums import CallCause
 
@@ -87,23 +85,10 @@ class Row:
     airlines: tuple[str, ...]
 
 
-def filters(origin: str, airport: str, friday: dt.date, back: dt.date) -> FlightSearchFilters:
-    """The search: one adult, out on the Friday and back on the day given, for any flight, the cheapest first."""
-    segments, trip = build_flight_segments(
-        resolve_airport(origin), resolve_airport(airport), friday.isoformat(), back.isoformat()
-    )
-    return FlightSearchFilters(
-        trip_type=trip,
-        passenger_info=PassengerInfo(adults=1),
-        flight_segments=segments,
-        stops=MaxStops.ANY,
-        sort_by=SortBy.CHEAPEST,
-    )
-
-
-def address(asked: FlightSearchFilters) -> str:
-    """The search page's address, its prices in EUR."""
-    return page_url(build_tfs(asked), CURRENCY, None, None)
+def address(origin: str, airport: str, out: dt.date, back: dt.date) -> str:
+    """The search page's address: one adult, out and back on the days given, for any flight (the search's token,
+    flight_link.token), in English, its prices in EUR."""
+    return f'{flight_link.PAGE}?tfs={flight_link.token(origin, [airport], out, back)}&hl=en&gl=US&curr={CURRENCY}'
 
 
 def items(value: object) -> list[object]:
@@ -315,6 +300,6 @@ class Reader(contextlib.AbstractContextManager['Reader']):
                 context.close()
 
     def search(self, origin: str, airport: str, friday: dt.date, back: dt.date) -> tuple[Row, ...] | Declined:
-        """The ways out Google answers the search (filters) with (parsed), or why there is no answer."""
-        got = self.answer(address(filters(origin, airport, friday, back)), (origin, airport))
+        """The ways out Google answers the search (address) with (parsed), or why there is no answer."""
+        got = self.answer(address(origin, airport, friday, back), (origin, airport))
         return got if isinstance(got, Declined) else parsed(got)

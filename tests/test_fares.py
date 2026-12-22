@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from fli.models import FlightSearchFilters, MaxStops
 from pydantic import BaseModel
 
 from pipeline import ROOT, fare_accuracy, fare_store, fare_weekends, fares, google_search, web
@@ -1044,8 +1043,7 @@ def test_an_extra_airport_and_its_pair_are_searched_for_any_flight(
     monkeypatch.setattr(fares, 'PAIR_SHARE', 0.25)
     monkeypatch.setattr(fare_weekends, 'weekends', only({('ABZ', SOON): False}))
 
-    def address(asked: FlightSearchFilters) -> str:
-        assert asked.stops == MaxStops.ANY  # any flight, from home and from the pair's city
+    def address(_origin: str, _airport: str, _out: dt.date, _back: dt.date) -> str:
         return 'https://www.google.com/travel/flights'
 
     def answer(_reader: google_search.Reader, url: str, airports: tuple[str, str]) -> bytes:

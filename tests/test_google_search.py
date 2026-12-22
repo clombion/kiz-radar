@@ -12,11 +12,14 @@ from types import TracebackType
 from typing import TYPE_CHECKING, cast
 
 import pytest
+from fli.core import build_flight_segments
+from fli.models import Airport, FlightSearchFilters, MaxStops, PassengerInfo, SortBy
+from fli.search._tfs import build_tfs
 from fli.search._wire import iter_wrb_chunks
 from patchright.sync_api import Error
 from patchright.sync_api import TimeoutError as TimedOut
 
-from pipeline import google_search, read_page
+from pipeline import flight_link, google_search, read_page
 from pipeline.calls import Declined
 from pipeline.enums import CallCause
 from pipeline.google_search import Row
@@ -236,6 +239,21 @@ def test_a_search_asks_the_page_of_the_return_for_any_flight_in_eur(monkeypatch:
         rows = reader.search('BGO', 'LYS', FRIDAY, BACK)
     assert asked == [(LYON, AIRPORTS)]
     assert rows == google_search.parsed(PRICED)
+
+
+@pytest.mark.parametrize('airports', [['LYS'], ['ORY', 'CDG', 'BVA'], ['BVA', 'ORY', 'CDG']])
+def test_the_search_s_token_is_the_one_fli_builds_for_one_airport_and_for_several(airports: list[str]) -> None:
+    segments, trip = build_flight_segments(
+        Airport['BGO'], [Airport[a] for a in airports], FRIDAY.isoformat(), BACK.isoformat()
+    )
+    asked = FlightSearchFilters(
+        trip_type=trip,
+        passenger_info=PassengerInfo(adults=1),
+        flight_segments=segments,
+        stops=MaxStops.ANY,
+        sort_by=SortBy.CHEAPEST,
+    )
+    assert flight_link.token('BGO', airports, FRIDAY, BACK) == build_tfs(asked)
 
 
 def test_a_browser_that_does_not_start_is_structural(monkeypatch: pytest.MonkeyPatch) -> None:
