@@ -181,6 +181,13 @@ def test_a_price_in_another_currency_is_structural(monkeypatch: pytest.MonkeyPat
 
 OK = 200
 ANSWER = (OK, PRICED)
+AIRPORTS = ('BGO', 'LYS')
+# what a search page's document holds of its search, its airports and its days, and what one without the search does
+ASKED = (
+    '[[[[["BGO",0]]],[[["LYS",0]]],null,0,null,null,"2027-01-08"],'
+    '[[[["LYS",0]]],[[["BGO",0]]],null,0,null,null,"2027-01-11"]]'
+)
+EMPTY = '[[[],[],null,0,null,null,"2027-01-08"],[[],[],null,0,null,null,"2027-01-11"]] tfs=BGOLYS'
 SEARCHED = LYON.replace('www.google.com/travel/flights', 'www.google.com/travel/flights/search')
 SORRY = 'https://www.google.com/sorry/index?continue=x'
 CONSENT = 'https://consent.google.com/m?continue=x'
@@ -211,17 +218,23 @@ def test_a_load_that_got_an_answer_gives_its_body() -> None:
     assert google_search.answered(200, SEARCHED, ANSWER) == PRICED
 
 
-def test_a_search_asks_the_page_of_the_return_for_any_flight_in_eur(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked: list[str] = []
+def test_a_search_page_that_holds_neither_airport_of_its_search_is_without_it() -> None:
+    assert google_search.left_out(ASKED, AIRPORTS) is None
+    assert google_search.left_out(ASKED, ('BGO', 'ZRH')) is None
+    assert google_search.left_out(EMPTY, AIRPORTS) == Declined(CallCause.TRANSIENT, google_search.LEFT_OUT)
 
-    def answer(_reader: google_search.Reader, url: str) -> bytes:
-        asked.append(url)
+
+def test_a_search_asks_the_page_of_the_return_for_any_flight_in_eur(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, tuple[str, str]]] = []
+
+    def answer(_reader: google_search.Reader, url: str, airports: tuple[str, str]) -> bytes:
+        asked.append((url, airports))
         return PRICED
 
     monkeypatch.setattr(google_search.Reader, 'answer', answer)
     with google_search.Reader() as reader:
         rows = reader.search('BGO', 'LYS', FRIDAY, BACK)
-    assert asked == [LYON]
+    assert asked == [(LYON, AIRPORTS)]
     assert rows == google_search.parsed(PRICED)
 
 
@@ -295,14 +308,15 @@ def test_each_search_has_a_context_of_its_own_with_the_consent_cookie_and_the_br
     browser = started(monkeypatch, context)
     pages: list[object] = []
 
-    def loaded(page: 'Page', url: str) -> bytes:
+    def loaded(page: 'Page', url: str, airports: tuple[str, str]) -> bytes:
+        assert (url, airports) == (LYON, AIRPORTS)
         pages.append(page)
         return PRICED
 
     monkeypatch.setattr(google_search, 'loaded', loaded)
     with google_search.Reader() as reader:
-        assert reader.answer(LYON) == PRICED
-        assert reader.answer(LYON) == PRICED
+        assert reader.answer(LYON, AIRPORTS) == PRICED
+        assert reader.answer(LYON, AIRPORTS) == PRICED
     assert browser.locales == ['en-US', 'en-US']
     consent = {'name': 'SOCS', 'value': google_search.SOCS_COOKIE, 'domain': '.google.com', 'path': '/'}
     assert context.cookies == [consent, consent]
@@ -314,7 +328,7 @@ def test_a_browser_that_fails_during_a_search_is_no_answer(monkeypatch: pytest.M
     context = Context(page=object(), fails=True)
     _ = started(monkeypatch, context)
     with google_search.Reader() as reader:
-        got = reader.answer(LYON)
+        got = reader.answer(LYON, AIRPORTS)
     assert got == Declined(CallCause.TRANSIENT, f'the browser failed: Error: {CLOSED}')
     assert context.closed
 
@@ -322,7 +336,7 @@ def test_a_browser_that_fails_during_a_search_is_no_answer(monkeypatch: pytest.M
 def test_a_browser_that_crashed_is_no_answer_and_stops_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     _ = started(monkeypatch, None)
     with google_search.Reader() as reader:
-        got = reader.answer(LYON)
+        got = reader.answer(LYON, AIRPORTS)
     assert got == Declined(CallCause.TRANSIENT, f'the browser failed: Error: {CLOSED}')
     assert isinstance(got, Declined)
     assert not got.stops
@@ -367,7 +381,8 @@ def never(_: Message) -> bool:
 class Loading:
     """A page loading a search: its document's status and the address it ends at (none: it does not load in time), and
     the answer it gets as it loads (none: it does not come; finished: its last byte comes; document: the load gives a
-    response). Each response that comes is put to the waits' own tests, as Patchright puts it."""
+    response), what its document holds, and whether it goes to the sorry page once loaded. Each response that comes is
+    put to the waits' own tests, as Patchright puts it."""
 
     def __init__(
         self,
@@ -377,8 +392,11 @@ class Loading:
         *,
         finished: bool = True,
         document: bool = True,
+        holds: str = ASKED,
+        sorry: bool = False,
     ) -> None:
         self.status, self.ends_at, self.rpc, self.finished, self.document = status, url, rpc, finished, document
+        self.holds, self.sorry = holds, sorry
         self.url = 'about:blank'
         self.armed: list[str] = []
         self.waited: list[str] = []
@@ -400,7 +418,14 @@ class Loading:
             if self.responses(Message(RPC_URL, self.rpc[0])):
                 self.got = Answer(*self.rpc)
             self.ended = self.finished and self.ends(Message(RPC_URL))
+        if self.sorry:
+            assert self.responses(Message(SORRY, 429))
+            self.got = Answer(429, b'unusual traffic', SORRY)
+            self.ended = self.ends(Message(SORRY))
         return self if self.document else None
+
+    def content(self) -> str:
+        return self.holds
 
     def expect_response(self, matches: Callable[[Message], bool], *, timeout: int) -> Wait:
         assert timeout == google_search.WAIT_SECONDS * 1000
@@ -416,10 +441,10 @@ class Loading:
 
 
 class Answer:
-    """The answer a page got: its status and body."""
+    """A response a page's wait ended on: its status, body and address, the answer's unless said."""
 
-    def __init__(self, status: int, body: bytes) -> None:
-        self.status, self.answered = status, body
+    def __init__(self, status: int, body: bytes, url: str = RPC_URL) -> None:
+        self.status, self.answered, self.url = status, body, url
 
     def body(self) -> bytes:
         return self.answered
@@ -441,6 +466,9 @@ NO_ANSWER = 'no GetShoppingResults answer within 45 s'
         (Loading(429, LYON, None), google_search.REFUSED, False),
         (Loading(429, SORRY, None), google_search.REFUSED, False),
         (Loading(200, CONSENT, None), 'Google showed its consent page', False),
+        (Loading(200, SEARCHED, None, holds=EMPTY), google_search.LEFT_OUT, False),
+        (Loading(500, SEARCHED, None, holds=EMPTY), f'{NO_ANSWER} (HTTP 500)', True),
+        (Loading(200, SEARCHED, None, sorry=True), google_search.REFUSED, True),
     ],
     ids=[
         'answered',
@@ -453,11 +481,14 @@ NO_ANSWER = 'no GetShoppingResults answer within 45 s'
         'refused',
         'sorry page',
         'consent page',
+        'the page without the search',
+        'a page that failed',
+        'the sorry page once loaded',
     ],
 )
 def test_a_loaded_page_gives_the_answer_it_got_and_waits_for_none_its_document_turned_away(
     loading: Loading, expected: bytes | str, *, waited: bool
 ) -> None:
-    got = google_search.loaded(cast('Page', loading), LYON)
+    got = google_search.loaded(cast('Page', loading), LYON, AIRPORTS)
     assert (got if isinstance(got, bytes) else got.why[: len(cast('str', expected))]) == expected
     assert bool(loading.waited) == waited

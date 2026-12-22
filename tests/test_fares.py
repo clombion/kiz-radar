@@ -1048,7 +1048,7 @@ def test_an_extra_airport_and_its_pair_are_searched_for_any_flight(
         assert asked.stops == MaxStops.ANY  # any flight, from home and from the pair's city
         return 'https://www.google.com/travel/flights'
 
-    def answer(_reader: google_search.Reader, url: str) -> bytes:
+    def answer(_reader: google_search.Reader, url: str, airports: tuple[str, str]) -> bytes:
         return (PAGES / 'google-bgo-lys-priced.txt').read_bytes()
 
     monkeypatch.setattr(google_search, 'address', address)

@@ -13,9 +13,12 @@ What the browser gets is kept apart from what an answer says (answered): an answ
 with no price, or none, which is written only for an answer that says itself it has none (says_none: the tokens of
 the airports it suggests nearby name it noresults); an answer with no way out that does not say so is of a shape not
 known, and no answer. Everything else is no answer too: an error Google answers with (its error 13, INTERNAL, comes and
-goes whatever the search: tried once more, pipeline/fares.py), a refusal (HTTP 429, or Google's sorry page), its consent
-page, which the page's own document says before any answer is waited for (turned_away), no answer within WAIT_SECONDS,
-or the browser failing. A browser that does not start is structural: no search can be made, and the run stops.
+goes whatever the search: tried once more, pipeline/fares.py), a refusal (HTTP 429, or Google's sorry page, which the
+page may go to once loaded: a network it has seen too many searches from), its consent page, its search page without
+the search (left_out: what a network it turns away gets next, the page's form empty and no answer asked for), each of
+which the page's own document says before any answer is waited for (turned_away, left_out), no answer within
+WAIT_SECONDS, or the browser failing. A browser that does not start is structural: no search can be made, and the run
+stops.
 
 Each search has a context of its own, with fli's consent cookie (SOCS) and an English locale, so that nothing a
 refusal or a consent page leaves carries into the next search; one browser serves the run (Reader).
@@ -59,6 +62,9 @@ CURRENCY = 'EUR'
 NO_RESULTS = b'noresults'
 NEARBY = 6  # the place in an answer of the airports it suggests nearby
 # an answer with no way out that does not say it has none (says_none): Google has moved its rows, or sent a placeholder
+# a search page that holds neither airport of its search (left_out)
+LEFT_OUT = 'Google showed its search page without the search: neither airport is in it'
+SORRY = '/sorry/'  # the path of the page Google refuses a search with
 UNKNOWN = f'Google sent a {RPC} answer of a shape not known: no way out, and no word that it has none'
 
 
@@ -173,7 +179,7 @@ def read(raw: list[object]) -> tuple[Row, ...] | Declined:
 def turned_away(status: int | None, url: str) -> Declined | None:
     """Why a page's document alone, from its HTTP status and the address it ended at, says no answer will come, each
     transient: refused (HTTP 429, or Google's sorry page), or its consent page; none when it says nothing so."""
-    if status == TOO_MANY or '/sorry/' in url:
+    if status == TOO_MANY or SORRY in url:
         return Declined(CallCause.TRANSIENT, REFUSED)
     if 'consent.google.' in url:
         return Declined(CallCause.TRANSIENT, f'Google showed its consent page: {url}')
@@ -197,9 +203,23 @@ def answered(status: int | None, url: str, rpc: tuple[int, bytes] | None) -> byt
     return body
 
 
+def left_out(document: str, airports: tuple[str, str]) -> Declined | None:
+    """Why a search page's document says no answer will come, transient: it holds neither airport of its search, which
+    a page that makes the search holds in its data, each code quoted; none when it holds one."""
+    if any(f'"{code}"' in document for code in airports):
+        return None
+    return Declined(CallCause.TRANSIENT, LEFT_OUT)
+
+
 def is_rpc(message: 'Request | Response') -> bool:
     """Whether a request or a response is the answer's call."""
     return RPC in message.url
+
+
+def ends(message: 'Request | Response') -> bool:
+    """Whether a request or a response ends a search's wait: the answer's call, or Google's sorry page, which a page
+    it let load may go to."""
+    return is_rpc(message) or SORRY in message.url
 
 
 class TurnedAwayError(Exception):
@@ -210,17 +230,20 @@ class TurnedAwayError(Exception):
         self.declined = declined
 
 
-def let_in(status: int | None, url: str) -> None:
-    """TurnedAwayError when the page's document turned the search away (turned_away)."""
-    if (away := turned_away(status, url)) is not None:
+def let_in(page: 'Page', status: int | None, airports: tuple[str, str]) -> None:
+    """TurnedAwayError when the page's document turned the search away (turned_away), or loaded (HTTP 200) as a search
+    page without the search (left_out)."""
+    away = turned_away(status, page.url) or (left_out(page.content(), airports) if status == OK else None)
+    if away is not None:
         raise TurnedAwayError(away)
 
 
-def loaded(page: 'Page', url: str) -> bytes | Declined:
-    """The page at this address loaded, and what it got (answered). The waits for the answer's response and for its
-    last byte are set before the page loads, so neither can come before it is waited for, and each ends WAIT_SECONDS
-    after: an answer whose body does not end is no answer, unless its status says why (a 429, its body or not). A
-    document that turns the search away ends them at once."""
+def loaded(page: 'Page', url: str, airports: tuple[str, str]) -> bytes | Declined:
+    """The page at this address loaded, for a search between these airports, and what it got (answered). The waits for
+    the answer's response and for its last byte are set before the page loads, so neither can come before it is waited
+    for, and each ends WAIT_SECONDS after: an answer whose body does not end is no answer, unless its status says why
+    (a 429, its body or not). A document that turns the search away ends them at once, and so does the sorry page,
+    when the page goes to it once loaded: a refusal."""
     timeout = WAIT_SECONDS * 1000
     status: int | None = None
     codes: list[int] = []  # the answer's status, once its response came
@@ -228,16 +251,18 @@ def loaded(page: 'Page', url: str) -> bytes | Declined:
     def answer(response: 'Response') -> bool:
         if is_rpc(response):
             codes.append(response.status)
-        return is_rpc(response)
+        return ends(response)
 
     try:
         with (
             page.expect_response(answer, timeout=timeout) as caught,
-            page.expect_event('requestfinished', is_rpc, timeout=timeout),
+            page.expect_event('requestfinished', ends, timeout=timeout),
         ):
             document = page.goto(url, wait_until='domcontentloaded', timeout=timeout)
             status = document.status if document else None
-            let_in(status, page.url)
+            let_in(page, status, airports)
+        if not is_rpc(caught.value):
+            return Declined(CallCause.TRANSIENT, REFUSED)
         rpc = (caught.value.status, caught.value.body())
     except TurnedAwayError as e:
         return e.declined
@@ -269,9 +294,9 @@ class Reader(contextlib.AbstractContextManager['Reader']):
             print(f'Chromium {self.version}', flush=True)
         return b
 
-    def answer(self, url: str) -> bytes | Declined:
-        """The answer the search page at this address got (loaded), in a context of its own; transient when the browser
-        failed (crashed, or closed what it was asked to use)."""
+    def answer(self, url: str, airports: tuple[str, str]) -> bytes | Declined:
+        """The answer the search page at this address got, for a search between these airports (loaded), in a context
+        of its own; transient when the browser failed (crashed, or closed what it was asked to use)."""
         b = self.browser()
         if isinstance(b, Declined):
             return b
@@ -282,7 +307,7 @@ class Reader(contextlib.AbstractContextManager['Reader']):
         try:
             # fli's consent cookie, which skips the consent page Google shows in Europe
             context.add_cookies([{'name': 'SOCS', 'value': SOCS_COOKIE, 'domain': '.google.com', 'path': '/'}])
-            return loaded(context.new_page(), url)
+            return loaded(context.new_page(), url, airports)
         except Error as e:
             return Declined(CallCause.TRANSIENT, f'the browser failed: {why(e)}')
         finally:
@@ -291,5 +316,5 @@ class Reader(contextlib.AbstractContextManager['Reader']):
 
     def search(self, origin: str, airport: str, friday: dt.date, back: dt.date) -> tuple[Row, ...] | Declined:
         """The ways out Google answers the search (filters) with (parsed), or why there is no answer."""
-        got = self.answer(address(filters(origin, airport, friday, back)))
+        got = self.answer(address(filters(origin, airport, friday, back)), (origin, airport))
         return got if isinstance(got, Declined) else parsed(got)

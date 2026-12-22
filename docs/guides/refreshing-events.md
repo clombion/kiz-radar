@@ -157,22 +157,25 @@ after the pause. Three searches in a row Google gives no answer to, each after i
 run (`MOST_DECLINED`: Google is blocking the run, or its search page has changed), and so does a browser that does not
 start. A search its error 13 ended is not one of them, and ends no streak: Google's server answered, so the run's access
 and the page work, and the run goes on, within its time. A search that failed (refused, error 13 twice, its consent
-page, no whole answer within 45 seconds, an answer of a shape not known, a price whose currency cannot be read, or the
-browser failing) is kept as failed, with why in its note, never as no price, and teaches its weekend nothing; the run
-names it at its end. The run fails (the workflow marked failed after the searches are pushed) only when it was stopped
-so, or Google answered none of its searches: a search with no answer now and then fails no run. Its first line names the
-browser's version, and its summary line says how many answers Google gave, how many of them listed no flight, and how
-many festival weekends stand at each standing.
+page, its search page without the search, no whole answer within 45 seconds, an answer of a shape not known, a price
+whose currency cannot be read, or the browser failing) is kept as failed, with why in its note, never as no price, and
+teaches its weekend nothing; the run names it at its end. The run fails (the workflow marked failed after the searches
+are pushed) only when it was stopped so, or Google answered none of its searches: a search with no answer now and then
+fails no run. Its first line names the browser's version, and its summary line says how many answers Google gave, how
+many of them listed no flight, and how many festival weekends stand at each standing.
 
 An answer is kept as it lists: offers, flights with no price (`listed`), or none (`none`), and `none` is only ever an
 answer that lists no way out and says so itself (the tokens of the airports it suggests nearby name it `noresults`); an
 answer with no way out that does not say so is of a shape not known, and `failed`, as are an error, a refusal or no
-answer. A refusal or its consent page is known from the page's own document, so the search waits for no answer then.
-Google's none, of either reader, teaches nothing alone: the reseller's answer to the same search is what tells no
-flight, for a weekend airlines have on sale. The outbound page's searches kept from before also hold how many nearby
-dates an empty page priced (`nearby`), a fact read that decided nothing; no search of the browser's has it. Every answer
-is one of Google's server: it counts in the run's searches, and is not one of the searches in a row Google gives no
-answer to, so a run whose every answer lists no flight fails nothing.
+answer. A refusal, its consent page or its search page without the search is known from the page's own document, so the
+search waits for no answer then; a page that goes to the sorry page once loaded is a refusal as soon as it does. The
+search page without the search (its form's airports empty, neither in the document, and no answer asked for) is what
+Google serves a network it turns away, as the sorry page is: the same search answers from another network. Google's
+none, of either reader, teaches nothing alone: the reseller's answer to the same search is what tells no flight, for a
+weekend airlines have on sale. The outbound page's searches kept from before also hold how many nearby dates an empty
+page priced (`nearby`), a fact read that decided nothing; no search of the browser's has it. Every answer is one of
+Google's server: it counts in the run's searches, and is not one of the searches in a row Google gives no answer to, so
+a run whose every answer lists no flight fails nothing.
 
 ## Running the steps locally
 
