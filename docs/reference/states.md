@@ -51,7 +51,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | **hotel**, each pass, by whether its price includes a hotel | `included`, `none` | the prices pass; the first read |
 | **claim_source**, the channel a claim comes by, the earlier the higher its priority | `admin`, `organiser`, `model` | claims |
 | **claim**, each claim, by whether it decides its subject | `applied`, `overridden`, `orphaned` | resolve_artists |
-| **model**, each Claude model the pipeline asks, which spend.PRICES prices | `claude-fable-5-1`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | ask; tickets; merge review |
+| **model**, each Claude model the pipeline asks, which spend.PRICES prices | `claude-fable-5-1`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | ask; tickets; tickets_repair; merge review |
 | **fare_mode**, each fare search, by the flights it asks for | `any`, `direct` | fares |
 | **fare_vendor**, each fare search, by whom it asks | `google`, `google_chrome`, `kiwi` | fares |
 | **fare_outcome**, each fare search, by what it found | `offers`, `none`, `listed`, `failed` | fares |

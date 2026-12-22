@@ -10,19 +10,19 @@
     mise run tickets -- page ID URL --note N  # where a festival with no known page sells
     mise run tickets -- page ID --state S --note N  # or not_yet, offline, closed, none_found
     mise run tickets -- run            # the monthly Action, in two parts: run --part pages, then run --part models
-    mise run tickets -- recipe draft|snapshot|check|propose|accept|refuse SITE  # repair a recipe (tickets_repair)
+    mise run tickets -- recipe draft|ask|snapshot|check|propose|accept|refuse SITE  # repair a recipe (tickets_repair)
 
-A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent drafts one per
-site, which a person accepts (recipe; pipeline/tickets_repair.py). read applies it in a browser (read_page.rows) and
-appends one entry per attempt to tickets/log/<event_id>.jsonl (records.LogEntry): read (with every row: key, name, price
-as shown, amount, currency, a second price when the site shows one, sold out), empty (none listed: an API's empty list,
-or no rows on a site that hides its sold-out tickets), closed (no rows, and the page says its sales are closed or
-suspended in words its recipe's closed pattern matches, which the entry quotes), refused (no rows and an HTTP error),
-unreachable (the page could not be reached or would not load), or layout_broken (the recipe's selectors fail, no rows on
-a site that shows its sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency,
-or a currency symbol of several the recipe doesn't settle: each a fault the entry names, and the recipe needs repairing;
-the page is kept as a snapshot, tickets/snapshots/, for the repair's check). A read that can't be made here at all (no
-browser would start) is no entry: the run stops reading pages, and fails.
+A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent or a model
+drafts one per site, which a person accepts (recipe; pipeline/tickets_repair.py). read applies it in a browser
+(read_page.rows) and appends one entry per attempt to tickets/log/<event_id>.jsonl (records.LogEntry): read (with every
+row: key, name, price as shown, amount, currency, a second price when the site shows one, sold out), empty (none listed:
+an API's empty list, or no rows on a site that hides its sold-out tickets), closed (no rows, and the page says its sales
+are closed or suspended in words its recipe's closed pattern matches, which the entry quotes), refused (no rows and an
+HTTP error), unreachable (the page could not be reached or would not load), or layout_broken (the recipe's selectors
+fail, no rows on a site that shows its sold-out tickets, two rows with one key, a row without its key, name, price,
+amount or currency, or a currency symbol of several the recipe doesn't settle: each a fault the entry names, and the
+recipe needs repairing; the page is kept as a snapshot, tickets/snapshots/, for the repair's check). A read that can't
+be made here at all (no browser would start) is no entry: the run stops reading pages, and fails.
 
 A first read (tickets/reads/<event_id>.json, a records.FirstRead) says which pass each ticket is, by its key, from the
 rows of one logged read (rows_at) and the festival's description: every ticket is in a tier or skipped, and dates and
@@ -58,8 +58,8 @@ opened, happen offline or are closed, or that a search found no page, which hold
 its site (unless a site claim says a recipe can't read the site), its recipe fixed, a person's review of its recipe's
 repair, its sales to open, or an agent when no two models agreed; one whose reads keep failing waits for a session.
 tickets/status.csv holds, for every festival the source database lists, what it waits for (nothing once it is over), its
-first_read state, how it sells and its known page; page, read, retry, record, run and recipe propose and accept write it
-again. Waiting is backlog, not a failure.
+first_read state, how it sells and its known page; page, read, retry, record, run and recipe ask, propose, accept and
+refuse write it again. Waiting is backlog, not a failure.
 
 Re-reads: a dated festival (every tier on sale has an end date and none is limited to a number of tickets) once its
 last date has passed; every other festival on every monthly run. A festival whose latest read failed is retried on
@@ -708,9 +708,11 @@ def parser() -> argparse.ArgumentParser:
     )
     _ = rc.add_argument('action', choices=RECIPE_ACTIONS)
     _ = rc.add_argument('site', help="the site's name, its recipe's file's (tickets/sites/SITE.json)")
-    _ = rc.add_argument('--host', action='append', help='a host of its pages, for a new site (draft)')
+    _ = rc.add_argument('--host', action='append', help='a host of its pages, for a new site (draft, ask)')
     _ = rc.add_argument(
-        '--by', default='agent', help='who made the draft, or accepts or refuses it: agent, admin, or a model'
+        '--by',
+        default='agent',
+        help='who made the draft, or accepts or refuses it: agent, admin, or a model (ask: always the model asked)',
     )
     run = sub.add_parser('run', help='the monthly Action')
     _ = run.add_argument('--only', type=sqlite_db.festival_ids, help='only these festivals, by id: "16909,18806"')
@@ -721,7 +723,7 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-RECIPE_ACTIONS = ('draft', 'snapshot', 'check', 'propose', 'accept', 'refuse')
+RECIPE_ACTIONS = ('draft', 'ask', 'snapshot', 'check', 'propose', 'accept', 'refuse')
 
 
 def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
@@ -731,6 +733,8 @@ def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
     match a.action:
         case 'draft':
             repair.cmd_draft(db, a.site, a.host or ())
+        case 'ask':
+            repair.cmd_ask(db, a.site, a.host or (), anthropic.Anthropic())
         case 'snapshot':
             repair.cmd_snapshot(db, a.site)
         case 'check':

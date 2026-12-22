@@ -31,6 +31,7 @@ from typing import Protocol, assert_never
 
 import anthropic
 import httpx2
+from anthropic import Omit, omit
 from anthropic.types import Message, MessageParam, OutputConfigParam, TextBlock, Usage
 from pydantic import ValidationError
 
@@ -116,7 +117,7 @@ class Streams(Protocol):
         max_tokens: int,
         system: str,
         messages: list[MessageParam],
-        output_config: OutputConfigParam,
+        output_config: OutputConfigParam | Omit,
     ) -> AbstractContextManager[Stream]: ...
 
 
@@ -151,13 +152,14 @@ def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> 
     """One request's reply, in the ledger under its step whatever became of it; or why there is none."""
     if why := spend.spent():
         return Declined(CallCause.BUDGET, why)
+    enforced: OutputConfigParam = {'format': {'type': 'json_schema', 'schema': dict(request.prompt.sent_schema)}}
     try:
         with client.messages.stream(
             model=request.model,
             max_tokens=MAX_TOKENS,
-            system=request.prompt.system,
+            system=request.prompt.instructions,
             messages=messages,
-            output_config={'format': {'type': 'json_schema', 'schema': dict(request.prompt.sent_schema)}},
+            output_config=enforced if request.prompt.enforced else omit,
         ) as stream:
             try:
                 reply = stream.get_final_message()
@@ -171,11 +173,13 @@ def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> 
     return reply
 
 
-def structured[R: Record](client: Client, request: Request, check: Callable[[str], R | list[str]]) -> R | Declined:
-    """Claude's answer to the prompt and the message, as the prompt's record, once check() finds no problems in it;
-    or why there is none (pipeline/calls.py): it failed the checker twice (on a failure Claude gets the checker's lines
-    and answers once more), it stopped short, the call failed, or the month's budget is spent, which is checked before
-    each request. Every request goes in the ledger under its step."""
+def structured[R: Record | tuple[object, ...]](
+    client: Client, request: Request, check: Callable[[str], R | list[str]]
+) -> R | Declined:
+    """Claude's answer to the prompt and the message, as check() makes it (the prompt's record, or what it found of it),
+    once check() finds no problems in it; or why there is none (pipeline/calls.py): it failed the checker twice (on a
+    failure Claude gets the checker's lines and answers once more), it stopped short, the call failed, or the month's
+    budget is spent, which is checked before each request. Every request goes in the ledger under its step."""
     messages: list[MessageParam] = [{'role': 'user', 'content': request.content}]
     found: list[str] = []
     for attempt in (1, 2):

@@ -3,26 +3,30 @@ its answer.
 
 A Prompt is what is fixed in a request: the system text, the record the answer must be (pipeline/records.py), and the
 message's shape: the record of its question and the framing it is set in; the question itself is the festival's own
-(message()). Its text sets down the system text, the answer record's schema, which the checker holds the answer to,
-the schema as sent, the question record's schema and the framing; its hash is the first records.DIGITS hex digits of
-that text's SHA-256. So editing a template, a state's criterion (pipeline/states.py) or a record, a constraint only
-the checker enforces included, or the way a question is framed, changes the hash of every prompt it is in. Two things
-fixed in a request are no part of it. The model: an answer records it as where it comes from, not as what it answered.
-And the reply's token ceiling (extract/ask.py, MAX_TOKENS): it shapes no answer that ends, since a reply that reaches
-it is cut short and no answer at all (call_cause truncated); raising it would only ask everything again for nothing.
+(message()). Its text sets down the system text, the answer record's schema, which the checker holds the answer to, the
+schema as sent, the question record's schema and the framing; its hash is the first records.DIGITS hex digits of that
+text's SHA-256. The request has Claude's structured outputs hold the reply to the schema as sent (enforced); an answer
+record past what they take of one (past_limits) can't be: its schema as checked is told in the system text instead
+(instructions), its text sets down no schema as sent, and the checker alone holds the answer to it. So editing a
+template, a state's criterion (pipeline/states.py) or a record, a constraint only the checker enforces included, or the
+way a question is framed, changes the hash of every prompt it is in. Two things fixed in a request are no part of it.
+The model: an answer records it as where it comes from, not as what it answered. And the reply's token ceiling
+(extract/ask.py, MAX_TOKENS): it shapes no answer that ends, since a reply that reaches it is cut short and no answer at
+all (call_cause truncated); raising it would only ask everything again for nothing.
 
-The current prompts are current(name): the three extraction passes' (pipeline/extract/prompts/<template>.md, answered
-as a records.Batch of its entries; PASSES), the first read's (the prices prompt,
-     then pipeline/tickets/prompts/first-read.md,
-answered as records.FirstReadAnswer, the part of a first read a model writes), a merge's review's
-(pipeline/extract/prompts/merge-review.md) and a recipe's repair's (pipeline/tickets/prompts/recipe-repair.md, answered
-as records.RepairAnswer, by an agent through mise run tickets -- recipe; pipeline/tickets_repair.py). An answer, a
-first read or a repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one
+The current prompts are current(name): the three extraction passes' (pipeline/extract/prompts/<template>.md, answered as
+a records.Batch of its entries; PASSES), the first read's (the prices prompt, then
+pipeline/tickets/prompts/first-read.md, answered as records.FirstReadAnswer, the part of a first read a model writes), a
+merge's review's (pipeline/extract/prompts/merge-review.md) and a recipe's repair's
+(pipeline/tickets/prompts/recipe-repair.md, answered as records.RepairAnswer, by a model through mise run tickets --
+recipe ask, or by an agent through recipe draft; pipeline/tickets_repair.py; its schema told, not enforced). An answer,
+a first read or a repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one
 archives its prompt first (archive(), whose Archived saving an answer takes), so every hash a file names has its text in
 pipeline/prompts/asked/<hash>.md, which asked() reads back only while it still has that hash.
 """
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache, cached_property
 from pathlib import Path
@@ -64,6 +68,9 @@ UNSENT = frozenset(
     }
     | {'pattern'}
 )
+# the most of each a schema may hold for structured outputs to take it, on the models up to Claude 5.5
+# (https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules#explicit-limits)
+MOST_OPTIONAL, MOST_UNIONS = 24, 16
 
 
 def schema_of(record: type[Record]) -> Schema:
@@ -117,6 +124,28 @@ def api_schema(schema: Schema) -> Schema:
     return out
 
 
+def nodes(node: Json) -> Iterator[Schema]:
+    """Every object in a schema, itself first."""
+    if isinstance(node, dict):
+        yield node
+    for v in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+        yield from nodes(v)
+
+
+def past_limits(sent: Schema) -> str | None:
+    """What says a schema as sent is past what structured outputs take, once it is: its optional properties, and its
+    unions (anyOf)."""
+    optional = unions = 0
+    for n in nodes(sent):
+        unions += isinstance(n.get('anyOf'), list)
+        if isinstance(properties := n.get('properties'), dict):
+            required = n.get('required')
+            optional += len(properties.keys() - set(required if isinstance(required, list) else ()))
+    if optional <= MOST_OPTIONAL and unions <= MOST_UNIONS:
+        return None
+    return f'{optional} optional properties of {MOST_OPTIONAL} at most, {unions} unions of {MOST_UNIONS} at most'
+
+
 def dumped(schema: Json) -> str:
     return json.dumps(schema, ensure_ascii=False, sort_keys=True, indent=1)
 
@@ -135,10 +164,13 @@ class Prompt:
     record: type[Record]  # what the answer is
     question: type[Record]  # what the message asks about
     framing: str  # the message, its question's JSON at QUESTION
+    enforced: bool = True  # whether structured outputs hold the reply to its schema, or the system text tells it
 
     def __post_init__(self) -> None:
         if self.framing.count(QUESTION) != 1:
             raise ValueError(f'a framing sets its question once, at {QUESTION}: {self.framing!r}')
+        if self.enforced and (past := past_limits(self.sent_schema)):
+            raise ValueError(f'{self.record.__name__}: a schema structured outputs refuse, to tell instead: {past}')
 
     @cached_property
     def schema(self) -> Schema:
@@ -149,14 +181,18 @@ class Prompt:
         return api_schema(self.schema)
 
     @cached_property
+    def instructions(self) -> str:
+        """The system text as the request has it: with the answer's schema, when nothing else tells the model it."""
+        return self.system if self.enforced else self.system + CHECKED + dumped(self.schema)
+
+    @cached_property
     def text(self) -> str:
         asked_as = dumped(schema_of(self.question))
         return (
             self.system
             + CHECKED
             + dumped(self.schema)
-            + SENT
-            + dumped(self.sent_schema)
+            + (SENT + dumped(self.sent_schema) if self.enforced else '')
             + ASKED_AS
             + asked_as
             + FRAMED
@@ -245,7 +281,7 @@ def current(name: Name) -> Prompt:
         return Prompt(system, records.FirstReadAnswer, records.ReadQuestion, QUESTION)
     if name == 'recipe_repair':
         repair = template(TICKETS_DIR / 'prompts' / 'recipe-repair.md')
-        return Prompt(repair, records.RepairAnswer, records.RepairQuestion, QUESTION)
+        return Prompt(repair, records.RepairAnswer, records.RepairQuestion, QUESTION, enforced=False)
     if name == 'merge_review':
         merge = template(EXTRACT_DIR / 'prompts' / 'merge-review.md')
         return Prompt(merge, records.MergeAnswer, records.MergeQuestion, f'Pair:\n{QUESTION}')

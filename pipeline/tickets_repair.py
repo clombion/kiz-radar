@@ -1,7 +1,8 @@
-"""Repairing a ticket site's recipe, or writing one for a new site (pipeline/tickets.py, recipe), by an agent and a
-person, so that the recipe that reads the site's pages is one a check passed and a person accepted:
+"""Repairing a ticket site's recipe, or writing one for a new site (pipeline/tickets.py, recipe), by an agent or a
+model and a person, so that the recipe that reads the site's pages is one a check passed and a person accepted:
 
     mise run tickets -- recipe draft SITE [--host H]  # the question, and a draft answer to fill (tickets/drafts/)
+    mise run tickets -- recipe ask SITE [--host H]  # the same question, asked of a model, and its answer proposed
     mise run tickets -- recipe snapshot SITE  # read the site's pages by the draft, keeping each as its snapshot
     mise run tickets -- recipe check SITE     # what propose would record, writing nothing
     mise run tickets -- recipe propose SITE   # record the draft's check: proposed, refused or unreadable
@@ -15,6 +16,12 @@ that show it. Beside it, recipe-SITE.prompt.md is the repair prompt (pipeline/ti
 question: the site's recipe, and for each festival on the site, its latest failed read and its faults (layout_fault),
 the tickets of its latest read with rows, and its page as its snapshot holds it, without its scripts; and
 recipe-SITE.asked.json what it asked (records.Drafted): the hosts of the site's pages, and the prompt, archived.
+
+ask puts that question to MODEL (extract/ask.py, structured), whose answer is the site's draft, checked and recorded as
+propose does, by the model; a refused one is asked for once more with the check's refusals. It reads no page, and
+accepts nothing. A call that gives no answer (pipeline/calls.py: the month's budget spent, say) records nothing, for it
+made no candidate; its requests are in the ledger (pipeline/spend.py). A site none of whose snapshots holds a page
+opened in a browser is not asked about: its question would show the model none of its pages.
 
 The check (check) reads each festival's snapshot again by the draft (tickets_reading.Kept: no network), through the
 same reading as a live read, and refuses the draft, for each reason a repair_refusal state, or lists what it changes,
@@ -53,11 +60,12 @@ from typing import NamedTuple, NoReturn
 
 from pydantic import TypeAdapter, ValidationError
 
-from pipeline import data, files, states
+from pipeline import data, files, spend, states
 from pipeline import db as sqlite_db
 from pipeline import prompt as prompts
 from pipeline.calls import Declined
-from pipeline.enums import LayoutFault, Model, Point, Repair, RepairChange, RepairRefusal, Status
+from pipeline.enums import CallCause, LayoutFault, Model, Point, Repair, RepairChange, RepairRefusal, Status
+from pipeline.extract import ask
 from pipeline.extract.prices import numbers_in
 from pipeline.read_page import Archive, Browsers
 from pipeline.records import (
@@ -108,6 +116,7 @@ from pipeline.records import (
     VisibleChanged,
     WaitChanged,
     dumped_recipe,
+    errors,
     now,
     recipe_version,
     today,
@@ -132,6 +141,8 @@ from pipeline.tickets_store import (
 )
 
 type Recipe = PageRecipe | ApiRecipe
+MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask asks
+FENCED = re.compile(r'(?s)\s*```(?:json)?\n(.*?)```\s*')  # a reply's JSON in a code fence
 # what of a page's HTML a repair's question leaves out: its scripts, but the JSON they hold, its styles and comments
 UNASKED = re.compile(
     r'(?is)<script\b(?![^>]*\btype\s*=\s*["\']?application/(?:ld\+)?json)[^>]*>.*?</script\s*>'
@@ -446,6 +457,36 @@ def replayed(candidate: Recipe, fs: Sequence[Festival], browsers: Browsers) -> A
 # ---- the draft
 
 
+class Asking(NamedTuple):
+    """A repair to ask for: the site, the question, and the prompt that asks it."""
+
+    subject: Subject
+    question: RepairQuestion
+    prompt: prompts.Prompt
+
+
+def asking(site: str, hosts: Sequence[str], fs: Sequence[Festival]) -> Asking:
+    """The site's repair to ask for, when it has no draft yet and a festival to come on it."""
+    s = subject(site, hosts)
+    if (path := draft_path(site)).exists():
+        sys.exit(f'{shown(path)} exists; delete it to start the draft again')
+    asked = question(s, fs)
+    if not asked.festivals:
+        sys.exit(f'{site}: no festival to come has its ticket page on {", ".join(s.hosts)}')
+    return Asking(s, asked, prompts.current('recipe_repair'))
+
+
+def save_draft(a: Asking, answer: str) -> None:
+    """Write the site's draft answer, beside its question and the prompt (recipe-SITE.prompt.md) and what it asked
+    (recipe-SITE.asked.json: the hosts, and the prompt, archived)."""
+    site, prompt = a.subject.site, a.prompt
+    files.write(
+        prompt_path(site), prompt.text + '\n======== the message ========\n\n' + prompt.message(a.question) + '\n'
+    )
+    files.write(asked_path(site), Drafted(site=site, hosts=a.subject.hosts, prompt=prompt.archive().hash).dumped())
+    files.write(draft_path(site), answer)
+
+
 def draft_of(site: str) -> Drafted:
     """The question the site's draft answers."""
     path = asked_path(site)
@@ -501,6 +542,45 @@ def checked_draft(s: Subject, fs: Sequence[Festival], browsers: Browsers) -> Out
     if v.refusals:
         return Outcome(Refused(repair=Repair.REFUSED, candidate=version, reasons=v.refusals), v.checked, None, reads)
     return Outcome(Proposed(repair=Repair.PROPOSED, candidate=version, changes=v.changes), v.checked, answer, reads)
+
+
+# ---- a model's draft
+
+
+def refused_lines(refused: Refused, text: str) -> list[str]:
+    """What a model is told of its refused answer: each refusal, and what its record says of an invalid one."""
+    try:
+        _ = RepairAnswer.model_validate_json(text)
+    except ValidationError as e:
+        found = errors(e, 'schema')
+    else:
+        found = []
+    return [*(said('repair_refusal', x.refusal, x) for x in refused.reasons), *found]
+
+
+def model_draft(
+    client: ask.Client, a: Asking, fs: Sequence[Festival], browsers: Browsers
+) -> Outcome | Unanswered | Declined:
+    """The check of MODEL's answer to the repair, each answer it gives saved as the site's draft; a refused one is
+    asked for once more, with its refusals. Or why it gave none."""
+    site = a.subject.site
+    refused: list[Outcome] = []
+
+    def check(reply: str) -> Outcome | Unanswered | list[str]:
+        text = m[1] if (m := FENCED.fullmatch(reply)) else reply
+        save_draft(a, text)
+        got = checked_draft(drafted_subject(site), fs, browsers)
+        if isinstance(got, Unanswered) or not isinstance(got.outcome, Refused):
+            return got
+        refused.append(got)
+        return refused_lines(got.outcome, text)
+
+    request = ask.Request(MODEL, a.prompt, a.prompt.message(a.question), f'{site} recipe_repair', 'recipe_repair')
+    match ask.structured(client, request, check):
+        case Declined(cause=CallCause.CHECKER):
+            return refused[-1]
+        case got:
+            return got
 
 
 # ---- writing
@@ -707,18 +787,9 @@ def maker(by: str) -> Maker:
 
 
 def cmd_draft(db: sqlite_db.Reader, site: str, hosts: Sequence[str]) -> None:
-    """The site's question and the repair prompt (recipe-SITE.prompt.md), what it asked (recipe-SITE.asked.json: the
-    hosts, and the prompt, archived), and a draft answer to fill, prefilled with its recipe (recipe-SITE.json)."""
-    s = subject(site, hosts)
-    path = draft_path(site)
-    if path.exists():
-        sys.exit(f'{shown(path)} exists; delete it to start the draft again')
-    asked = question(s, festivals(db, today()))
-    if not asked.festivals:
-        sys.exit(f'{site}: no festival to come has its ticket page on {", ".join(s.hosts)}')
-    prompt = prompts.current('recipe_repair')
-    files.write(prompt_path(site), prompt.text + '\n======== the message ========\n\n' + prompt.message(asked) + '\n')
-    files.write(asked_path(site), Drafted(site=site, hosts=s.hosts, prompt=prompt.archive().hash).dumped())
+    """The site's question, and a draft answer to fill, prefilled with its recipe (save_draft)."""
+    a = asking(site, hosts, festivals(db, today()))
+    s = a.subject
     skeleton = {
         'site': site,
         'hosts': list(s.hosts),
@@ -735,10 +806,11 @@ def cmd_draft(db: sqlite_db.Reader, site: str, hosts: Sequence[str]) -> None:
         ),
     }
     recipe = json.loads(dumped_recipe(s.current.recipe)) | {'hosts': list(s.hosts)} if s.current else skeleton
-    files.write(path, json.dumps({'answer': recipe}, ensure_ascii=False, indent=2) + '\n')
-    unseen = [f.event_id for f in asked.festivals if f.shown is None]
+    save_draft(a, json.dumps({'answer': recipe}, ensure_ascii=False, indent=2) + '\n')
+    unseen = [f.event_id for f in a.question.festivals if f.shown is None]
     print(
-        f'Fill {shown(path)} following {shown(prompt_path(site))}: a recipe for {site}, or that none can read it'
+        f'Fill {shown(draft_path(site))} following {shown(prompt_path(site))}: a recipe for {site}, or that '
+        'none can read it'
         + (
             f'; {", ".join(map(str, unseen))} have no snapshot of a page opened in a browser: once the draft is a '
             f'recipe, run: mise run tickets -- recipe snapshot {site}'
@@ -781,10 +853,12 @@ def drafted_subject(site: str) -> Subject:
     return subject(site, (*draft_of(site).hosts, *named))
 
 
-def unanswerable(site: str, unanswered: Unanswered) -> NoReturn:
+def unanswerable(site: str, unanswered: Unanswered, then: str) -> NoReturn:
     sys.exit(
         unanswered.told(
-            site, f'read their pages by the draft, keeping them: mise run tickets -- recipe snapshot {site}'
+            site,
+            f'read their pages by the draft, keeping them: mise run tickets -- recipe snapshot {site}; '
+            f'then: mise run tickets -- recipe {then}',
         )
     )
 
@@ -795,23 +869,47 @@ def cmd_check(db: sqlite_db.Reader, site: str) -> None:
     with Browsers() as browsers:
         o = checked_draft(drafted_subject(site), fs, browsers)
     if isinstance(o, Unanswered):
-        unanswerable(site, o)
+        unanswerable(site, o, f'check {site}')
     told(site, o.outcome, compared(fs, o.reads, o.outcome, DRAFT))
     if isinstance(o.outcome, Refused):
         sys.exit(1)
 
 
 def cmd_propose(db: sqlite_db.Reader, site: str, by: Maker) -> None:
-    """Record the check of the site's draft: refused (the draft stays, and a repair that waits still waits), proposed
-    or unreadable (the draft goes, and its proposal waits for a person, in place of any that did)."""
-    s = drafted_subject(site)
-    asked = draft_of(site)
+    """Record the check of the site's draft (settle)."""
     fs = festivals(db, today())
     with Browsers() as browsers:
-        o = checked_draft(s, fs, browsers)
+        o = checked_draft(drafted_subject(site), fs, browsers)
+    settle(db, site, fs, o, by)
+
+
+def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.Client) -> None:
+    """Ask MODEL for the site's repair, and record the check of its answer as propose does (settle); when it gives
+    none, record nothing."""
+    fs = festivals(db, today())
+    a = asking(site, hosts, fs)
+    if all(f.shown is None for f in a.question.festivals):
+        sys.exit(
+            f'{site}: none of its snapshots holds a page opened in a browser, to show the model; draft its recipe: '
+            f'mise run tickets -- recipe draft {site}'
+        )
+    before = spend.month_usd()
+    with Browsers() as browsers:
+        o = model_draft(client, a, fs, browsers)
+    print(f'{site}: ${spend.month_usd() - before:.2f} spent asking {MODEL}')
+    if isinstance(o, Declined):
+        kept = f'; its first answer, refused, is in {shown(p)}' if (p := draft_path(site)).exists() else ''
+        sys.exit(f'{site}: {MODEL} gave no answer: {o.cause}: {o.why}; nothing recorded{kept}')
+    settle(db, site, fs, o, MODEL)
+
+
+def settle(db: sqlite_db.Reader, site: str, fs: Sequence[Festival], o: Outcome | Unanswered, by: Maker) -> None:
+    """Record the check of the site's draft: refused (the draft stays, and a repair that waits still waits), proposed
+    or unreadable (the draft goes, and its proposal waits for a person, in place of any that did); nothing when its
+    snapshots could not answer it."""
     if isinstance(o, Unanswered):
-        unanswerable(site, o)
-    write(db, entry_of(s, o.outcome, o.checked, by, asked.prompt), o.recipe)
+        unanswerable(site, o, f'propose {site} --by {by}')
+    write(db, entry_of(drafted_subject(site), o.outcome, o.checked, by, draft_of(site).prompt), o.recipe)
     told(site, o.outcome, compared(fs, o.reads, o.outcome, DRAFT))
     if isinstance(o.outcome, Refused):
         waits = (w := standing(site)) is not None and STANDING[w.outcome.repair].waits

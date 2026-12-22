@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+from anthropic.types import Message
 
-from pipeline import audit, claims, data, tickets_repair, tickets_state, tickets_store
+from pipeline import audit, claims, data, prompt, spend, tickets, tickets_repair, tickets_state, tickets_store
 from pipeline.calls import Declined
 from pipeline.claims import SiteClaim
 from pipeline.db import Reader
@@ -34,11 +35,13 @@ from pipeline.records import (
     Maker,
     NoTickets,
     Proposed,
+    Rate,
     Read,
     Refused,
     RepairAnswer,
     Row,
     Snapshot,
+    Spent,
     StatusRow,
     SymbolUnsettled,
     UnreadableAnswer,
@@ -52,7 +55,7 @@ from pipeline.tickets_state import Festival, KnownPage
 from pipeline.tickets_store import Site
 from tests import jsons
 from tests.exports import committed
-from tests.fakes import AT, Memory
+from tests.fakes import AT, INPUT_TOKENS, OUTPUT_TOKENS, Client, Cut, Memory, message, status_error
 
 PAGE = 'https://www.goandance.com/en/events/1-fest'
 UUID = '0f0f0f0f-0000-4000-8000-000000000001'
@@ -149,9 +152,9 @@ def subject() -> Subject:
     return Subject('goandance', site(), recipe().hosts)
 
 
-def snapshot(api: object = None, text: str = HTML) -> Path:
+def snapshot(api: object = None, text: str = HTML, *, opened: bool = False) -> Path:
     """A snapshot of festival 7's page as read when its recipe broke: the page, and the API's answer, now listing the
-    tickets under 'tickets'."""
+    tickets under 'tickets'; and the page as a browser opened it, when one did."""
     folder = data('') / 'kept'
     folder.mkdir(parents=True)
     _ = (folder / 'fetched-0.html').write_text(text, encoding='utf-8')
@@ -165,9 +168,12 @@ def snapshot(api: object = None, text: str = HTML) -> Path:
             Fetched(url=PAGE, status=200, file='fetched-0.html'),
             Fetched(url=API, status=200, file='fetched-1.html'),
         ),
-        address=None,
+        address=PAGE if opened else None,
         visible=False,
     )
+    if opened:
+        _ = (folder / 'page.txt').write_text('Tickets on sale', encoding='utf-8')
+        _ = (folder / 'page.html').write_text(text, encoding='utf-8')
     return tickets_store.keep(kept, folder)
 
 
@@ -694,3 +700,164 @@ def test_accept_shows_each_festival_side_by_side(
         f'  {"latest read with rows, " + f"{BEFORE:%Y-%m-%d}":<46} | the proposal, read live, {live:%Y-%m-%d}',
         f'  {"Full pass  52.00 EUR":<46} | Pass  52.00 EUR',
     ]
+
+
+# ---- a model's draft
+
+ASKED_COST = spend.usd(tickets_repair.MODEL, INPUT_TOKENS, OUTPUT_TOKENS)
+
+
+@pytest.fixture
+def asked_site(on_site: list[Festival], memory: Memory) -> Reader:
+    """goandance, festival 7's page kept as a browser opened it, to ask a model about; the rates its cost is in."""
+    committed(Rate.FILE)
+    _ = snapshot(opened=True)
+    return memory()
+
+
+def reply(answer: object) -> str:
+    return json.dumps({'answer': answer})
+
+
+def nowhere() -> dict[str, Json]:
+    """An answer the check refuses: it reads the tickets where the API lists none."""
+    return as_json(moved().model_copy(update={'api': moved().api.model_copy(update={'items': 'nowhere'})}))
+
+
+def asked_nothing_else() -> None:
+    """Asking wrote no recipe, and logged no read."""
+    assert site().recipe == recipe()
+    assert tickets_store.log(7) == []
+
+
+def test_a_model_is_asked_the_question_a_draft_answers_and_its_answer_is_proposed(
+    asked_site: Reader, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tickets_repair.cmd_draft(asked_site, 'goandance', ())
+    question = tickets_repair.prompt_path('goandance').read_text(encoding='utf-8')
+    tickets_repair.draft_path('goandance').unlink()
+    client = Client(f'```json\n{reply(as_json(moved()))}\n```')  # a reply in a code fence is its JSON
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    [[message_]], [request] = client.messages.asked, client.messages.requests
+    assert question.endswith(f'======== the message ========\n\n{message_["content"]}\n')
+    p = prompt.current('recipe_repair')
+    assert (request['model'], request['system']) == (Model.CLAUDE_OPUS_5_5, p.instructions)
+    [entry] = tickets_store.repairs('goandance')
+    assert entry.outcome == Proposed(repair=Repair.PROPOSED, candidate=recipe_version(moved()), changes=())
+    assert (entry.by, entry.prompt) == (Model.CLAUDE_OPUS_5_5, p.hash)
+    assert prompt.asked(entry.prompt) == p.text
+    assert [(s.step, s.model, s.usd) for s in Spent.read()] == [('recipe_repair', Model.CLAUDE_OPUS_5_5, ASKED_COST)]
+    assert waits() == Waiting.RECIPE_REVIEW
+    assert not tickets_repair.draft_path('goandance').exists()
+    asked_nothing_else()
+    out = capsys.readouterr().out.splitlines()
+    assert 'goandance: $0.06 spent asking claude-opus-5-5' in out
+    assert 'goandance: passes, changing nothing' in out
+
+
+def test_a_refused_answer_is_asked_for_once_more_with_its_refusals(asked_site: Reader) -> None:
+    client = Client(reply(nowhere()), reply(as_json(moved())))
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert len(client.messages.asked) == 2
+    again = str(client.messages.asked[1][-1]['content'])
+    assert 'not_read (' in again
+    assert '"fault": "no_tickets"' in again
+    assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.PROPOSED]
+    assert len(Spent.read()) == 2
+
+
+def test_an_answer_its_record_refuses_is_told_what_the_record_says(asked_site: Reader) -> None:
+    bad = as_json(moved()) | {'closed': '('}
+    client = Client(reply(bad), 'no JSON')
+    with pytest.raises(SystemExit, match='goandance: refused'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    again = str(client.messages.asked[1][-1]['content'])
+    assert 'invalid (its record refuses the candidate recipe)' in again
+    assert "'(' is no regular expression" in again
+    [entry] = tickets_store.repairs('goandance')
+    assert isinstance(entry.outcome, Refused)
+    assert [r.refusal for r in entry.outcome.reasons] == [RepairRefusal.INVALID]
+
+
+def test_an_answer_refused_twice_is_recorded_refused_and_leaves_the_proposal_that_waits(asked_site: Reader) -> None:
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(as_json(moved()))))
+    client = Client(reply(nowhere()), reply(nowhere()))
+    with pytest.raises(SystemExit, match='the repair that waits for a person still waits'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert client.messages.replies == []
+    entries = tickets_store.repairs('goandance')
+    assert [(e.outcome.repair, e.by) for e in entries] == [
+        (Repair.PROPOSED, Model.CLAUDE_OPUS_5_5),
+        (Repair.REFUSED, Model.CLAUDE_OPUS_5_5),
+    ]
+    assert tickets_repair.proposal_path('goandance').exists()
+    assert waits() == Waiting.RECIPE_REVIEW
+    assert tickets_repair.draft_path('goandance').exists()  # to be fixed by hand
+    asked_nothing_else()
+
+
+def test_a_models_unreadable_answer_is_held_to_its_quote(asked_site: Reader) -> None:
+    absent, there = ({'reason': 'price_images', 'quote': q} for q in ('Prices as pictures', 'Tickets on sale'))
+    with pytest.raises(SystemExit, match='goandance: refused'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(absent), reply(absent)))
+    refused = tickets_store.repairs('goandance')[-1].outcome
+    assert isinstance(refused, Refused)
+    assert [r.refusal for r in refused.reasons] == [RepairRefusal.QUOTE_ABSENT]
+    tickets_repair.draft_path('goandance').unlink()
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(there)))
+    assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.UNREADABLE
+
+
+def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> None:
+    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, 0, 6_000_000)  # $120
+    client = Client()
+    with pytest.raises(SystemExit, match=r'gave no answer: budget: .*; nothing recorded$'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert client.messages.asked == []
+    assert tickets_store.repairs('goandance') == []
+    assert not tickets_repair.draft_path('goandance').exists()
+    assert not data(prompt.ASKED).exists()
+    asked_nothing_else()
+
+
+@pytest.mark.parametrize(
+    ('failure', 'cause'),
+    [(Cut(status_error(400), started=False), 'structural'), (message('', 'max_tokens'), 'truncated')],
+)
+def test_a_retry_that_gives_no_answer_records_nothing_and_keeps_the_refused_draft(
+    asked_site: Reader, failure: Cut | Message, cause: str
+) -> None:
+    client = Client(reply(nowhere()), failure)
+    with pytest.raises(SystemExit, match=f'no answer: {cause}: .*its first answer, refused, is in .*recipe-goandance'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert tickets_store.repairs('goandance') == []
+
+
+def test_an_answer_its_snapshot_cannot_check_records_nothing_and_stays_a_draft(asked_site: Reader) -> None:
+    v2 = 'https://www.goandance.com/api/v2/event/{id}/tickets'
+    elsewhere = as_json(moved().model_copy(update={'api': moved().api.model_copy(update={'url': v2})}))
+    client = Client(reply(elsewhere))  # and no retry: it is not refused
+    with pytest.raises(
+        SystemExit,
+        match=r'nothing recorded; .* recipe snapshot goandance; .* recipe propose goandance --by claude-opus-5-5',
+    ):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert tickets_store.repairs('goandance') == []
+    assert tickets_repair.draft_path('goandance').exists()  # what recipe snapshot reads by
+
+
+def test_a_site_whose_pages_no_browser_opened_is_not_asked_about(on_site: list[Festival], memory: Memory) -> None:
+    _ = snapshot()
+    client = Client()
+    with pytest.raises(SystemExit, match='to show the model'):
+        tickets_repair.cmd_ask(memory(), 'goandance', (), client)
+    assert client.messages.asked == []
+
+
+def test_the_command_asks_through_claudes_client(asked_site: Reader, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = Client(reply(as_json(moved())))
+    monkeypatch.setattr(tickets.anthropic, 'Anthropic', lambda: client)
+    a = tickets.parser().parse_args(['recipe', 'ask', 'goandance'], namespace=tickets.Args())
+    assert not tickets.reads_pages(a)
+    tickets.on_export(asked_site, a)
+    assert [e.by for e in tickets_store.repairs('goandance')] == [Model.CLAUDE_OPUS_5_5]

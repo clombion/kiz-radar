@@ -16,6 +16,7 @@ from typing import Annotated
 import anthropic
 import httpx2
 import pytest
+from anthropic import omit
 from anthropic.types import Message
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -621,6 +622,21 @@ def test_schema_sent_without_constraints_structured_outputs_reject(name: prompt.
     text = json.dumps(prompt.current(name).sent_schema)
     for word in ('minLength', 'maxLength', 'minimum', 'oneOf', 'pattern', '$schema', '$ref', '$defs', '"title"'):
         assert word not in text
+
+
+def test_a_schema_past_structured_outputs_limits_is_told_not_enforced() -> None:
+    """The repair's answer, a recipe, has more unions than they take: its prompt says its schema in the system text."""
+    p = prompt.current('recipe_repair')
+    with pytest.raises(ValueError, match='a schema structured outputs refuse'):
+        _ = dataclasses.replace(p, enforced=True)
+    assert not p.enforced
+    assert p.instructions == p.system + prompt.CHECKED + prompt.dumped(p.schema)
+    assert p.text.startswith(p.instructions + prompt.ASKED_AS)
+    client = Client('{}')
+    request = ask.Request(ask.MODEL, p, 'a question', 'a repair', 'recipe_repair')
+    assert isinstance(ask.structured(client, request, lambda _: ('answered',)), tuple)
+    assert client.messages.requests[0]['system'] == p.instructions
+    assert client.messages.requests[0]['output_config'] is omit
 
 
 def test_the_schema_sent_holds_every_state_its_producer_makes() -> None:

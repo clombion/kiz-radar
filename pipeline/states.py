@@ -219,7 +219,12 @@ POINTS = (
     P('hotel', 'Hotel', 'each pass, by whether its price includes a hotel', 'the prices pass; the first read'),
     P('claim_source', 'ClaimSource', 'the channel a claim comes by, the earlier the higher its priority', 'claims'),
     P('claim', 'ClaimState', 'each claim, by whether it decides its subject', 'resolve_artists'),
-    P('model', 'Model', 'each Claude model the pipeline asks, which spend.PRICES prices', 'ask; tickets; merge review'),
+    P(
+        'model',
+        'Model',
+        'each Claude model the pipeline asks, which spend.PRICES prices',
+        'ask; tickets; tickets_repair; merge review',
+    ),
     P('fare_mode', 'FareMode', 'each fare search, by the flights it asks for', 'fares'),
     P('fare_vendor', 'FareVendor', 'each fare search, by whom it asks', 'fares'),
     P('fare_outcome', 'FareOutcome', 'each fare search, by what it found', 'fares'),

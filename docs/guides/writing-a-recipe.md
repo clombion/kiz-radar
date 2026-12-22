@@ -3,9 +3,10 @@
 A recipe says where a ticket site's rows are, so that every later read of its pages is code. One per site:
 `pipeline/tickets/sites/<site>.json`, a `PageRecipe` or an `ApiRecipe` of `pipeline/records.py`, whose field
 descriptions are the reference. Write one when `mise run tickets -- read ID` says the site has none (the festival waits
-for a `recipe`), and repair one when it says `layout_broken` (`recipe_fix`). Either way it is a draft that a check reads
-the site's pages with and that is accepted on live reads of every festival on the site
-([Draft, check, propose, accept](#draft-check-propose-accept)): by the admin, or by an agent when it changes nothing.
+for a `recipe`), and repair one when it says `layout_broken` (`recipe_fix`). Either way it is a draft, an agent's or a
+model's ([Ask a model for the draft](#ask-a-model-for-the-draft)), that a check reads the site's pages with and that is
+accepted on live reads of every festival on the site ([Draft, check, propose, accept](#draft-check-propose-accept)): by
+the admin, or by an agent when it changes nothing.
 
 ## Look at the page
 
@@ -136,6 +137,34 @@ on the site to read, records nothing: the proposal still waits. An `unreadable` 
 claim for the site's hosts ([Claims](../concepts/claims.md)), which settles it, and its festivals wait for what the
 claim says. `refuse` rejects it (`person`). Each writes `pipeline/tickets/status.csv` again. `--by` is `agent`, `admin`
 or a model.
+
+## Ask a model for the draft
+
+```bash
+mise run tickets -- recipe ask SITE            # needs ANTHROPIC_API_KEY; --host H for a new site, as in draft
+```
+
+`ask` puts the question `draft` writes to Claude (`claude-opus-5-5`), saves its answer as the site's draft, and records
+the check of it as `propose` does, `by` the model: `proposed` or `unreadable`, which then waits for the admin, or
+`refused`. A refused answer first goes back to the model once, with its refusals; when the second is refused too, that
+one is recorded, stays as the draft to fix by hand, and a repair that waits for the admin still waits. `ask` reads no
+page from the web, writes no recipe and accepts nothing.
+
+- **The draft must not exist yet.** `ask` stops at one, as `draft` does: delete `recipe-SITE.json` to ask again.
+- **It asks only about pages a browser opened.** The question shows a page as its snapshot's browser rendered it, so a
+  site read with plain requests (an API recipe), or one with no snapshot, has nothing to show a model: `ask` says so
+  before it spends anything, and its recipe is drafted by an agent. A new site needs a snapshot first
+  (`recipe snapshot`, by a first draft).
+- **An answer its snapshots can't check records nothing.** It stays as the draft: run
+  `mise run tickets -- recipe snapshot SITE`, then `mise run tickets -- recipe propose SITE --by claude-opus-5-5`.
+- **A call that gives no answer records nothing** (`pipeline/calls.py`: the month's budget spent, a bad key, a reply cut
+  short), and `ask` fails saying which.
+
+The cost is mostly the pages': the question holds the HTML of every festival to come on the site, and a retry sends it
+again. A page of 400 KB is about $0.60 a request. Each request is in `pipeline/spend.csv` as `recipe_repair`, and none
+is made once the month's budget is spent ([Refreshing the events](refreshing-events.md)).
+
+## The files a repair writes
 
 Never edit `pipeline/tickets/repairs/` or `pipeline/tickets/proposed/` by hand: `tickets.py` writes them, and
 `mise run audit` refuses a line that is no repair and a proposal no proposed repair names.

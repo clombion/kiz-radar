@@ -90,13 +90,13 @@ tell apart share their wording, but keep their own key and owner. Every state's 
 
 **Prompt identity.** A prompt the pipeline sends to a model is identified by the hash of everything fixed in its
 request: its text sets down the system text, the schema of the record the checker holds the answer to, and that schema
-as sent, each dumped with sorted keys (`pipeline/prompt.py`). A prompt lists its states' definitions in key order, so
-reordering the table asks nothing again. Each answer (`answers/log.csv`) and first read records that hash, and one is
-stale when its hash differs from the current one (`prompt.is_current`). So editing a template, a criterion, a record's
-enum or a constraint only the checker enforces re-asks exactly what it reaches. Whatever saves an answer or a first read
-saves the prompt's text under its hash in `pipeline/prompts/asked/` first, so every hash a file names has its text. An
-agent making a first read follows the same text (`tickets.py draft` writes it beside the draft), so its read carries the
-same hash.
+as sent (none for a repair's, whose schema the system text tells), each dumped with sorted keys (`pipeline/prompt.py`).
+A prompt lists its states' definitions in key order, so reordering the table asks nothing again. Each answer
+(`answers/log.csv`) and first read records that hash, and one is stale when its hash differs from the current one
+(`prompt.is_current`). So editing a template, a criterion, a record's enum or a constraint only the checker enforces
+re-asks exactly what it reaches. Whatever saves an answer or a first read saves the prompt's text under its hash in
+`pipeline/prompts/asked/` first, so every hash a file names has its text. An agent making a first read follows the same
+text (`tickets.py draft` writes it beside the draft), so its read carries the same hash.
 
 The answers and reads made before prompts were known by their hash carry the hash of the files they followed, at the
 commit they were made at; `pipeline/prompts/asked/README.md` lists them.
