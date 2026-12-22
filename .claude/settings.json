@@ -1,6 +1,13 @@
 {
   "permissions": {
-    "deny": ["Edit(/pipeline/tickets/pages.csv)", "Edit(/pipeline/tickets/log/**)"]
+    "deny": [
+      "Edit(/pipeline/tickets/pages.csv)",
+      "Edit(/pipeline/tickets/log/**)",
+      "Edit(/pipeline/tickets/repairs/**)",
+      "Write(/pipeline/tickets/repairs/**)",
+      "Edit(/pipeline/tickets/proposed/**)",
+      "Write(/pipeline/tickets/proposed/**)"
+    ]
   },
   "hooks": {
     "SessionStart": [
