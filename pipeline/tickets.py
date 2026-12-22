@@ -15,11 +15,12 @@ A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's 
 agent writes one per site. read applies it in a browser (read_page.rows) and appends one entry per attempt to
 tickets/log/<event_id>.jsonl (records.LogEntry): read (with every row: key, name, price as shown,
 amount, currency, a second price when the site shows one, sold out), empty (none listed: an API's empty list, or no
-rows on a site that hides its sold-out tickets), refused (no rows and an HTTP error), unreachable (the page could not
-be reached or would not load), or layout_broken (the recipe's selectors fail, no rows on a site that shows its
-sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency, or a currency symbol
-of several the recipe doesn't settle: the recipe needs an agent). A read that can't
-be made here at all (no browser would start) is no entry: the run stops reading pages, and fails.
+rows on a site that hides its sold-out tickets), closed (no rows, and the page says its sales are closed or suspended
+in words its recipe's closed pattern matches, which the entry quotes), refused (no rows and an HTTP error), unreachable
+(the page could not be reached or would not load), or layout_broken (the recipe's selectors fail, no rows on a site
+that shows its sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency, or a
+currency symbol of several the recipe doesn't settle: the recipe needs an agent). A read that can't be made here at all
+(no browser would start) is no entry: the run stops reading pages, and fails.
 
 A first read (tickets/reads/<event_id>.json, a records.FirstRead) says which pass each ticket is, by its key, from the
 rows of one logged read (rows_at) and the festival's description: every ticket is in a tier or skipped, and dates and
@@ -40,10 +41,11 @@ read archives the prompt it names (pipeline/prompts/asked/).
 
 A festival's prices are what its first read and the latest read rows of the same page record (tickets_store.written):
 amount, currency, sold out and quote from the rows, the rest from the first read. A ticket the first read doesn't know
-is counted as unread; a tier whose tickets are all gone is left out. The load takes them from every first read and its
-log (tickets_store.recorded), so they are what the reads and logs say and nothing else, and no file holds them in
-between: a festival whose first read no longer fits its page is left out until it is read again. record checks a draft
-or a first read the same way, moving the draft to tickets/reads/ once it passes.
+is counted as unread; a tier whose tickets are all gone is left out, so a page read empty or closed records no pass, and
+its card says why (prices.price_state); a later read with rows records them again, by the same first read. The load
+takes them from every first read and its log (tickets_store.recorded), so they are what the reads and logs say and
+nothing else, and no file holds them in between: a festival whose first read no longer fits its page is left out until
+it is read again. record checks a draft or a first read the same way, moving the draft to tickets/reads/ once it passes.
 
 A festival's ticket page is known when it is the shop's page an agent chose (tickets/pages.csv: page, or read --url,
 which replaces its first read's page, which then needs making again), its first read's, or its first full link to a
@@ -353,6 +355,9 @@ def cmd_read(db: sqlite_db.Reader, event_id: int, url: str | None = None, *, vis
             f'{event_id}: {entry.status}: {entry.why}'
             + (f'; try: mise run tickets -- retry {event_id}' if entry.status == Status.REFUSED else '')
         )
+    if entry.status == Status.CLOSED:
+        print(f'{event_id}: its page says its sales are closed ({entry.notice}), read at {entry.at.isoformat()}')
+        return
     print(f'{event_id}: {len(entry.rows)} tickets read at {entry.at.isoformat()} from {entry.url}')
     for r in entry.rows:
         print(f'  {r.key:>12}  {line(r)}{"  (sold out)" if r.sold_out else ""}')

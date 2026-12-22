@@ -8,7 +8,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 
 | Data point | States | Produced by |
 | -- | -- | -- |
-| **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `layout_broken` | tickets_reading.attempt |
+| **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
 | **sales**, a festival with no full link to its ticket page, as an agent found it (tickets/pages.csv) | `shop`, `not_yet`, `offline`, `closed`, `none_found` | tickets.py page --state |
 | **ticket**, each ticket of a read ticket page | `in_tier`, `skipped`, `unread` | the first read; tickets_store.unread_keys |
@@ -64,6 +64,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | page_read · `refused` | waits | — | the next run; after three in a row, an agent in a session | no rows and an HTTP error, or the page would not load |
 | page_read · `empty` | kept | — | — | none is listed now: the site answered a list of its tickets and it is empty, or a page of a site that hides its sold-out tickets shows none (elsewhere a page's rows can't say so, as a recipe that finds none may be broken) |
 | page_read · `unreachable` | waits | — | the next run; after three in a row, an agent in a session | the address could not be reached: the connection was reset or timed out, or the host is unknown |
+| page_read · `closed` | kept | — | — | the page shows no ticket rows and says its sales are closed or suspended, in words its recipe's closed pattern matches |
 | page_read · `layout_broken` | waits | — | agent: fix the recipe | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency, or a currency symbol of several the recipe does not settle |
 | call_cause · `checker` | kept | — | — | the answer failed the checker twice, the second time with the checker's lines |
 | call_cause · `truncated` | kept | — | — | the answer stopped before its end (stop_reason other than end_turn) |
@@ -136,7 +137,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | price · `page_empty` | note | No tickets listed yet | the next run | no passes; its ticket page, read, lists no tickets now |
 | price · `not_yet` | note | Tickets not on sale yet | organiser | no passes; its sales are announced but not open |
 | price · `offline` | note | Tickets by message or form, no price online | — | no passes; it sells by message, e-mail, a form or a bank transfer |
-| price · `closed` | note | Ticket sales closed | — | no passes; its sales are closed |
+| price · `closed` | note | Ticket sales closed | — | no passes; its sales are closed, as an agent found or its ticket page says |
 | price · `none_found` | note | No price published | agent: once its links change | no passes; a search found no ticket page |
 | price · `not_looked` | note | No price published | agent: find the page | no passes, and no ticket page known yet |
 | tier_today · `now` | view | {price} | — | a tier applies today and is not sold out: the cheapest of them |

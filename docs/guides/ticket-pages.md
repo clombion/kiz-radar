@@ -54,12 +54,18 @@ It reads the page by its site's recipe and prints its tickets, and logs the read
 | The read says | It means | Then |
 | -- | -- | -- |
 | the tickets | `read` | step 3 |
+| its page says its sales are closed | `closed`: no rows, and the page's words match its recipe's `closed` pattern | nothing: the card says "Ticket sales closed", and every monthly run reads it again |
 | no recipe for the site | the site is new | [write a recipe](writing-a-recipe.md), read again |
 | `layout_broken` | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, a row lacks its key, name, price, amount or currency, or shows a currency symbol of several the recipe doesn't settle | fix the recipe |
 | `refused` | an HTTP error and no rows | `mise run tickets -- retry ID`, with a visible browser |
 | `unreachable` | the page didn't load | check the address; `retry` |
 
 `--url` replaces the page the first read knew, and so asks for a new first read.
+
+A page an organiser closes after its first read (Billetweb's "Page suspended") is read as `closed` by its site's recipe,
+whose `closed` pattern says how the site words it; `page --state closed` is for a festival with no first read. A site
+whose closed page the recipe doesn't know yet breaks it (`layout_broken`): add the page's words to its `closed` pattern
+([Writing a recipe](writing-a-recipe.md)) and read again.
 
 ## 3. The first read
 
@@ -106,6 +112,7 @@ first read.
 | a price changed | the new price |
 | a ticket the first read doesn't know | counted as unread; the passes view says the page has new tickets; a first read is due (`redo_unread`) |
 | every ticket of a tier gone | the tier is left out |
+| no tickets, and the page says its sales are closed (`closed`) | no passes; its card says "Ticket sales closed"; a later read with tickets prices it again by the same first read |
 | the rows no longer fit the first read | left out until read again; the monthly run fails naming it |
 | the first-read prompt changed | left out until read again (`redo_prompt`) |
 

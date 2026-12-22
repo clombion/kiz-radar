@@ -260,6 +260,13 @@ ROWS = (
         WAITS,
         owner='the next run; after three in a row, an agent in a session',
     ),
+    S(
+        'page_read',
+        'closed',
+        "the page shows no ticket rows and says its sales are closed or suspended, in words its recipe's closed "
+        'pattern matches',
+        KEPT,
+    ),
     S('call_cause', 'checker', "the answer failed the checker twice, the second time with the checker's lines", KEPT),
     S('call_cause', 'truncated', 'the answer stopped before its end (stop_reason other than end_turn)', KEPT),
     S(
@@ -540,7 +547,13 @@ ROWS = (
         NOTE,
         'Tickets by message or form, no price online',
     ),
-    S('price', 'closed', 'no passes; its sales are closed', NOTE, 'Ticket sales closed'),
+    S(
+        'price',
+        'closed',
+        'no passes; its sales are closed, as an agent found or its ticket page says',
+        NOTE,
+        'Ticket sales closed',
+    ),
     S(
         'price',
         'none_found',

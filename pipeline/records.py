@@ -476,13 +476,18 @@ class Read(Record):
     recipe: Version
     url: Url  # the address read: the page's, or its widget's or API's
     http: int | None
-    status: Literal[Status.READ, Status.EMPTY]
+    status: Literal[Status.READ, Status.EMPTY, Status.CLOSED]
     rows: tuple[Row, ...]
+    notice: Text | None = Field(
+        default=None, description="The words by which a closed page says its sales are closed (its recipe's closed)."
+    )
 
     @model_validator(mode='after')
     def rows_as_said(self) -> Self:
-        if (self.status == Status.EMPTY) != (not self.rows):
-            raise ValueError('a read lists its rows, every one of them; an empty one, none')
+        if (self.status == Status.READ) != bool(self.rows):
+            raise ValueError('a read lists its rows, every one of them; an empty or a closed one, none')
+        if (self.status == Status.CLOSED) != (self.notice is not None):
+            raise ValueError("a closed page's read quotes the words that say so; no other read has them")
         return self
 
 
@@ -809,6 +814,13 @@ class Site(Record):
     open: Text | None = Field(
         description='A CSS selector whose every match is clicked before reading, to open sections shown collapsed.'
     )
+    closed: Text | None = Field(
+        default=None,
+        description="A regular expression (Python's) matched on the text of a page that shows no ticket rows, its "
+        'whitespace collapsed: the page it matches says its sales are closed or suspended, a closed read rather than a '
+        'broken recipe. Matched on the page the widget is looked for in when there is none, and on the page read when '
+        'it shows no rows. Null when the site shows no such page.',
+    )
     symbols: tuple[Symbol, ...] = Field(
         default=(),
         description='What each currency symbol of several currencies the site shows ($ say) means there; a row '
@@ -822,6 +834,15 @@ class Site(Record):
             raise ValueError(f'symbols: {", ".join(wrong)} is no host of the recipe')
         if twice := sorted({k for k in said if said.count(k) > 1}):
             raise ValueError(f'symbols: {", ".join(f"{s} on {h}" for s, h in twice)} settled twice')
+        return self
+
+    @model_validator(mode='after')
+    def closed_compiles(self) -> Self:
+        if self.closed is not None:
+            try:
+                _ = re.compile(self.closed)
+            except re.error as e:
+                raise ValueError(f'closed: {self.closed!r} is no regular expression ({e})') from e
         return self
 
     def settled(self, host: str) -> dict[str, str]:

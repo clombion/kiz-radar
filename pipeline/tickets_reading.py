@@ -1,5 +1,7 @@
 """Reading a ticket page by its site's recipe (pipeline/tickets.py): an API's JSON with plain requests, or a page in a
-browser (pipeline/read_page.py); each attempt as its log entry."""
+browser (pipeline/read_page.py); each attempt as its log entry. A page that shows no ticket rows and says, in words its
+recipe's closed pattern matches, that its sales are closed or suspended is a closed read, not a broken recipe: the site
+may take down a page's shop when its organiser closes it."""
 
 import datetime as dt
 import re
@@ -39,6 +41,31 @@ HTTP_ERROR = 400  # an HTTP status from this one up is an error
 FREE = re.compile(r'(?i)\s*(free|gratuit|gratis|gratuito|kostenlos)\s*')
 LIST: TypeAdapter[list[Json]] = TypeAdapter(list[Json])  # an API's list of tickets
 type Raw = Mapping[str, str | None]  # a ticket as read_page.rows() reads it: each recipe field's text, or None
+HIDDEN = re.compile(r'(?is)<(script|style|template)\b.*?</\1\s*>|<!--.*?-->')
+TAG = re.compile(r'<[^>]+>')
+
+
+class ClosedError(Exception):
+    """The page has no ticket widget, and says its sales are closed: the words that say so, and its HTTP status."""
+
+    def __init__(self, notice: str, http: int) -> None:
+        super().__init__(notice)
+        self.notice, self.http = notice, http
+
+
+def html_text(html: str) -> str:
+    """An HTML page's text, roughly as a browser shows it: its scripts, styles and comments left out, its tags as
+    spaces, its entities read."""
+    return unescape(TAG.sub(' ', HIDDEN.sub(' ', html)))
+
+
+def said_closed(text: str, recipe: 'PageRecipe | ApiRecipe') -> str | None:
+    """The words by which a page's text, its whitespace collapsed, says its sales are closed, as its recipe's closed
+    pattern matches them; None when it doesn't, or the recipe has none."""
+    if not recipe.closed:
+        return None
+    m = re.search(recipe.closed, ' '.join(text.split()))
+    return m[0] if m else None
 
 
 def number(text: str | None) -> float | None:
@@ -80,7 +107,8 @@ def parsed(raw: Raw, settled: Mapping[str, str]) -> dict[str, object]:
 
 def widget(url: str, recipe: PageRecipe) -> str:
     """The address that shows the tickets: the page's own, or the one its recipe's widget builds from a pattern found
-    in the page's address or in its HTML ({0} the match, {1}… its groups, {host} the page's host)."""
+    in the page's address or in its HTML ({0} the match, {1}… its groups, {host} the page's host). ClosedError when
+    its HTML has none and says its sales are closed."""
     w = recipe.widget
     if not w:
         return url
@@ -92,8 +120,11 @@ def widget(url: str, recipe: PageRecipe) -> str:
     from curl_cffi import requests
 
     response = requests.get(url, impersonate='chrome', timeout=60)
+    m = re.search(w.pattern, response.text)
+    if not m and (said := said_closed(html_text(response.text), recipe)):
+        raise ClosedError(said, response.status_code)
     response.raise_for_status()
-    if m := re.search(w.pattern, response.text):
+    if m:
         return fill(w.address, m, url)
     raise LookupError(f'no ticket widget on {url}')
 
@@ -135,26 +166,30 @@ def api_value(f: FromJson | FromPage | FromText | None, item: Json, html: str) -
     return first_group(f.match, v) if v is not None and f.match else v
 
 
-def api_rows(page: str, recipe: ApiRecipe) -> tuple[int, str, list[dict[str, str | None]]]:
-    """(HTTP status, the address read, the tickets as read_page.rows() gives rows) for a site whose tickets come as
-    JSON: each ticket of its API's list (the event's id from the page, then the API), or of the list its page embeds."""
+def api_rows(page: str, recipe: ApiRecipe) -> tuple[int, str, list[dict[str, str | None]], str]:
+    """(HTTP status, the address read, the tickets as read_page.rows() gives rows, the festival's page's text) for a
+    site whose tickets come as JSON: each ticket of its API's list (the event's id from the page, then the API), or of
+    the list its page embeds. ClosedError when the page has neither and says its sales are closed."""
     from curl_cffi import requests
 
     html = requests.get(page, impersonate='chrome', timeout=60)
+    pattern = recipe.api.json_ if isinstance(recipe.api, Embedded) else recipe.api.id
+    if not (m := re.search(pattern, html.text)) and (said := said_closed(html_text(html.text), recipe)):
+        raise ClosedError(said, html.status_code)
     html.raise_for_status()
     if isinstance(recipe.api, Embedded):
-        if not (m := re.search(recipe.api.json_, html.text)):
+        if not m:
             raise LookupError(f'no tickets in JSON on {page}')
         status, url, text = html.status_code, page, unescape(m[1])
     else:
-        if not (m := re.search(recipe.api.id, html.text)):
+        if not m:
             raise LookupError(f'no event id on {page}')
         url = recipe.api.url.replace('{id}', m[1])
         response = requests.get(url, impersonate='chrome', timeout=60)
         if response.status_code >= HTTP_ERROR:
-            return response.status_code, url, []
+            return response.status_code, url, [], ''
         status, text = response.status_code, response.text
-    return status, url, json_rows(text, recipe, html.text, url)
+    return status, url, json_rows(text, recipe, html.text, url), html_text(html.text)
 
 
 def json_rows(text: str, recipe: ApiRecipe, html: str, where: str) -> list[dict[str, str | None]]:
@@ -190,16 +225,23 @@ class Attempt:
             why=why[:WHY_LENGTH],
         )
 
-    def read(self, url: str, rows: Sequence[Row]) -> Read:
-        """The log entry of a read of these rows at this address: empty when there are none."""
-        return Read(
-            at=self.at,
-            page=self.page,
-            recipe=self.recipe,
-            url=url,
-            http=self.http,
-            status=Status.READ if rows else Status.EMPTY,
-            rows=tuple(rows),
+    def read(self, url: str, rows: Sequence[Row], closed: str | None = None) -> Read:
+        """The log entry of a read of these rows at this address: empty when there are none, closed when there are
+        none and the page says its sales are closed in these words (closed), which it quotes."""
+        said: dict[str, object] = (
+            {'status': Status.CLOSED, 'notice': closed[:WHY_LENGTH]} if closed and not rows else {}
+        )
+        return Read.model_validate(
+            {
+                'at': self.at,
+                'page': self.page,
+                'recipe': self.recipe,
+                'url': url,
+                'http': self.http,
+                'status': Status.READ if rows else Status.EMPTY,
+                'rows': tuple(rows),
+            }
+            | said
         )
 
 
@@ -223,12 +265,14 @@ def api_attempt(started: Attempt, recipe: ApiRecipe) -> LogEntry:
     from curl_cffi.requests.exceptions import RequestException
 
     try:
-        status, url, raw = api_rows(started.page, recipe)
+        status, url, raw, text = api_rows(started.page, recipe)
+    except ClosedError as e:
+        return replace(started, http=e.http).read(started.page, (), e.notice)
     except (LookupError, ValueError) as e:  # no event id, no ticket list, or no JSON
         return started.failed(Status.LAYOUT_BROKEN, why(e))
     except RequestException as e:  # the request failed: no HTTP answer to judge
         return started.failed(Status.UNREACHABLE, why(e))
-    return judged(replace(started, url=url, http=status), url, url, raw, recipe)
+    return judged(replace(started, url=url, http=status), url, raw, recipe, text)
 
 
 def page_attempt(started: Attempt, recipe: PageRecipe, browsers: 'Browsers', *, visible: bool | None) -> LogEntry:
@@ -239,24 +283,32 @@ def page_attempt(started: Attempt, recipe: PageRecipe, browsers: 'Browsers', *, 
 
     try:
         url = widget(started.page, recipe)
+    except ClosedError as e:
+        return replace(started, http=e.http).read(started.page, (), e.notice)
     except LookupError as e:
         return started.failed(Status.LAYOUT_BROKEN, why(e))
     except RequestException as e:
         return started.failed(Status.UNREACHABLE, why(e))
     reached = replace(started, url=url)
     try:
-        status, title, raw = rows(url, recipe, browsers, visible=visible)
+        status, title, raw, text = rows(url, recipe, browsers, visible=visible)
     except RecipeError as e:
         return reached.failed(Status.LAYOUT_BROKEN, f'the recipe fails on the page: {why(e)}')
     except UnreachableError as e:
         return reached.failed(Status.UNREACHABLE, why(e))
-    return judged(replace(reached, http=status), url, title, raw, recipe)
+    return judged(replace(reached, http=status), title, raw, recipe, text)
 
 
-def judged(reached: Attempt, url: str, title: str, raw: Sequence[Raw], recipe: PageRecipe | ApiRecipe) -> LogEntry:
-    """The log entry for a read that got an answer: refused (an HTTP error, and no rows), layout_broken, read with its
-    rows, or empty when it has none and the site lists its tickets (an API's list) or hides the sold-out ones (a
-    recipe with no sold_out field), so that no rows may be all it sells."""
+def judged(
+    reached: Attempt, title: str, raw: Sequence[Raw], recipe: PageRecipe | ApiRecipe, text: str = ''
+) -> LogEntry:
+    """The log entry for a read that got an answer: closed (no rows, and the page's text says its sales are closed),
+    refused (an HTTP error, and no rows), layout_broken, read with its rows, or empty when it has none and the site
+    lists its tickets (an API's list) or hides the sold-out ones (a recipe with no sold_out field), so that no rows may
+    be all it sells. text is the page's text, which its recipe's closed pattern is matched on when it shows no rows."""
+    url = reached.url or reached.page
+    if not raw and (said := said_closed(text, recipe)):
+        return reached.read(url, (), said)
     # a browser check answers 4xx, then shows the page once it has passed, so the status alone decides nothing
     if not raw and reached.http and reached.http >= HTTP_ERROR:
         return reached.failed(Status.REFUSED, f'HTTP {reached.http} ({title})')

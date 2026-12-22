@@ -441,10 +441,10 @@ def attempted(
 
     def rows(
         url: str, recipe: PageRecipe, browsers: read_page.Browsers, *, visible: bool | None
-    ) -> tuple[int, str, list[dict[str, str | None]]]:
+    ) -> tuple[int, str, list[dict[str, str | None]], str]:
         if error:
             raise error
-        return 200, 'Tickets', list(raw)
+        return 200, 'Tickets', list(raw), '' if raw else 'No tickets here'
 
     monkeypatch.setattr(read_page, 'rows', rows)
     site = SITE._replace(recipe=SITE.recipe.model_copy(update={'widget': None}))
@@ -1003,7 +1003,7 @@ def test_no_rows_are_an_empty_page_where_a_site_lists_its_tickets_or_hides_sold_
     assert isinstance(page, PageRecipe)
     hides = page.model_copy(update={'fields': page.fields.model_copy(update={'sold_out': None})})
     for recipe, status in ((api, Status.EMPTY), (hides, Status.EMPTY), (page, Status.LAYOUT_BROKEN)):
-        got = tickets_reading.judged(started, PAGE, 'Tickets', [], recipe)
+        got = tickets_reading.judged(started, 'Tickets', [], recipe)
         assert (got.status, got.rows if isinstance(got, Read) else None) == (
             status,
             () if status == Status.EMPTY else None,
@@ -1035,7 +1035,7 @@ def test_a_symbol_of_several_currencies_is_the_one_the_recipe_settles_for_the_ho
 ) -> None:
     started = tickets_reading.Attempt(AT, page, 'weezevent@0123abcd', url=page, http=200)
     got = tickets_reading.judged(
-        started, page, 'Tickets', [RAW | {'price': '$81.03', 'currency': '$'}], dollar_site(*symbols)
+        started, 'Tickets', [RAW | {'price': '$81.03', 'currency': '$'}], dollar_site(*symbols)
     )
     if currency is None:
         assert got.status == Status.LAYOUT_BROKEN
@@ -1094,8 +1094,116 @@ def test_a_page_that_lists_nothing_now_records_no_pass_and_says_so(files: Path) 
         7, Read(at=LATER, page=PAGE, recipe='weezevent@0123abcd', url=PAGE, http=200, status=Status.EMPTY, rows=())
     )
     assert recorded_7().answer.passes == ()  # every ticket is gone
-    assert tickets_store.lists_nothing(7, PAGE)
-    assert not tickets_store.lists_nothing(7, 'https://another.example/t')
+    assert tickets_store.page_shows(7, PAGE) == Status.EMPTY
+    assert tickets_store.page_shows(7, 'https://another.example/t') is None
+
+
+SUSPENDED = 'PAGE SUSPENDED Please try again later'
+
+
+def closed_site() -> PageRecipe:
+    """Weezevent's recipe, saying a page is closed by the words of Billetweb's suspended page."""
+    recipe = SITE.recipe
+    assert isinstance(recipe, PageRecipe)
+    return recipe.model_copy(update={'closed': 'PAGE SUSPENDED', 'widget': None})
+
+
+def closed_read(at: dt.datetime) -> Read:
+    return Read(
+        at=at,
+        page=PAGE,
+        recipe='weezevent@0123abcd',
+        url=PAGE,
+        http=200,
+        status=Status.CLOSED,
+        rows=(),
+        notice='PAGE SUSPENDED',
+    )
+
+
+def test_a_page_with_no_rows_that_says_its_sales_are_closed_is_a_closed_read() -> None:
+    """By its recipe's closed pattern, on the page's text with its whitespace collapsed; rows are read whatever the
+    page says, and a recipe with no closed pattern breaks on a page with no rows, as before."""
+    started = tickets_reading.Attempt(AT, PAGE, 'weezevent@0123abcd', url=PAGE, http=200)
+    got = tickets_reading.judged(started, 'Shop', [], closed_site(), 'PAGE\n  SUSPENDED  Please try again later')
+    assert isinstance(got, Read)
+    assert (got.status, got.rows, got.notice) == (Status.CLOSED, (), 'PAGE SUSPENDED')
+    with_rows = tickets_reading.judged(started, 'Shop', [RAW], closed_site(), SUSPENDED)
+    assert with_rows.status == Status.READ
+    assert tickets_reading.judged(started, 'Shop', [], closed_site(), 'Tickets').status == Status.LAYOUT_BROKEN
+    assert tickets_reading.judged(started, 'Shop', [], SITE.recipe, SUSPENDED).status == Status.LAYOUT_BROKEN
+    refused = tickets_reading.Attempt(AT, PAGE, 'weezevent@0123abcd', url=PAGE, http=403)
+    assert tickets_reading.judged(refused, 'Shop', [], closed_site(), SUSPENDED).status == Status.CLOSED
+
+
+def test_a_page_whose_ticket_widget_is_gone_and_that_says_its_sales_are_closed_is_a_closed_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The page the widget is looked for in, as its HTML's text: no shop and the closed words are a closed read of
+    that page; no shop and no such words still break the recipe."""
+    from curl_cffi import requests
+
+    shown = {'html': '<div id="message"><div class="title">PAGE SUSPENDED</div><script>var shop;</script></div>'}
+
+    class Answer:
+        status_code = 200
+
+        @property
+        def text(self) -> str:
+            return shown['html']
+
+        def raise_for_status(self) -> None:
+            return None
+
+    def get(url: str, **_: object) -> Answer:
+        return Answer()
+
+    monkeypatch.setattr(requests, 'get', get)
+    widget = Widget.model_validate({'in': 'html', 'pattern': r'https://shop\.example/\d+', 'address': '{0}'})
+    recipe = closed_site().model_copy(update={'widget': widget})
+    site = SITE._replace(recipe=recipe)
+    got = tickets_reading.attempt(PAGE, site, Browsers())
+    assert isinstance(got, Read)
+    assert (got.status, got.url, got.http, got.notice) == (Status.CLOSED, PAGE, 200, 'PAGE SUSPENDED')
+    shown['html'] = '<p>Tickets soon</p>'
+    got = tickets_reading.attempt(PAGE, site, Browsers())
+    assert isinstance(got, Failed)
+    assert got.status == Status.LAYOUT_BROKEN
+
+
+def test_a_closed_read_quotes_its_words_and_only_a_closed_read_does() -> None:
+    with pytest.raises(ValueError, match='quotes the words'):
+        _ = Read.model_validate(closed_read(AT).model_dump() | {'notice': None})
+    with pytest.raises(ValueError, match='quotes the words'):
+        _ = Read.model_validate(entry(ROWS).model_dump() | {'notice': 'PAGE SUSPENDED'})
+    with pytest.raises(ValueError, match='lists its rows'):
+        _ = Read.model_validate(closed_read(AT).model_dump() | {'rows': entry(ROWS).rows})
+
+
+def test_a_recipe_says_a_page_is_closed_by_a_regular_expression() -> None:
+    recipe = jsons.read(ROOT / tickets_store.SITES / 'billetweb.json')
+    assert isinstance(recipe, dict)
+    with pytest.raises(ValueError, match='no regular expression'):
+        _ = RECIPE.validate_json(json.dumps(recipe | {'closed': 'Page (suspended'}))
+
+
+def test_a_page_closed_after_its_first_read_records_no_pass_waits_for_nothing_and_says_its_sales_are_closed(
+    files: Path,
+) -> None:
+    """Its first read stays, so a later read with rows records its passes again."""
+    tickets_store.append(7, closed_read(LATER))
+    assert recorded_7().answer.passes == ()
+    assert tickets_store.page_shows(7, PAGE) == Status.CLOSED
+    assert prices.price_state([], Sales.SHOP, PAGE, shows=Status.CLOSED) == Price.CLOSED
+    f = tickets_state.assessed(
+        festival(first_read=read(), log=tuple(tickets_store.log(7)), page=KnownPage(PAGE, SITE)), DAY
+    )
+    assert (f.need, tickets_state.waiting(f)) == (FirstReadState.CURRENT, Waiting.NOTHING)
+    assert tickets_store.recheck((), f.start_date, DAY)[1]  # read again on every run, to see it reopen
+    reopened = dt.datetime(2026, 11, 4, tzinfo=dt.UTC)
+    tickets_store.append(7, entry(ROWS, at=reopened))
+    assert recorded_7().answer.passes != ()
+    assert tickets_store.page_shows(7, PAGE) == Status.READ
 
 
 def test_a_first_read_with_no_pass_is_refused() -> None:
@@ -1596,7 +1704,7 @@ def test_a_page_an_agent_found_or_a_first_read_is_known_whatever_its_site(files:
 def test_a_festival_with_links_to_no_shop_waits_for_its_page_and_has_no_page_to_link() -> None:
     f = festival(links=('https://fest.example/',))
     assert tickets_state.waiting(f) == Waiting.PAGE
-    assert prices.price_state([], None, None, empty=False) == Price.NOT_LOOKED
+    assert prices.price_state([], None, None, shows=None) == Price.NOT_LOOKED
 
 
 def test_a_dispute_to_another_prompt_is_none(files: Path) -> None:

@@ -144,10 +144,11 @@ ROWS_JS = (Path(__file__).parent / 'rows.js').read_text(encoding='utf-8').split(
 
 def rows(
     url: str, recipe: PageRecipe, browsers: Browsers, *, visible: bool | None = None
-) -> tuple[int | None, str, list[dict[str, str | None]]]:
-    """(HTTP status, title, the page's ticket rows) read by a site recipe (pipeline/records.py, PageRecipe): each
-    row maps the recipe's fields to the string found, or None. RecipeError is the recipe's failing on the page that
-    loaded; UnreachableError and NoBrowserError as opened() raises them."""
+) -> tuple[int | None, str, list[dict[str, str | None]], str]:
+    """(HTTP status, title, the page's ticket rows, its text when it shows none, else '') read by a site recipe
+    (pipeline/records.py, PageRecipe): each row maps the recipe's fields to the string found, or None; the text is what
+    the recipe's closed pattern is matched on. RecipeError is the recipe's failing on the page that loaded;
+    UnreachableError and NoBrowserError as opened() raises them."""
     from patchright.sync_api import Error
 
     shown = recipe.visible if visible is None else visible
@@ -158,9 +159,11 @@ def rows(
             found = cast(
                 'object', page.evaluate(ROWS_JS, [recipe.row, recipe.fields.model_dump(mode='json', by_alias=True)])
             )
+            raw = RAW.validate_python(found)
+            text = '' if raw else page.inner_text('body')
         except Error as e:
             raise RecipeError(why(e)) from e
-        return status, title, RAW.validate_python(found)
+        return status, title, raw, text
 
 
 def on_display() -> None:
