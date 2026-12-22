@@ -16,6 +16,16 @@ from tests import exports
 from tests.fakes import SITE_CLAIMS, Memory
 from tests.repository import files, wrote
 
+SITE_DB_S = 90  # s: the first test to read the site database waits for its build, about 5 s, 30 on a loaded CI machine
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """A test that reads the site database has SITE_DB_S, unless it or its module says a limit of its own."""
+    for item in items:
+        reads = isinstance(item, pytest.Function) and 'site_db' in item.fixturenames
+        if reads and item.get_closest_marker('timeout') is None:
+            item.add_marker(pytest.mark.timeout(SITE_DB_S))
+
 
 @pytest.fixture(autouse=True, scope='module')
 def repository_untouched() -> Iterator[None]:

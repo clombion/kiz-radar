@@ -181,6 +181,8 @@ export default defineConfig({
           // each test file in a frame of its own, as Vitest's default: the guard (console.ts) holds one file's
           // window, and halted.browser.test.ts's halt of Solid lasts the window it happens in
           isolate: true,
+          // what a test waits for on the page, on a CI machine slower than one's own (Vitest's default is 1 s)
+          expect: { poll: { timeout: 5000 } },
           browser: {
             enabled: true,
             provider: playwright({

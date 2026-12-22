@@ -226,7 +226,9 @@ test('the currency asked for stays through a choice, a tab and a community’s p
   expect(where(frame)).toMatch(new RegExp(`^${ROOT}\\?cur=eur#finder\\?when=weekend`, 'u'));
   frame.contentDocument?.querySelector<HTMLAnchorElement>('nav.tabs a[data-nav="friends"]')?.click();
   await onFriends(frame);
-  await vi.waitFor(() => expect(where(frame)).toBe(`${ROOT}?cur=eur${TABS.find(([nav]) => nav === 'friends')?.[2]}`));
+  await vi.waitFor(() => expect(where(frame)).toBe(`${ROOT}?cur=eur${TABS.find(([nav]) => nav === 'friends')?.[2]}`), {
+    timeout: 5000,
+  });
   const community = await framed(`${ROOT}c/${KEY}/?cur=eur`, '.profile-head h1');
   expect(community.contentDocument?.querySelector<HTMLAnchorElement>('a.brand')?.href).toBe(
     `${location.origin}${ROOT}?cur=eur${festivalsHref()}`,
@@ -290,7 +292,7 @@ test('a frame hears what the page’s policy refuses: an inline script and an in
   const styled = doc.createElement('p');
   styled.setAttribute('style', 'color: red');
   doc.body.append(inline, styled);
-  await vi.waitFor(() => expect(heardIn.get(frame)?.violations.length).toBe(2));
+  await vi.waitFor(() => expect(heardIn.get(frame)?.violations.length).toBe(2), { timeout: 5000 });
   expect([
     doc.title,
     heardIn

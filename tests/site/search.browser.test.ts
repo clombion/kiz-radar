@@ -121,7 +121,7 @@ test('a typo is met with a name it may be, which fills the field; a suggestion i
   expect(highlighted(input)).toBe(options()[0]?.id);
   // emptied: things to tap again, with no highlight
   typed(input, '');
-  await vi.waitUntil(suggested);
+  await vi.waitUntil(suggested, { timeout: 5000 });
   expect([highlighted(input), selected()]).toEqual([null, []]);
 });
 

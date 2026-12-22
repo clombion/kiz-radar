@@ -35,7 +35,7 @@ test('a result that throws as it is drawn is said once, and the search still sea
     timeout: 5000,
   });
   include.click();
-  await vi.waitUntil(() => document.querySelector('[role="alert"]') !== null);
+  await vi.waitUntil(() => document.querySelector('[role="alert"]') !== null, { timeout: 5000 });
   expect([...document.querySelectorAll('[role="alert"]')].map(said)).toEqual([
     expect.stringMatching(/^Something went wrong \(the search's results: /u),
   ]);

@@ -15,7 +15,7 @@ vi.spyOn(globalThis, 'setInterval').mockImplementation((handler, ms, ...args) =>
 await startMidUpdate({ now: UPDATING_SINCE.at, route: artistsHref() });
 
 test('found mid-update by the start and by the view at once, the page is drawn once, with one countdown', async () => {
-  await vi.waitUntil(() => updatingSays().heading !== undefined);
+  await vi.waitUntil(() => updatingSays().heading !== undefined, { timeout: 5000 });
   expect(updatingSays().heading).toBe('Kiz Radar is being updated');
   expect(document.querySelectorAll('main section')).toHaveLength(1);
   expect(countdowns).toHaveLength(1);
