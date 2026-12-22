@@ -23,7 +23,20 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from pipeline import airports, cities, claims, data, enums, export, fare_store, fare_weekends, files, review, states
+from pipeline import (
+    airports,
+    cities,
+    claims,
+    data,
+    enums,
+    export,
+    fare_store,
+    fare_weekends,
+    files,
+    flight_link,
+    review,
+    states,
+)
 from pipeline import db as sqlite_db
 from pipeline.countries import NAMES, codes
 from pipeline.db import Reader, Transaction
@@ -106,7 +119,10 @@ create table events (
     airport text references airports(code) deferrable initially deferred,
     airport_km integer check ((airport_km is null) = (airport is null)),
     weekend_friday text not null check (length(weekend_friday) = 10 and date(weekend_friday) = weekend_friday),
-    check (end_date >= start_date)
+    -- the day a trip to it flies back on, out on its first day (airports.stay): after its last night, one at least
+    back_day text not null check (length(back_day) = 10 and date(back_day) = back_day),
+    check (end_date >= start_date),
+    check (back_day >= end_date and back_day > start_date)
 ) strict;
 create table event_categories (
     event_id integer not null references events(id) deferrable initially deferred,
@@ -251,12 +267,31 @@ create table fares (
     primary key (airport, depart)
 ) strict, without rowid;
 -- the airports a festival's flights are shown to, and how far: its city's decided gateways (pipeline/claims.py), else
--- every airport within max_airport_km of its city; events.airport is the nearest within max_airport_km
+-- every airport within max_airport_km of its city; events.airport is the nearest within max_airport_km. rank is their
+-- order (airports.flown): the decision's, else the nearest first
 create table event_airports (
     event_id integer not null references events(id) deferrable initially deferred,
     airport text not null references airports(code) deferrable initially deferred,
     km integer not null check (km >= 0),
-    primary key (event_id, airport)
+    rank integer not null check (rank >= 1),
+    primary key (event_id, airport),
+    unique (event_id, rank)
+) strict, without rowid;
+-- the search of Google Flights for a festival's stay (out on its first day, back on back_day), from home to every
+-- airport it flies to but home's, compared in their order: its token (pipeline/flight_link.py), for a festival not
+-- started before the build's day (one that started is linked no more) that flies to one at least and is not at home
+create table event_search_tokens (
+    event_id integer primary key references events(id) deferrable initially deferred,
+    token text not null check (token != '' and token not glob '*[^A-Za-z0-9_-]*')
+) strict;
+-- the same search to one of its airports alone
+create table airport_search_tokens (
+    event_id integer not null,
+    airport text not null,
+    token text not null check (token != '' and token not glob '*[^A-Za-z0-9_-]*'),
+    primary key (event_id, airport),
+    foreign key (event_id) references event_search_tokens(event_id) deferrable initially deferred,
+    foreign key (event_id, airport) references event_airports(event_id, airport) deferrable initially deferred
 ) strict, without rowid;
 -- each festival weekend's reseller's cheapest self-transfer, when cheaper than its fare or it has none (fare_weekends
 -- current): separate tickets, a missed connection the traveller's to pay for
@@ -492,7 +527,7 @@ create view event_rows as
     select r.*, r.phase in ('{ahead}', '{on}') as upcoming from (
       select e.id, e.title, e.url, e.start_date, e.end_date, coalesce(c.name, e.city) as city, e.country_code,
         e.city_key, c.lat, c.lon, e.airport, e.airport_km, a.city as airport_city,
-        e.weekend_friday, e.cancelled, e.listing, e.venue, s.lineup, s.popular_artists,
+        e.weekend_friday, e.back_day, e.cancelled, e.listing, e.venue, s.lineup, s.popular_artists,
         s.kiz_only, s.genres, s.features,
         case when e.listing != '{listed}' then '{phase_gone}' when e.cancelled = 1 then '{cancelled}'
              when e.start_date > (select day from today) then '{ahead}'
@@ -501,6 +536,15 @@ create view event_rows as
       from events e join event_stats s on s.event_id = e.id left join airports a on a.code = e.airport
         left join price_status p on p.event_id = e.id left join cities c on c.key = e.city_key
     ) r;
+-- the searches the site links to: of a festival listed and not cancelled whose stay has not left on the day in today
+-- (through the day it flies out on), so that a link is of a trip still to take; and each of its airports' own
+create view event_searches as
+    select t.event_id, e.start_date as out_day, e.back_day, t.token
+    from event_search_tokens t join events e on e.id = t.event_id
+    where e.listing = '{listed}' and e.cancelled is not 1 and e.start_date >= (select day from today);
+create view airport_searches as
+    select a.event_id, a.airport, a.token
+    from airport_search_tokens a join event_searches s on s.event_id = a.event_id;
 create view plan_rows as
     select p.person_id, pe.key, pe.name, pe.featured, p.event_id, p.status, {plan_booked_as} as booked_as
     from plans p join people pe on pe.id = p.person_id;
@@ -700,10 +744,33 @@ def settled(went: Mapping[int, int], old: int) -> int:
     return old
 
 
+def searches(x: Transaction, home: str, stays: Mapping[int, tuple[airports.Stay, Sequence[str]]]) -> None:
+    """Each festival's search of Google Flights for its stay, to the airports it flies to in their order, and the
+    search to each alone: their tokens (flight_link.token), for the festivals away from home, not started before the
+    build's day, that fly to one at least. Which of them the site links to is event_searches'."""
+    flown = {event: (stay, to) for event, (stay, to) in stays.items() if to}
+    x.insert(
+        'event_search_tokens',
+        (
+            {'event_id': event, 'token': flight_link.token(home, to, stay.out, stay.back)}
+            for event, (stay, to) in flown.items()
+        ),
+    )
+    x.insert(
+        'airport_search_tokens',
+        (
+            {'event_id': event, 'airport': airport, 'token': flight_link.token(home, [airport], stay.out, stay.back)}
+            for event, (stay, to) in flown.items()
+            for airport in to
+        ),
+    )
+
+
 def places(x: Transaction, index: cities.Cities) -> None:
     """The events, each with its title and venue as shown, its days, its city and the country it is in (its city's,
-    else as listed), its nearest airport, and the weekend a trip to it leaves on; the airports, cities and countries
-    they name. A city Nominatim found that no city is near yet is said, and its festivals left off the map."""
+    else as listed), its nearest airport, the weekend a trip to it leaves on and the day its stay flies back on; the
+    airports it flies to, in their order, and the searches of its stay's flights (searches); the airports, cities and
+    countries they name. A city Nominatim found that no city is near yet is said, and its festivals left off the map."""
     x.insert('airports', (a.model_dump() | {'home': int(a.home)} for a in airports.known()))
     x.insert('countries', ({'code': c, 'name': n} for c, n in sorted(NAMES.items())))
     x.insert('cities', (c.model_dump() for c in index.have))
@@ -717,13 +784,21 @@ def places(x: Transaction, index: cities.Cities) -> None:
     )
     rows: list[Mapping[str, object]] = []
     near: list[Mapping[str, object]] = []
+    stays: dict[int, tuple[airports.Stay, list[str]]] = {}
+    home, day = airports.home(), today()
     gateways = claims.gateways()
     for e in listed:
         city = index.of(e.city, e.country)
         p = airports.placed(city, to)
+        away = airports.stay(e.start_date, e.end_date)
         if city is not None and p is not None:
             flies = airports.flown(city, to, gateways.get(city.key), p.candidates)
-            near += [{'event_id': e.id, 'airport': c.airport, 'km': c.km} for c in flies]
+            near += [
+                {'event_id': e.id, 'airport': c.airport, 'km': c.km, 'rank': rank}
+                for rank, c in enumerate(flies, start=1)
+            ]
+            if p.airport != home and away.out >= day:
+                stays[e.id] = (away, [c.airport for c in flies if c.airport != home])
         start = day_of(e.start_date)
         rows.append(
             e.model_dump()
@@ -735,10 +810,12 @@ def places(x: Transaction, index: cities.Cities) -> None:
                 'airport': None if p is None else p.airport,
                 'airport_km': None if p is None else p.km,
                 'weekend_friday': airports.weekend_friday(start),
+                'back_day': away.back,
             }
         )
     x.insert('events', rows)
     x.insert('event_airports', near)
+    searches(x, home, stays)
     for s in index.orphans(Spelling(e.city, e.country) for e in listed if e.city is not None):
         print(
             f'{s.city}, {s.country or "no country"}: in no city of {City.FILE} yet (mise run cities)', file=sys.stderr
@@ -1397,15 +1474,23 @@ DOCS = {
     'listed_title is as listed), dates (days), venue and city, link (url), cancelled (1 or 0; null when not known, '
     'since the source flags it only for events still listed as upcoming), listing (gone: no longer listed, kept for '
     'the plans and links to it). Added: country_code (the city\u2019s), city_key (its city), airport (nearest '
-    'in airports, within max_airport_km), airport_km, weekend_friday (the Friday of a Fri→Mon trip to it).',
+    'in airports, within max_airport_km), airport_km, weekend_friday (the Friday of a Fri→Mon trip to it, which '
+    'its fares are of), back_day (the day a trip to it flies back on, out on its first day: after its last night).',
     'airports': 'Airports a festival can fly to, with the city they serve; a festival can fly to any within '
-    'max_airport_km (event_airports), the nearest first. home = 1 is where flights leave from.',
+    'max_airport_km (event_airports). home = 1 is where flights leave from.',
     'fares': 'Round-trip economy fares from home (airports.home = 1), one adult, Friday out (depart), Monday back '
     '(return), in euros: the cheapest on one ticket of the search its standing is of (fare_searches), Google\u2019s '
     '(stops_out alone), or a reseller\u2019s where Google priced none (resold: its airlines).',
     'event_airports': 'Each festival\u2019s airports: its city\u2019s decided ones, else all within max_airport_km, '
-    'with km from the city; events.airport is the nearest. The site shows each with its fare (a festival\u2019s '
-    'Flights) and flies to the best (site/fares.ts).',
+    'with km from the city, in their order (rank: the decision\u2019s, else the nearest first); events.airport is '
+    'the nearest. The site shows each with its fare (a festival\u2019s Flights) and flies to the best '
+    '(site/fares.ts).',
+    'event_search_tokens': 'Each festival not started yet: the search of Google Flights for its stay (out on '
+    'start_date, back on back_day), from home to its airports in their order, as travel/flights?tfs=<token>.',
+    'airport_search_tokens': 'The same search to one of the festival\u2019s airports alone.',
+    'event_searches': 'The searches the site links to, with their days: those of the festivals listed, not '
+    'cancelled and not started before the day in today.',
+    'airport_searches': 'Each airport\u2019s own search of the festivals in event_searches.',
     'fare_transfers': 'Each festival weekend\u2019s cheapest self-transfer at a reseller (separate tickets), when '
     'cheaper than its fare (fares) or it has none, which its Flights add; airlines: those flying it.',
     'fare_searches': 'Each festival weekend to come (airport, depart): what its searches from home say of its fare '

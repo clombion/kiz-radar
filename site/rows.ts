@@ -81,6 +81,7 @@ export const EVENT = {
   airport_km: opt(num),
   airport_city: opt(str),
   weekend_friday: opt(str),
+  back_day: str, // the day a trip to it flies back on, out on its first day
   cancelled: opt(flag),
   listing: state('listing'),
   venue: opt(str),

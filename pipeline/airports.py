@@ -1,7 +1,8 @@
 """The airports a festival can fly to (records.Airport), and the flight a trip to it takes: from home (the airport
 marked home), to an airport within MAX_AIRPORT_KM of its city (pipeline/cities.py; its candidates, the nearest first:
-the one it flies to until a fare elsewhere is worth the way from there, which the site decides), on the Friday of its
-weekend. The one rule for the site's events and for the weekends fares searches."""
+the one it flies to until a fare elsewhere is worth the way from there, which the site decides). A fare is searched for
+the Friday of its weekend (weekend_friday); the site's links to a search of its flights are for its stay (stay). The one
+rule for the site's events and for the weekends fares searches."""
 
 import argparse
 import csv
@@ -16,10 +17,12 @@ from pipeline import cities, export
 from pipeline.cities import km
 from pipeline.countries import NAMES
 from pipeline.enums import Listing
-from pipeline.records import Airport, City, Record, today
+from pipeline.records import Airport, City, Record, day_of, today
 
 MAX_AIRPORT_KM = 250
 FRIDAY, LATEST_START = 4, 3  # a Friday's weekday; a trip leaves on the Friday after a start this many days before
+NOON = dt.time(12)  # a festival that ends before it ends in the night before: its last party, run over
+DAY = dt.timedelta(days=1)
 
 
 def known() -> list[Airport]:
@@ -57,8 +60,8 @@ def flown(
 ) -> list[Candidate]:
     """The airports a festival in city flies to: its decision's gateways (claims.gateways) when it has one, in its
     order, each with how far it is; else every airport near enough (near), the nearest first. Each is searched for
-    any flight, the first as the festival's nearest, the others less often (fare_weekends); the site lists them the
-    nearest first."""
+    any flight, the first as the festival's nearest, the others less often (fare_weekends); the site lists them in
+    this order, and its search of them all compares them in it."""
     if gateways is None:
         return list(near)
     by_code = {a.code: a for a in to}
@@ -88,6 +91,23 @@ def weekend_friday(start: dt.date) -> dt.date:
     """The Friday a Fri→Mon trip would leave on: the event's own Friday, or the next one for a Wed/Thu start."""
     off = (FRIDAY - start.weekday()) % 7
     return start + dt.timedelta(days=off if off <= LATEST_START else off - 7)
+
+
+class Stay(NamedTuple):
+    """The days a trip to a festival flies out and back on."""
+
+    out: dt.date
+    back: dt.date
+
+
+def stay(start: str, end: str) -> Stay:
+    """The stay a festival's flights are searched for, from its start and its end as kizomba-world gives them, in the
+    festival's own time: out on the day it starts; back on the day it ends when it ends before noon (its last night,
+    run over), else the day after, an end with no time being a whole day; one night at least."""
+    out, last = day_of(start), day_of(end)
+    time = end[len(last.isoformat()) :].strip()
+    over = time != '' and dt.time.fromisoformat(time) < NOON
+    return Stay(out, max(last if over else last + DAY, out + DAY))
 
 
 # an airport OurAirports (ourairports.com/data, public domain) lists that a festival can fly to: a large or medium one,

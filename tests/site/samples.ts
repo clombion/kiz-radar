@@ -53,6 +53,7 @@ export const festival = (id: number, over: Partial<Festival> = {}): Festival => 
   country_code: 'PT',
   start_date: '2026-11-06',
   end_date: '2026-11-08',
+  back_day: '2026-11-09',
   city_key: 'lisbon-pt',
   lat: 38.7,
   lon: -9.1,

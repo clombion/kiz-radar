@@ -234,8 +234,8 @@ export function movedAway(db: Database, kept: readonly number[]): void {
   if (there !== kept.length) throw new Error(`festivals ${kept.join(', ')}: ${there} of them in the data`);
   const others = counted(db, 'SELECT count(*) FROM events', []) - kept.length;
   db.run(
-    `UPDATE events SET start_date = '2031-01-03', end_date = '2031-01-05', weekend_friday = '2031-01-03'
-     WHERE id NOT IN (SELECT value FROM json_each(?))`,
+    `UPDATE events SET start_date = '2031-01-03', end_date = '2031-01-05', weekend_friday = '2031-01-03',
+     back_day = '2031-01-06' WHERE id NOT IN (SELECT value FROM json_each(?))`,
     [ids],
   );
   wrote(db, others, `every festival but ${kept.join(', ')} moved to 2031`);
@@ -292,21 +292,40 @@ export function newAirport(
   wrote(db, 1, `the airport ${code} in ${country}`);
 }
 
-// The airports a festival flies to, in place of its own, each by its code and how far from it, in km; the nearest the
-// one it is said to be near.
+// The token flies() plants for a festival's search of Google Flights to the airports given, in their order: not one
+// Google reads, but one no other search has, for a test to find in a link's address.
+const searchToken = (event: number, airports: readonly string[]): string =>
+  `festival-${event}-to-${airports.join('-')}`;
+
+// a festival's searches, with its airports' own, taken out: those of other airports, or of other days
+function unsearched(db: Database, event: number): void {
+  db.run('DELETE FROM airport_search_tokens WHERE event_id = ?', [event]);
+  db.run('DELETE FROM event_search_tokens WHERE event_id = ?', [event]);
+}
+
+// The airports a festival flies to, in place of its own, each by its code and how far from it, in km, in the order
+// given (their rank); the nearest the one it is said to be near. Its search of Google Flights compares them all, and
+// each has its own (searchToken), as the build writes them for a festival away from home.
 export function flies(db: Database, event: number, airports: readonly (readonly [code: string, km: number])[]): void {
   const [nearest] = airports.toSorted(([, a], [, b]) => a - b);
   if (nearest === undefined) throw new Error(`festival ${event}: flies to no airport`);
   db.run('UPDATE events SET airport = ?, airport_km = ? WHERE id = ?', [...nearest, event]);
   wrote(db, 1, `festival ${event} near ${nearest[0]}`);
+  unsearched(db, event);
   db.run('DELETE FROM event_airports WHERE event_id = ?', [event]);
-  for (const [code, km] of airports) {
-    db.run('INSERT INTO event_airports (event_id, airport, km) SELECT ?, code, ? FROM airports WHERE code = ?', [
-      event,
-      km,
-      code,
-    ]);
+  const codes = airports.map(([code]) => code);
+  db.run('INSERT INTO event_search_tokens (event_id, token) VALUES (?, ?)', [event, searchToken(event, codes)]);
+  for (const [rank, [code, km]] of airports.entries()) {
+    db.run(
+      'INSERT INTO event_airports (event_id, airport, km, rank) SELECT ?, code, ?, ? FROM airports WHERE code = ?',
+      [event, km, rank + 1, code],
+    );
     wrote(db, 1, `festival ${event} flying to ${code}`);
+    db.run('INSERT INTO airport_search_tokens (event_id, airport, token) VALUES (?, ?, ?)', [
+      event,
+      code,
+      searchToken(event, [code]),
+    ]);
   }
 }
 
@@ -315,6 +334,7 @@ export function flies(db: Database, event: number, airports: readonly (readonly 
 export function fliesToNone(db: Database, event: number, near: string): void {
   db.run('UPDATE events SET airport = ?, airport_km = 30 WHERE id = ?', [near, event]);
   wrote(db, 1, `festival ${event} near ${near}`);
+  unsearched(db, event);
   db.run('DELETE FROM event_airports WHERE event_id = ?', [event]);
 }
 

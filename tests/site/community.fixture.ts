@@ -86,15 +86,15 @@ export function titleOf(id: number): string {
   return title;
 }
 
-// A festival of the build as a test reads it, whatever the data says: its title, days, city and country, listed and
-// not cancelled. Its city is the one of that name in its country; a festival the data lacks, or a city cities has no
+// A festival of the build as a test reads it, whatever the data says: its title, days (a trip to it back the day after
+// its last), city and country, listed and not cancelled. Its city is the one of that name in its country; a festival the data lacks, or a city cities has no
 // such one of, is an error.
 export function pinFestival(db: Database, [id, title, start, end, city, country, friday]: Festival): void {
   db.run(
     `UPDATE events SET title = ?, listed_title = ?, start_date = ?, end_date = ?, city = ?, country_code = ?,
-     city_key = (SELECT key FROM cities WHERE name = ? AND country_code = ?), weekend_friday = ?, cancelled = 0,
-     listing = ? WHERE id = ?`,
-    [title, title, start, end, city, country, city, country, friday, KEY.listing.LISTED, id],
+     city_key = (SELECT key FROM cities WHERE name = ? AND country_code = ?), weekend_friday = ?,
+     back_day = date(?, '+1 day'), cancelled = 0, listing = ? WHERE id = ?`,
+    [title, title, start, end, city, country, city, country, friday, end, KEY.listing.LISTED, id],
   );
   const changed = db.getRowsModified();
   if (changed !== 1) throw new Error(`festival ${id} (${title}): ${changed} rows of events, not 1`);

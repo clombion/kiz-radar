@@ -1,5 +1,9 @@
-"""The airports a festival can fly to: every one within MAX_AIRPORT_KM of its city, the nearest first, and the airports
-added from OurAirports for them."""
+"""The airports a festival can fly to: every one within MAX_AIRPORT_KM of its city, the nearest first, the airports
+added from OurAirports for them, and the stay a festival's flights are searched for."""
+
+import datetime as dt
+
+import pytest
 
 from pipeline import airports
 from pipeline.records import Airport, City
@@ -43,6 +47,36 @@ def test_a_decided_city_flies_to_its_gateways_alone_in_order_and_any_other_city_
     assert decided[0].km > airports.MAX_AIRPORT_KM
     assert airports.flown(GLASGOW, [GLA], None, p.candidates) == list(p.candidates)  # no decision: every one near
     assert airports.flown(GLASGOW, [GLA], (), p.candidates) == []  # not served: none
+
+
+@pytest.mark.parametrize(
+    ('start', 'end', 'out', 'back'),
+    [
+        # a Friday evening to a Sunday night: out on the Friday, back on the Monday
+        ('2027-01-29 20:00:00', '2027-01-31 23:00:00', '2027-01-29', '2027-02-01'),
+        # a Thursday to the small hours of a Monday, its Sunday party run over: back that Monday
+        ('2027-01-28 19:00:00', '2027-02-01 05:00:00', '2027-01-28', '2027-02-01'),
+        # an end at noon is a day of the festival: back the day after
+        ('2027-01-28 19:00:00', '2027-02-01 12:00:00', '2027-01-28', '2027-02-02'),
+        ('2027-01-28 19:00:00', '2027-02-01 11:59:59', '2027-01-28', '2027-02-01'),
+        # a Sunday afternoon's end: back on the Monday
+        ('2027-01-29 16:00:00', '2027-01-31 15:00:00', '2027-01-29', '2027-02-01'),
+        # days with no time: whole days, back the day after the last
+        ('2027-01-29', '2027-01-31', '2027-01-29', '2027-02-01'),
+        # one night at least: a morning that starts and ends the same day flies back the day after
+        ('2027-01-30 00:00:00', '2027-01-30 11:00:00', '2027-01-30', '2027-01-31'),
+        ('2027-01-30 21:00:00', '2027-01-31 06:00:00', '2027-01-30', '2027-01-31'),
+    ],
+)
+def test_a_stay_is_out_on_the_first_day_and_back_after_the_last_night(
+    start: str, end: str, out: str, back: str
+) -> None:
+    assert airports.stay(start, end) == (dt.date.fromisoformat(out), dt.date.fromisoformat(back))
+
+
+def test_a_start_that_is_no_local_time_is_refused() -> None:
+    with pytest.raises(ValueError, match='no local time'):
+        _ = airports.stay('29 January', '2027-01-31')
 
 
 def test_the_airports_added_are_those_with_scheduled_service_near_a_festival() -> None:

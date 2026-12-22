@@ -4,19 +4,32 @@ row. A derivation that drops a role, counts a couple's booking for its members o
 shows here as the rows on one side only. The tables the build copies from our files (who's going, where a festival is
 and the airport it flies to, the fares) are read against those files, row for row."""
 
+import ast
 import datetime as dt
 import json
 import math
 import re
+import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
-from pipeline import airports, build_site_db, cities, claims, countries, enums, fare_store, fare_weekends
+from pipeline import (
+    ROOT,
+    airports,
+    build_site_db,
+    cities,
+    claims,
+    countries,
+    enums,
+    fare_store,
+    fare_weekends,
+    flight_link,
+)
 from pipeline import db as sqlite_db
-from pipeline.claims import CityClaim, Small
+from pipeline.claims import CityClaim, NotServed, Small
 from pipeline.db import Db
 from pipeline.records import (
     Airport,
@@ -37,7 +50,7 @@ from pipeline.records import (
     now,
     today,
 )
-from tests.exports import EXPORT, committed, placed
+from tests.exports import EXPORT, committed, festival, placed, shaped
 from tests.fakes import Memory
 
 # an artist's own bookings in some roles: once per festival and role, a member's booking with their couple left to
@@ -200,6 +213,16 @@ class Transfer(BaseModel, frozen=True):
     depart: dt.date
     price: float
     airlines: str
+
+
+class Ranked(BaseModel, frozen=True):
+    airport: str
+    rank: int
+
+
+class OfAirport(BaseModel, frozen=True):
+    airport: str
+    token: str
 
 
 class Searched(BaseModel, frozen=True):
@@ -581,6 +604,126 @@ def test_a_festival_is_in_the_city_cities_csv_puts_it_and_flies_to_the_nearest_a
     assert built(site_db, Where, placed_at) == expected
     # festivals of every kind: not on the map, on it with no airport near enough, flying to one
     assert {(w.lat is None, w.airport is None) for w in expected} == {(True, True), (False, True), (False, False)}
+
+
+class Linked(BaseModel, frozen=True):
+    event_id: int
+    out_day: dt.date
+    back_day: dt.date
+    token: str
+
+
+PLACED = ('airports', 'countries', 'cities', 'events', 'event_airports', 'event_search_tokens', 'airport_search_tokens')
+OUT, BACK = dt.date(2027, 1, 28), dt.date(2027, 2, 1)
+
+
+def places_of(memory: Memory, tmp_path: Path, festivals: Mapping[int, dict[str, object]]) -> Db:
+    """The festivals given, each a Thursday evening to the small hours of a Monday unless it says otherwise, as the
+    build places them (build_site_db.places), with the searches the site links to."""
+    src = tmp_path / 'src.sqlite'
+    with sqlite_db.opened(src, 'rwc') as s, shaped(s).transaction() as x:
+        for event, columns in festivals.items():
+            row: dict[str, object] = {'start_date': f'{OUT} 19:00:00', 'end_date': f'{BACK} 05:00:00'}
+            festival(x, event, **row | {'country': 'France'} | columns)
+            x.insert('event_display', [{'event_id': event, 'title': f'Festival {event}'}])
+    db = memory()
+    db.attach('src', src, 'ro')
+    with db.transaction() as x:
+        for table in (*PLACED, 'today', 'event_searches', 'airport_searches'):
+            x.script(build_site_db.TABLES[table])
+        x.insert('today', [{'one': 1, 'day': build_site_db.today().isoformat()}])
+        build_site_db.places(x, cities.index())
+    return db
+
+
+def decided(key: str, *gateways: str) -> None:
+    """A city decided to fly to these airports, in this order; to none: not served."""
+    decision = (
+        Small(tier=enums.CityTier.SMALL, gateways=gateways) if gateways else NotServed(tier=enums.CityTier.NOT_SERVED)
+    )
+    claims.propose([CityClaim(field='city', key=key, decision=decision, made_at=now(), note='a test decision')])
+
+
+def test_a_festival_s_searches_are_of_its_stay_to_its_airports_in_their_order_and_to_each_alone(
+    memory: Memory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Paris, decided to fly to Charles de Gaulle then Orly: its airports are ranked so, the search of its stay
+    compares them in that order, and each has a search of its own; the stay is out on its first day and back after its
+    last night, which the events table holds."""
+    placed()
+    decided('paris-fr', 'CDG', 'ORY')
+    monkeypatch.setattr(build_site_db, 'today', lambda: OUT)
+    db = places_of(memory, tmp_path, {1: {'city': 'Paris'}})
+    assert db.rows(Ranked, 'select airport, rank from event_airports order by rank') == [
+        Ranked(airport='CDG', rank=1),
+        Ranked(airport='ORY', rank=2),
+    ]
+    assert db.rows(Linked, 'select * from event_searches') == [
+        Linked(event_id=1, out_day=OUT, back_day=BACK, token=flight_link.token('BGO', ['CDG', 'ORY'], OUT, BACK))
+    ]
+    assert {r.airport: r.token for r in db.rows(OfAirport, 'select airport, token from airport_searches')} == {
+        a: flight_link.token('BGO', [a], OUT, BACK) for a in ('CDG', 'ORY')
+    }
+    with pytest.raises(sqlite3.IntegrityError, match='CHECK constraint failed'), db.transaction() as x:
+        x.execute('update events set back_day = start_date')
+
+
+def test_only_a_festival_still_to_fly_to_has_a_search(
+    memory: Memory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No search for a festival at home, one that flies to no airport or one started before the build's day; the site
+    links to none of a festival cancelled or no longer listed, and to the others' through the day they fly out on,
+    not after."""
+    placed()
+    decided('agen-fr')  # not served: it flies to no airport
+    monkeypatch.setattr(build_site_db, 'today', lambda: OUT)
+    db = places_of(
+        memory,
+        tmp_path,
+        {
+            1: {'city': 'Paris'},
+            2: {'city': 'Bergen', 'country': 'Norway'},
+            3: {'city': 'Agen'},
+            4: {'city': 'Paris', 'cancelled': 1},
+            5: {'city': 'Paris', 'listing': enums.Listing.GONE, 'unlisted_on': '2027-01-02'},
+            6: {'city': 'Paris', 'start_date': f'{OUT - dt.timedelta(days=1)} 19:00:00'},
+            7: {'city': 'Atlantis'},
+        },
+    )
+    assert db.column(int, 'select event_id from event_search_tokens') == [1, 4, 5]
+    assert db.column(int, 'select distinct event_id from airport_search_tokens') == [1, 4, 5]
+    assert db.column(int, 'select event_id from event_searches') == [1]  # on the day it flies out
+    with db.transaction() as x:
+        x.execute('update today set day = ?', ((OUT + dt.timedelta(days=1)).isoformat(),))
+    assert db.column(int, 'select event_id from event_searches') == []
+    assert db.column(int, 'select event_id from airport_searches') == []
+
+
+def imported(module: str, seen: set[str]) -> set[str]:
+    """Every module a module of the pipeline imports as it loads (its statements outside any function), and those
+    they import in turn, by name."""
+    path = ROOT / (module.replace('.', '/') + '.py')
+    if not path.exists():
+        path = ROOT / module.replace('.', '/') / '__init__.py'
+    names: set[str] = set()
+    for node in ast.parse(path.read_text(encoding='utf-8')).body:
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            names |= {node.module} | {f'{node.module}.{a.name}' for a in node.names}
+    ours = {n for n in names if n.split('.')[0] == 'pipeline' and (ROOT / (n.replace('.', '/') + '.py')).exists()}
+    for name in ours - seen:
+        seen.add(name)
+        names |= imported(name, seen)
+    return names
+
+
+def test_the_build_needs_no_package_of_the_fare_search() -> None:
+    """build:data runs with no dependency group (tasks.toml): the module it runs loads neither fli nor the browser,
+    which the fare search's reader does."""
+    packages = {'fli', 'patchright'}
+    assert packages & {n.split('.')[0] for n in imported('pipeline.build_site_db', set())} == set()
+    assert packages <= {n.split('.')[0] for n in imported('pipeline.google_search', set())}
 
 
 class Spelt(BaseModel, frozen=True):
