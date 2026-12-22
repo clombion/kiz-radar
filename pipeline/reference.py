@@ -76,6 +76,11 @@ FOLDERS: list[tuple[str, str, tuple[type, ...]]] = [
     ),
     (f'{tickets_store.SITES}/<site>.json', "a ticket site's recipe", (records.PageRecipe, records.ApiRecipe)),
     (
+        f'{tickets_store.SNAPSHOTS}/<id>/<stamp>/{tickets_store.SNAPSHOT}',
+        "a festival's ticket page as its latest read kept fetched it, beside the files it fetched (never committed)",
+        (records.Snapshot,),
+    ),
+    (
         f'{fare_store.FOLDER}/<run>.parquet',
         'the fare searches of one run, each with the offers it saw; never written again once the run is over',
         (records.Search, records.Offer),

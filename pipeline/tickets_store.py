@@ -1,9 +1,11 @@
 """The ticket pages' files (pipeline/tickets/, see pipeline/tickets.py): the sites' recipes, the log of reads, the
-first reads, drafts and disputes; the checks a first read is held to; and what a first read and its rows record."""
+first reads, drafts and disputes, and the snapshots of reads that broke their recipe; the checks a first read is held
+to; and what a first read and its rows record."""
 
 import datetime as dt
 import json
 import re
+import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -35,6 +37,7 @@ from pipeline.records import (
     ReadTier,
     Row,
     Sale,
+    Snapshot,
     Stamped,
     TicketPage,
     digest,
@@ -46,6 +49,8 @@ TICKETS = 'pipeline/tickets'
 SITES, READS, DRAFTS, LOG, DISPUTED, PARTIAL = (
     f'{TICKETS}/{d}' for d in ('sites', 'reads', 'drafts', 'log', 'disputed', 'partial')
 )
+SNAPSHOTS = f'{TICKETS}/snapshots'  # the snapshots of reads, never committed
+SNAPSHOT = 'snapshot.json'  # a snapshot's record, in its folder
 REFUSALS = 3
 BOOTCAMP = re.compile(r'(?i)boot\s*-?camp')
 # what a ticket's name says that a first read must follow (rules_problems): its nights, its weekdays, its dance styles,
@@ -135,6 +140,33 @@ def append(event_id: int, entry: LogEntry) -> None:
         _ = f.write(
             json.dumps(entry.model_dump(mode='json', exclude_unset=True), ensure_ascii=False, sort_keys=True) + '\n'
         )
+
+
+# ---- snapshots
+
+
+def stamped(at: dt.datetime) -> str:
+    """A time as a folder's name: 20261204T061115Z."""
+    return at.strftime('%Y%m%dT%H%M%SZ')
+
+
+def keep(snapshot: Snapshot, folder: Path) -> Path:
+    """Keep what a read fetched (folder) as the festival's snapshot of that read, beside its record, in place of the
+    one it had; where it is."""
+    to = data(SNAPSHOTS) / str(snapshot.event_id) / stamped(snapshot.at)
+    shutil.rmtree(to, ignore_errors=True)
+    _ = shutil.copytree(folder, to)
+    files.write(to / SNAPSHOT, snapshot.dumped())
+    for older in to.parent.iterdir():
+        if older != to:
+            shutil.rmtree(older)
+    return to
+
+
+def snapshot(event_id: int) -> tuple[Snapshot, Path] | None:
+    """The festival's snapshot, of its latest read kept, with its folder; None when none is kept."""
+    found = sorted(data(SNAPSHOTS).glob(f'{event_id}/*/{SNAPSHOT}'))
+    return (Snapshot.model_validate_json(found[-1].read_bytes()), found[-1].parent) if found else None
 
 
 def latest_read(entries: Sequence[LogEntry]) -> Read | None:

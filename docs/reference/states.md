@@ -9,6 +9,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | Data point | States | Produced by |
 | -- | -- | -- |
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
+| **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `duplicate_key` | tickets_reading |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
 | **sales**, a festival with no full link to its ticket page, as an agent found it (tickets/pages.csv) | `shop`, `not_yet`, `offline`, `closed`, `none_found` | tickets.py page --state |
 | **ticket**, each ticket of a read ticket page | `in_tier`, `skipped`, `unread` | the first read; tickets_store.unread_keys |
@@ -66,6 +67,13 @@ Every data point and every state it can be in; why the world is closed is in [St
 | page_read · `unreachable` | waits | — | the next run; after three in a row, an agent in a session | the address could not be reached: the connection was reset or timed out, or the host is unknown |
 | page_read · `closed` | kept | — | — | the page shows no ticket rows and says its sales are closed or suspended, in words its recipe's closed pattern matches |
 | page_read · `layout_broken` | waits | — | agent: fix the recipe | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency, or a currency symbol of several the recipe does not settle |
+| layout_fault · `selector_error` | kept | — | — | the recipe's selectors or patterns fail on the page that loaded |
+| layout_fault · `no_widget` | kept | — | — | the page shows no ticket widget where the recipe's widget pattern looks |
+| layout_fault · `no_tickets` | kept | — | — | the event id or the list of tickets is not where the API recipe looks |
+| layout_fault · `no_rows` | kept | — | — | no ticket rows, on a site that shows its sold-out tickets |
+| layout_fault · `row_refused` | kept | — | — | a row lacks its key, name, price, amount or currency, or holds a value its record refuses |
+| layout_fault · `symbol_unsettled` | kept | — | — | a row shows a currency symbol of several the recipe does not settle |
+| layout_fault · `duplicate_key` | kept | — | — | two rows have one key |
 | call_cause · `checker` | kept | — | — | the answer failed the checker twice, the second time with the checker's lines |
 | call_cause · `truncated` | kept | — | — | the answer stopped before its end (stop_reason other than end_turn) |
 | call_cause · `transient` | kept | — | — | the service was busy or unreachable for now: a timeout, a lost connection, HTTP 429 or 5xx |

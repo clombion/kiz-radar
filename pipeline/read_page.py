@@ -24,11 +24,13 @@ import os
 import shutil
 import sys
 from collections.abc import Generator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
+from pipeline import files
 from pipeline.calls import why
 from pipeline.records import PageRecipe
 
@@ -86,16 +88,49 @@ class Browsers(contextlib.AbstractContextManager['Browsers']):
         return self.started[visible]
 
 
+@dataclass(frozen=True)
+class Archive:
+    """A folder keeping a page as a browser read it: every response as a HAR archive (page.har), its rendered HTML
+    (page.html) and its text (page.txt), written as it is read (record); or the folder a page is read from again
+    (replay), its archive answering every request it holds and aborting every other, so that nothing leaves the
+    browser."""
+
+    folder: Path
+    replay: bool = False
+
+    @property
+    def har(self) -> Path:
+        return self.folder / 'page.har'
+
+    @property
+    def html(self) -> Path:
+        return self.folder / 'page.html'
+
+    @property
+    def text(self) -> Path:
+        return self.folder / 'page.txt'
+
+
 @contextlib.contextmanager
 def opened(
-    url: str, browsers: Browsers, wait: int = 10, *, visible: bool = False
+    url: str, browsers: Browsers, wait: int = 10, *, visible: bool = False, archive: Archive | None = None
 ) -> Generator[tuple['Page', int | None, str]]:
     """(the page, its HTTP status, its title) once loaded and settled: UnreachableError when it would not load,
-    NoBrowserError when no browser would start. visible needs a display (see on_display)."""
+    NoBrowserError when no browser would start. visible needs a display (see on_display); a page read again from its
+    archive is read headless."""
     from patchright.sync_api import Error
 
-    context = browsers.get(visible=visible).new_context(locale='en-GB')
+    if archive and archive.replay:
+        context = browsers.get(visible=False).new_context(locale='en-GB')
+    elif archive:
+        context = browsers.get(visible=visible).new_context(
+            locale='en-GB', record_har_path=archive.har, record_har_content='embed'
+        )
+    else:
+        context = browsers.get(visible=visible).new_context(locale='en-GB')
     try:
+        if archive and archive.replay:
+            context.route_from_har(archive.har, not_found='abort')
         page = context.new_page()
         try:
             response = page.goto(url, wait_until='domcontentloaded', timeout=60000)
@@ -143,27 +178,31 @@ ROWS_JS = (Path(__file__).parent / 'rows.js').read_text(encoding='utf-8').split(
 
 
 def rows(
-    url: str, recipe: PageRecipe, browsers: Browsers, *, visible: bool | None = None
+    url: str, recipe: PageRecipe, browsers: Browsers, *, visible: bool | None = None, archive: Archive | None = None
 ) -> tuple[int | None, str, list[dict[str, str | None]], str]:
     """(HTTP status, title, the page's ticket rows, its text when it shows none, else '') read by a site recipe
     (pipeline/records.py, PageRecipe): each row maps the recipe's fields to the string found, or None; the text is what
-    the recipe's closed pattern is matched on. RecipeError is the recipe's failing on the page that loaded;
-    UnreachableError and NoBrowserError as opened() raises them."""
+    the recipe's closed pattern is matched on. archive keeps the page as it is read, or reads it again from where it
+    was kept (Archive). RecipeError is the recipe's failing on the page that loaded; UnreachableError and
+    NoBrowserError as opened() raises them."""
     from patchright.sync_api import Error
 
     shown = recipe.visible if visible is None else visible
-    with opened(url, browsers, recipe.wait, visible=shown) as (page, status, title):
+    with opened(url, browsers, recipe.wait, visible=shown, archive=archive) as (page, status, title):
         try:
             if recipe.open:
                 click_all(page, recipe.open)
+            text = page.inner_text('body')
+            if archive and not archive.replay:
+                files.write(archive.html, page.content())
+                files.write(archive.text, text)
             found = cast(
                 'object', page.evaluate(ROWS_JS, [recipe.row, recipe.fields.model_dump(mode='json', by_alias=True)])
             )
             raw = RAW.validate_python(found)
-            text = '' if raw else page.inner_text('body')
         except Error as e:
             raise RecipeError(why(e)) from e
-        return status, title, raw, text
+        return status, title, raw, '' if raw else text
 
 
 def on_display() -> None:

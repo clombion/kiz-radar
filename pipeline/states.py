@@ -110,6 +110,12 @@ LINEUP, BOOKING, PRESENT = Counts
 POINTS = (
     P('page_read', 'Status', 'each logged attempt to read a ticket page', 'tickets_reading.attempt'),
     P(
+        'layout_fault',
+        'LayoutFault',
+        'each fault a read finds with its recipe (page_read layout_broken)',
+        'tickets_reading',
+    ),
+    P(
         'call_cause',
         'CallCause',
         "each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures "
@@ -230,7 +236,7 @@ POINTS = (
     ),
 )
 
-ROWS = (
+ROWS: tuple[State, ...] = (
     # ---- ticket pages
     S(
         'page_read',
@@ -296,6 +302,18 @@ ROWS = (
         WAITS,
         owner='agent: fix the recipe',
     ),
+    S('layout_fault', 'selector_error', "the recipe's selectors or patterns fail on the page that loaded", KEPT),
+    S('layout_fault', 'no_widget', "the page shows no ticket widget where the recipe's widget pattern looks", KEPT),
+    S('layout_fault', 'no_tickets', 'the event id or the list of tickets is not where the API recipe looks', KEPT),
+    S('layout_fault', 'no_rows', 'no ticket rows, on a site that shows its sold-out tickets', KEPT),
+    S(
+        'layout_fault',
+        'row_refused',
+        'a row lacks its key, name, price, amount or currency, or holds a value its record refuses',
+        KEPT,
+    ),
+    S('layout_fault', 'symbol_unsettled', 'a row shows a currency symbol of several the recipe does not settle', KEPT),
+    S('layout_fault', 'duplicate_key', 'two rows have one key', KEPT),
     S('sales', 'shop', 'a page sells them online: page is that page', KEPT),
     S('sales', 'not_yet', 'sales are announced but not open ("coming soon", "TBA")', KEPT, owner='organiser'),
     S('sales', 'offline', 'by message, e-mail, a form then payment, a bank transfer or an agency', KEPT),

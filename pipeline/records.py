@@ -1,6 +1,7 @@
 """Every record the pipeline keeps or asks for as JSON, one pydantic model each: the extraction passes' answers and the
 merge reviews (pipeline/extract/answers/), a ticket page's log (pipeline/tickets/log/), first reads and disputes
-(pipeline/tickets/reads/, disputed/) and site recipes (pipeline/tickets/sites/). The schema a model answers to is
+(pipeline/tickets/reads/, disputed/), site recipes (pipeline/tickets/sites/) and snapshots of ticket pages
+(pipeline/tickets/snapshots/). The schema a model answers to is
 generated from its record (pipeline/prompt.py), so the record is the one statement of its shape.
 
 Each record is strict (a value of another type, or a field the record has not, is refused) and frozen, and is read from
@@ -47,6 +48,7 @@ from pipeline.enums import (
     FareVendor,
     Genre,
     GroundMode,
+    LayoutFault,
     MergeDecision,
     MergeReason,
     Model,
@@ -491,6 +493,56 @@ class Read(Record):
         return self
 
 
+# a row's fields, as a recipe reads them (Fields.named)
+type RowField = Literal[
+    'key', 'name', 'price', 'amount', 'currency', 'fee', 'alt_price', 'alt_amount', 'alt_currency', 'sold_out'
+]
+
+
+class SelectorError(Record):
+    fault: Literal[LayoutFault.SELECTOR_ERROR]
+
+
+class NoWidget(Record):
+    fault: Literal[LayoutFault.NO_WIDGET]
+
+
+class NoTickets(Record):
+    fault: Literal[LayoutFault.NO_TICKETS]
+
+
+class NoRows(Record):
+    fault: Literal[LayoutFault.NO_ROWS]
+
+
+class RowRefused(Record):
+    """A row its record refuses: the fields it refuses, none when it refuses the row as a whole (a second price
+    without its words, amount or currency)."""
+
+    fault: Literal[LayoutFault.ROW_REFUSED]
+    row: Annotated[int, Field(ge=0)]
+    name: Text | None
+    fields: tuple[RowField, ...]
+
+
+class SymbolUnsettled(Record):
+    fault: Literal[LayoutFault.SYMBOL_UNSETTLED]
+    row: Annotated[int, Field(ge=0)]
+    name: Text | None
+    field: Literal['currency', 'alt_currency']
+    shown: Text
+
+
+class DuplicateKey(Record):
+    fault: Literal[LayoutFault.DUPLICATE_KEY]
+    key: Text
+
+
+type Fault = Annotated[
+    SelectorError | NoWidget | NoTickets | NoRows | RowRefused | SymbolUnsettled | DuplicateKey, Discriminator('fault')
+]
+
+
 class Failed(Record):
     at: Stamp
     page: Url
@@ -499,6 +551,17 @@ class Failed(Record):
     http: int | None = None
     status: Literal[Status.REFUSED, Status.UNREACHABLE, Status.LAYOUT_BROKEN]
     why: Text
+    faults: tuple[Fault, ...] = Field(
+        default=(),
+        description="A broken read's faults with its recipe; none on another failure, or on a line logged "
+        'before reads named them.',
+    )
+
+    @model_validator(mode='after')
+    def faults_as_said(self) -> Self:
+        if self.faults and self.status != Status.LAYOUT_BROKEN:
+            raise ValueError(f'a {self.status} read finds no fault with its recipe')
+        return self
 
 
 type LogEntry = Annotated[Read | Failed, Discriminator('status')]
@@ -908,6 +971,32 @@ type Recipe = Annotated[
     Annotated[PageRecipe, Tag('page')] | Annotated[ApiRecipe, Tag('api')], Discriminator(recipe_kind)
 ]
 RECIPE: TypeAdapter[PageRecipe | ApiRecipe] = TypeAdapter(Recipe)
+
+
+# ---- a ticket page as a read fetched it (tickets/snapshots/)
+
+
+class Fetched(Record):
+    """An address a read fetched with a plain request, its HTTP status, and the file of its snapshot holding its
+    text."""
+
+    url: Url
+    status: int
+    file: Text
+
+
+class Snapshot(Record):
+    """A read of a festival's ticket page as fetched (tickets/snapshots/<event_id>/<stamp>/), so that a recipe can
+    read it again with no network: what plain requests fetched, and the browser's page as a HAR archive, its address,
+    its rendered HTML and its text."""
+
+    event_id: int
+    at: Stamp = Field(description='When it was read: the time of the log entry it was read for, if any.')
+    page: Url
+    recipe: Version = Field(description='The recipe it was read by.')
+    fetched: tuple[Fetched, ...]
+    address: Url | None = Field(description='The address the browser read, None when none was opened.')
+    visible: bool
 
 
 # ---- rows of the CSV files the steps share

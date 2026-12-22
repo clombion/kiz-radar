@@ -7,6 +7,7 @@ from typing import Literal
 # every data point of pipeline/states.py, by name
 type Point = Literal[
     'page_read',
+    'layout_fault',
     'call_cause',
     'sales',
     'ticket',
@@ -66,6 +67,19 @@ class Status(StrEnum):
     UNREACHABLE = 'unreachable'
     CLOSED = 'closed'
     LAYOUT_BROKEN = 'layout_broken'
+
+
+@unique
+class LayoutFault(StrEnum):
+    """the layout_fault states"""
+
+    SELECTOR_ERROR = 'selector_error'
+    NO_WIDGET = 'no_widget'
+    NO_TICKETS = 'no_tickets'
+    NO_ROWS = 'no_rows'
+    ROW_REFUSED = 'row_refused'
+    SYMBOL_UNSETTLED = 'symbol_unsettled'
+    DUPLICATE_KEY = 'duplicate_key'
 
 
 @unique

@@ -6,6 +6,8 @@ public/data/kiz.sqlite
 public/data/site.json
 public/data/review.json
 pipeline/tickets/drafts/
+# ticket pages as reads fetched them, kept for repairing a recipe (pipeline/tickets_repair.py)
+pipeline/tickets/snapshots/
 .venv/
 node_modules/
 public/js/

@@ -1,40 +1,58 @@
 """Reading a ticket page by its site's recipe (pipeline/tickets.py): an API's JSON with plain requests, or a page in a
 browser (pipeline/read_page.py); each attempt as its log entry. A page that shows no ticket rows and says, in words its
 recipe's closed pattern matches, that its sales are closed or suspended is a closed read, not a broken recipe: the site
-may take down a page's shop when its organiser closes it."""
+may take down a page's shop when its organiser closes it.
 
+A read takes its page from a Source: the web (Live), which can keep what it fetched as it reads it, so that a read that
+broke its recipe leaves a snapshot (records.Snapshot, tickets/snapshots/) to read again with another recipe; or such a
+snapshot (Kept), read with no network. A layout_broken read names its faults, each a layout_fault state."""
+
+import contextlib
 import datetime as dt
 import re
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+import tempfile
+from collections.abc import Generator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from html import unescape
-from typing import TYPE_CHECKING, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypedDict, cast
 
 from pydantic import TypeAdapter, ValidationError
 
-from pipeline import currencies
+from pipeline import currencies, files, states
 from pipeline.calls import Declined, why
-from pipeline.enums import CallCause, Status
+from pipeline.enums import CallCause, LayoutFault, Status
 from pipeline.records import (
     JSON,
     ApiRecipe,
+    DuplicateKey,
     Embedded,
     Failed,
+    Fault,
+    Fetched,
     FromJson,
     FromPage,
     FromText,
     Json,
     LogEntry,
+    NoRows,
+    NoTickets,
+    NoWidget,
     PageRecipe,
     Read,
     Row,
+    RowField,
+    RowRefused,
+    SelectorError,
+    Snapshot,
+    SymbolUnsettled,
     errors,
     now,
 )
-from pipeline.tickets_store import Site, host
+from pipeline.tickets_store import Site, host, keep
 
 if TYPE_CHECKING:
-    from pipeline.read_page import Browsers
+    from pipeline.read_page import Archive, Browsers
 
 WHY_LENGTH = 300  # a failed read's why is cut to this many characters
 HTTP_ERROR = 400  # an HTTP status from this one up is an error
@@ -43,6 +61,136 @@ LIST: TypeAdapter[list[Json]] = TypeAdapter(list[Json])  # an API's list of tick
 type Raw = Mapping[str, str | None]  # a ticket as read_page.rows() reads it: each recipe field's text, or None
 HIDDEN = re.compile(r'(?is)<(script|style|template)\b.*?</\1\s*>|<!--.*?-->')
 TAG = re.compile(r'<[^>]+>')
+
+
+type Shown = tuple[int | None, str, list[dict[str, str | None]], str]  # read_page.rows(): status, title, rows, text
+ROW_FIELDS: frozenset[str] = frozenset(Row.model_fields)
+
+
+class FailedAt(TypedDict):
+    """What a failed read's entry says of where it got."""
+
+    at: dt.datetime
+    page: str
+    recipe: str
+    url: str | None
+    http: int | None
+
+
+class Fetch(NamedTuple):
+    """What a plain request got: its HTTP status and its text."""
+
+    status: int
+    text: str
+
+
+class Source(Protocol):
+    """Where a read takes a page from: get() fetches an address with a plain request, rows() reads a page in a
+    browser by a recipe (read_page.rows). Each raises read_page's UnreachableError when nothing answered."""
+
+    def get(self, url: str) -> Fetch: ...
+
+    def rows(self, url: str, recipe: PageRecipe, *, visible: bool | None) -> Shown: ...
+
+
+@dataclass
+class Live:
+    """The web, in the run's browsers; with an archive, what it fetches is kept there as it reads it (fetched, the
+    page it opened in a browser, and whether that browser was visible), for a snapshot."""
+
+    browsers: 'Browsers'
+    archive: 'Archive | None' = None
+    fetched: list[Fetched] = field(default_factory=list[Fetched])
+    address: str | None = None
+    visible: bool = False
+
+    def get(self, url: str) -> Fetch:
+        from curl_cffi import requests
+        from curl_cffi.requests.exceptions import RequestException
+
+        from pipeline.read_page import UnreachableError
+
+        try:
+            response = requests.get(url, impersonate='chrome', timeout=60)
+        except RequestException as e:  # no HTTP answer to judge
+            raise UnreachableError(why(e)) from e
+        if self.archive:
+            name = f'fetched-{len(self.fetched)}.html'
+            files.write(self.archive.folder / name, response.text)
+            self.fetched.append(Fetched(url=url, status=response.status_code, file=name))
+        return Fetch(response.status_code, response.text)
+
+    def rows(self, url: str, recipe: PageRecipe, *, visible: bool | None) -> Shown:
+        self.address, self.visible = url, recipe.visible if visible is None else visible
+        return browsed(url, recipe, self.browsers, visible=visible, archive=self.archive)
+
+    def kept(self, event_id: int, entry: LogEntry) -> Path:
+        """Keep what it fetched for a read as the festival's snapshot of it (tickets_store.keep); where it is."""
+        if self.archive is None:
+            raise ValueError('a read from the web with no archive keeps nothing')
+        snapshot = Snapshot(
+            event_id=event_id,
+            at=entry.at,
+            page=entry.page,
+            recipe=entry.recipe,
+            fetched=tuple(self.fetched),
+            address=self.address,
+            visible=self.visible,
+        )
+        return keep(snapshot, self.archive.folder)
+
+
+@contextlib.contextmanager
+def recording(browsers: 'Browsers') -> Generator[Live]:
+    """The web, keeping what a read fetches in a folder of its own until the read is kept (Live.kept) or left."""
+    from pipeline.read_page import Archive
+
+    with tempfile.TemporaryDirectory() as folder:
+        yield Live(browsers, Archive(Path(folder)))
+
+
+class NotKeptError(Exception):
+    """A read of a snapshot asks for an address the snapshot does not hold: an address its read did not fetch, or a
+    page in the browser other than the one its read opened, or none. It says nothing of the recipe, only that the
+    snapshot cannot answer it, which a read from the web can."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(f'{url}: not in the snapshot')
+        self.url = url
+
+
+@dataclass(frozen=True)
+class Kept:
+    """A snapshot of a page (tickets_store.Snapshot, in its folder), read again with no network: an address it fetched
+    answers as it did, its browser's page from its archive, which aborts any request it lacks; an address it does not
+    hold is a NotKeptError, never a failed read."""
+
+    snapshot: Snapshot
+    folder: Path
+    browsers: 'Browsers'
+
+    def get(self, url: str) -> Fetch:
+        f = next((f for f in self.snapshot.fetched if f.url == url), None)
+        if f is None:
+            raise NotKeptError(url)
+        return Fetch(f.status, (self.folder / f.file).read_text(encoding='utf-8'))
+
+    def rows(self, url: str, recipe: PageRecipe, *, visible: bool | None) -> Shown:
+        from pipeline.read_page import Archive
+
+        archive = Archive(self.folder, replay=True)
+        if url != self.snapshot.address or not archive.har.exists():
+            raise NotKeptError(url)
+        return browsed(url, recipe, self.browsers, visible=visible, archive=archive)
+
+
+def browsed(
+    url: str, recipe: PageRecipe, browsers: 'Browsers', *, visible: bool | None, archive: 'Archive | None'
+) -> Shown:
+    """read_page.rows(), its page kept in the archive or read from it."""
+    from pipeline import read_page
+
+    return read_page.rows(url, recipe, browsers, visible=visible, archive=archive)
 
 
 class ClosedError(Exception):
@@ -105,10 +253,10 @@ def parsed(raw: Raw, settled: Mapping[str, str]) -> dict[str, object]:
     }
 
 
-def widget(url: str, recipe: PageRecipe) -> str:
+def widget(url: str, recipe: PageRecipe, source: Source) -> str:
     """The address that shows the tickets: the page's own, or the one its recipe's widget builds from a pattern found
     in the page's address or in its HTML ({0} the match, {1}… its groups, {host} the page's host). ClosedError when
-    its HTML has none and says its sales are closed."""
+    its HTML has none and says its sales are closed; read_page's UnreachableError when it answers an HTTP error."""
     w = recipe.widget
     if not w:
         return url
@@ -117,13 +265,14 @@ def widget(url: str, recipe: PageRecipe) -> str:
         return fill(w.address, m, url) if m else url
     if re.match(w.pattern, url):  # already the address the widget points to
         return url
-    from curl_cffi import requests
+    from pipeline.read_page import UnreachableError
 
-    response = requests.get(url, impersonate='chrome', timeout=60)
+    response = source.get(url)
     m = re.search(w.pattern, response.text)
     if not m and (said := said_closed(html_text(response.text), recipe)):
-        raise ClosedError(said, response.status_code)
-    response.raise_for_status()
+        raise ClosedError(said, response.status)
+    if response.status >= HTTP_ERROR:
+        raise UnreachableError(f'HTTP {response.status} on {url}')
     if m:
         return fill(w.address, m, url)
     raise LookupError(f'no ticket widget on {url}')
@@ -166,29 +315,31 @@ def api_value(f: FromJson | FromPage | FromText | None, item: Json, html: str) -
     return first_group(f.match, v) if v is not None and f.match else v
 
 
-def api_rows(page: str, recipe: ApiRecipe) -> tuple[int, str, list[dict[str, str | None]], str]:
+def api_rows(page: str, recipe: ApiRecipe, source: Source) -> tuple[int, str, list[dict[str, str | None]], str]:
     """(HTTP status, the address read, the tickets as read_page.rows() gives rows, the festival's page's text) for a
     site whose tickets come as JSON: each ticket of its API's list (the event's id from the page, then the API), or of
-    the list its page embeds. ClosedError when the page has neither and says its sales are closed."""
-    from curl_cffi import requests
+    the list its page embeds. ClosedError when the page has neither and says its sales are closed; read_page's
+    UnreachableError when the page answers an HTTP error."""
+    from pipeline.read_page import UnreachableError
 
-    html = requests.get(page, impersonate='chrome', timeout=60)
+    html = source.get(page)
     pattern = recipe.api.json_ if isinstance(recipe.api, Embedded) else recipe.api.id
     if not (m := re.search(pattern, html.text)) and (said := said_closed(html_text(html.text), recipe)):
-        raise ClosedError(said, html.status_code)
-    html.raise_for_status()
+        raise ClosedError(said, html.status)
+    if html.status >= HTTP_ERROR:
+        raise UnreachableError(f'HTTP {html.status} on {page}')
     if isinstance(recipe.api, Embedded):
         if not m:
             raise LookupError(f'no tickets in JSON on {page}')
-        status, url, text = html.status_code, page, unescape(m[1])
+        status, url, text = html.status, page, unescape(m[1])
     else:
         if not m:
             raise LookupError(f'no event id on {page}')
         url = recipe.api.url.replace('{id}', m[1])
-        response = requests.get(url, impersonate='chrome', timeout=60)
-        if response.status_code >= HTTP_ERROR:
-            return response.status_code, url, [], ''
-        status, text = response.status_code, response.text
+        response = source.get(url)
+        if response.status >= HTTP_ERROR:
+            return response.status, url, [], ''
+        status, text = response.status, response.text
     return status, url, json_rows(text, recipe, html.text, url), html_text(html.text)
 
 
@@ -213,17 +364,16 @@ class Attempt:
     url: str | None = None
     http: int | None = None
 
-    def failed(self, status: Literal[Status.REFUSED, Status.UNREACHABLE, Status.LAYOUT_BROKEN], why: str) -> Failed:
+    def failed(self, status: Literal[Status.REFUSED, Status.UNREACHABLE], why: str) -> Failed:
         """The log entry of a read that failed, and why."""
-        return Failed(
-            at=self.at,
-            page=self.page,
-            recipe=self.recipe,
-            url=self.url,
-            http=self.http,
-            status=status,
-            why=why[:WHY_LENGTH],
-        )
+        return Failed(**self.reached(), status=status, why=why[:WHY_LENGTH])
+
+    def broken(self, faults: Sequence[Fault], why: str) -> Failed:
+        """The log entry of a read that broke its recipe: its faults, and why in words."""
+        return Failed(**self.reached(), status=Status.LAYOUT_BROKEN, why=why[:WHY_LENGTH], faults=tuple(faults))
+
+    def reached(self) -> FailedAt:
+        return FailedAt(at=self.at, page=self.page, recipe=self.recipe, url=self.url, http=self.http)
 
     def read(self, url: str, rows: Sequence[Row], closed: str | None = None) -> Read:
         """The log entry of a read of these rows at this address: empty when there are none, closed when there are
@@ -245,55 +395,58 @@ class Attempt:
         )
 
 
-def attempt(page: str, site: Site, browsers: 'Browsers', *, visible: bool | None = None) -> LogEntry | Declined:
-    """One read of a ticket page, as its log entry, in the run's browsers; or, when no read can be made here at all
-    (no browser would start), why, which is no entry of the festival's log."""
+def attempt(
+    page: str, site: Site, source: Source, *, visible: bool | None = None, at: dt.datetime | None = None
+) -> LogEntry | Declined:
+    """One read of a ticket page by its site's recipe, from the source (the web, or a snapshot of it), as its log
+    entry, made at at (now, by default); or, when no read can be made here at all (no browser would start), why,
+    which is no entry of the festival's log."""
     from pipeline.read_page import NoBrowserError
 
-    started = Attempt(now(), page, site.version)
+    started = Attempt(at or now(), page, site.version)
     recipe = site.recipe
     if isinstance(recipe, ApiRecipe):
-        return api_attempt(started, recipe)
+        return api_attempt(started, recipe, source)
     try:
-        return page_attempt(started, recipe, browsers, visible=visible)
+        return page_attempt(started, recipe, source, visible=visible)
     except NoBrowserError as e:
         return Declined(CallCause.STRUCTURAL, f'no browser would start: {why(e)}')
 
 
-def api_attempt(started: Attempt, recipe: ApiRecipe) -> LogEntry:
+def api_attempt(started: Attempt, recipe: ApiRecipe, source: Source) -> LogEntry:
     """A read of a site's API: its tickets, or why it failed."""
-    from curl_cffi.requests.exceptions import RequestException
+    from pipeline.read_page import UnreachableError
 
     try:
-        status, url, raw, text = api_rows(started.page, recipe)
+        status, url, raw, text = api_rows(started.page, recipe, source)
     except ClosedError as e:
         return replace(started, http=e.http).read(started.page, (), e.notice)
     except (LookupError, ValueError) as e:  # no event id, no ticket list, or no JSON
-        return started.failed(Status.LAYOUT_BROKEN, why(e))
-    except RequestException as e:  # the request failed: no HTTP answer to judge
+        return started.broken((NoTickets(fault=LayoutFault.NO_TICKETS),), why(e))
+    except UnreachableError as e:  # no HTTP answer to judge, or an error
         return started.failed(Status.UNREACHABLE, why(e))
     return judged(replace(started, url=url, http=status), url, raw, recipe, text)
 
 
-def page_attempt(started: Attempt, recipe: PageRecipe, browsers: 'Browsers', *, visible: bool | None) -> LogEntry:
+def page_attempt(started: Attempt, recipe: PageRecipe, source: Source, *, visible: bool | None) -> LogEntry:
     """A read of a ticket page in a browser: its tickets, or why it failed."""
-    from curl_cffi.requests.exceptions import RequestException
-
-    from pipeline.read_page import RecipeError, UnreachableError, rows
+    from pipeline.read_page import RecipeError, UnreachableError
 
     try:
-        url = widget(started.page, recipe)
+        url = widget(started.page, recipe, source)
     except ClosedError as e:
         return replace(started, http=e.http).read(started.page, (), e.notice)
     except LookupError as e:
-        return started.failed(Status.LAYOUT_BROKEN, why(e))
-    except RequestException as e:
+        return started.broken((NoWidget(fault=LayoutFault.NO_WIDGET),), why(e))
+    except UnreachableError as e:
         return started.failed(Status.UNREACHABLE, why(e))
     reached = replace(started, url=url)
     try:
-        status, title, raw, text = rows(url, recipe, browsers, visible=visible)
+        status, title, raw, text = source.rows(url, recipe, visible=visible)
     except RecipeError as e:
-        return reached.failed(Status.LAYOUT_BROKEN, f'the recipe fails on the page: {why(e)}')
+        return reached.broken(
+            (SelectorError(fault=LayoutFault.SELECTOR_ERROR),), f'the recipe fails on the page: {why(e)}'
+        )
     except UnreachableError as e:
         return reached.failed(Status.UNREACHABLE, why(e))
     return judged(replace(reached, http=status), title, raw, recipe, text)
@@ -317,22 +470,66 @@ def judged(
     settled = recipe.settled(on)
     got: list[Row] = []
     bad: list[str] = []
+    faults: list[Fault] = []
     for i, r in enumerate(raw):
         row = parsed(r, settled)
-        unsettled = [
-            f'{k} {shown!r} names {", ".join(currencies.meanings(shown))}: the recipe settles none for {on} (symbols)'
+        name = str(row['name']) if row['name'] else None
+        unsettled: list[tuple[Literal['currency', 'alt_currency'], str]] = [
+            (k, shown)
             for k in ('currency', 'alt_currency')
             if (shown := ' '.join((r[k] or '').split())) and row[k] is None
         ]
         if unsettled:
-            bad += [f'row {i} ({row["name"] or row["key"]}): {u}' for u in unsettled]
+            bad += [
+                f'row {i} ({row["name"] or row["key"]}): {k} {shown!r} names {", ".join(currencies.meanings(shown))}: '
+                f'the recipe settles none for {on} (symbols)'
+                for k, shown in unsettled
+            ]
+            faults += [
+                SymbolUnsettled(fault=LayoutFault.SYMBOL_UNSETTLED, row=i, name=name, field=k, shown=shown)
+                for k, shown in unsettled
+            ]
             continue
         try:
             got.append(Row.model_validate(row))
         except ValidationError as e:
             bad += errors(e, f'row {i} ({row["name"] or row["key"]})')
+            faults.append(RowRefused(fault=LayoutFault.ROW_REFUSED, row=i, name=name, fields=refused_fields(e)))
     keys = [r.key for r in got]
-    bad += [f'two rows with key {k}' for k in sorted({k for k in keys if keys.count(k) > 1})]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    bad += [f'two rows with key {k}' for k in twice]
+    faults += [DuplicateKey(fault=LayoutFault.DUPLICATE_KEY, key=k) for k in twice]
     if bad or not (got or listed):
-        return reached.failed(Status.LAYOUT_BROKEN, '; '.join(bad or ['no ticket rows']))
+        return reached.broken(faults or [NoRows(fault=LayoutFault.NO_ROWS)], '; '.join(bad or ['no ticket rows']))
     return reached.read(url, got)
+
+
+def told(fault: Fault) -> str:
+    """A fault in a line: its state, and where it is, or what its state's criterion says."""
+    match fault:
+        case RowRefused():
+            return f'{fault.fault}: row {fault.row} ({fault.name}): {", ".join(fault.fields) or "the row as a whole"}'
+        case SymbolUnsettled():
+            return f'{fault.fault}: row {fault.row} ({fault.name}): {fault.field} {fault.shown!r}'
+        case DuplicateKey():
+            return f'{fault.fault}: {fault.key}'
+        case _:
+            return f'{fault.fault}: {states.state("layout_fault", fault.fault).criterion}'
+
+
+def refused_fields(error: ValidationError) -> tuple[RowField, ...]:
+    """The fields of a row its record refuses, in order, once each; none when it refuses the row as a whole."""
+    named = [loc[0] for e in error.errors() if (loc := e['loc']) and loc[0] in ROW_FIELDS]
+    return tuple(dict.fromkeys(cast('list[RowField]', named)))
+
+
+def snapshotted(
+    event_id: int, page: str, site: Site, browsers: 'Browsers', *, visible: bool | None = None
+) -> tuple[LogEntry | Declined, Path | None]:
+    """A read of the festival's page from the web, as attempt() makes it, and where its snapshot is kept when it
+    broke its recipe (a layout_broken read); None when it did not."""
+    with recording(browsers) as live:
+        entry = attempt(page, site, live, visible=visible)
+        if isinstance(entry, Declined) or entry.status != Status.LAYOUT_BROKEN:
+            return entry, None
+        return entry, live.kept(event_id, entry)

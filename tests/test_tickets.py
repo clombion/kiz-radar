@@ -12,11 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import ROOT, calls, data, prompt, spend, tickets, tickets_reading, tickets_state, tickets_store
+from pipeline import ROOT, calls, data, prompt, read_page, spend, tickets, tickets_reading, tickets_state, tickets_store
 from pipeline.calls import Declined
 from pipeline.db import Db, Reader
 from pipeline.enums import (
     CallCause,
+    LayoutFault,
     Listing,
     Model,
     PassKind,
@@ -36,8 +37,11 @@ from pipeline.records import (
     RECIPE,
     ApiRecipe,
     Dispute,
+    DuplicateKey,
     Embedded,
     Failed,
+    Fault,
+    Fetched,
     FirstRead,
     FirstReadAnswer,
     FoundRow,
@@ -47,6 +51,9 @@ from pipeline.records import (
     Json,
     LogEntry,
     ModelReads,
+    NoRows,
+    NoTickets,
+    NoWidget,
     PageRecipe,
     Priced,
     PricedPass,
@@ -57,10 +64,14 @@ from pipeline.records import (
     ReadPass,
     ReadTier,
     Row,
+    RowRefused,
     Sale,
+    SelectorError,
     Skip,
+    Snapshot,
     Stamped,
     StatusRow,
+    SymbolUnsettled,
     Widget,
     real_day,
 )
@@ -433,29 +444,35 @@ RAW: dict[str, str | None] = {
 }
 
 
-def attempted(
-    monkeypatch: pytest.MonkeyPatch, raw: Sequence[dict[str, str | None]] = (), error: Exception | None = None
-) -> LogEntry | Declined:
+@dataclasses.dataclass
+class Pages:
+    """A source of pages (tickets_reading.Source): what each address answers a plain request, and the rows a recipe
+    finds in a browser, or the error it fails with."""
+
+    fetched: dict[str, tickets_reading.Fetch] = dataclasses.field(default_factory=dict[str, tickets_reading.Fetch])
+    raw: Sequence[dict[str, str | None]] = ()
+    error: Exception | None = None
+
+    def get(self, url: str) -> tickets_reading.Fetch:
+        if url not in self.fetched:
+            pytest.fail(f'{url}: this address needs no request')
+        return self.fetched[url]
+
+    def rows(self, url: str, recipe: PageRecipe, *, visible: bool | None) -> tickets_reading.Shown:
+        if self.error:
+            raise self.error
+        return 200, 'Tickets', list(self.raw), '' if self.raw else 'No tickets here'
+
+
+def attempted(raw: Sequence[dict[str, str | None]] = (), error: Exception | None = None) -> LogEntry | Declined:
     """attempt() on a page whose recipe finds these rows, or fails with this error."""
-    from pipeline import read_page
-
-    def rows(
-        url: str, recipe: PageRecipe, browsers: read_page.Browsers, *, visible: bool | None
-    ) -> tuple[int, str, list[dict[str, str | None]], str]:
-        if error:
-            raise error
-        return 200, 'Tickets', list(raw), '' if raw else 'No tickets here'
-
-    monkeypatch.setattr(read_page, 'rows', rows)
     site = SITE._replace(recipe=SITE.recipe.model_copy(update={'widget': None}))
-    return tickets_reading.attempt(PAGE, site, read_page.Browsers())
+    return tickets_reading.attempt(PAGE, site, Pages(raw=raw, error=error))
 
 
-def attempt_with(
-    monkeypatch: pytest.MonkeyPatch, raw: Sequence[dict[str, str | None]] = (), error: Exception | None = None
-) -> LogEntry:
+def attempt_with(raw: Sequence[dict[str, str | None]] = (), error: Exception | None = None) -> LogEntry:
     """attempted(), a read that made a log entry."""
-    got = attempted(monkeypatch, raw, error)
+    got = attempted(raw, error)
     assert not isinstance(got, Declined)
     return got
 
@@ -476,13 +493,13 @@ def why(entry_: LogEntry) -> str:
 def test_a_row_the_recipe_reads_wrong_breaks_the_layout(
     monkeypatch: pytest.MonkeyPatch, change: dict[str, str | None], field: str
 ) -> None:
-    got = attempt_with(monkeypatch, [RAW | change])
+    got = attempt_with([RAW | change])
     assert got.status == Status.LAYOUT_BROKEN
     assert field in why(got)
 
 
 def test_two_rows_with_one_key_break_the_layout(monkeypatch: pytest.MonkeyPatch) -> None:
-    got = attempt_with(monkeypatch, [RAW, RAW | {'name': 'Partypass'}])
+    got = attempt_with([RAW, RAW | {'name': 'Partypass'}])
     assert got.status == Status.LAYOUT_BROKEN
     assert 'two rows with key 1' in why(got)
 
@@ -493,7 +510,7 @@ def test_a_read_that_fails_says_whose_failure_it_is(monkeypatch: pytest.MonkeyPa
     from pipeline import read_page
 
     def status(error: Exception) -> Status | Declined:
-        got = attempted(monkeypatch, error=error)
+        got = attempted(error=error)
         return got if isinstance(got, Declined) else got.status
 
     assert status(read_page.RecipeError('bad selector')) == Status.LAYOUT_BROKEN
@@ -513,14 +530,14 @@ def test_a_failure_is_recorded_with_its_type_and_its_first_line(monkeypatch: pyt
 
     browser = Error('Timeout 60000ms exceeded.\nCall log:\n  - navigating to "https://my.weezevent.com/x"')
     assert calls.why(browser) == 'Error: Timeout 60000ms exceeded.'
-    got = attempt_with(monkeypatch, error=read_page.UnreachableError(calls.why(browser)))
+    got = attempt_with(error=read_page.UnreachableError(calls.why(browser)))
     assert why(got) == 'UnreachableError: Error: Timeout 60000ms exceeded.'
-    got = attempt_with(monkeypatch, error=read_page.RecipeError('no element\nCall log:'))
+    got = attempt_with(error=read_page.RecipeError('no element\nCall log:'))
     assert why(got) == 'the recipe fails on the page: RecipeError: no element'
 
 
 def test_a_good_row_is_read_with_its_currency_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    got = attempt_with(monkeypatch, [RAW])
+    got = attempt_with([RAW])
     assert isinstance(got, Read)
     assert got.rows[0].currency == 'EUR'
 
@@ -829,7 +846,7 @@ def test_sales_states_are_checked_when_read(files: Path, line: str) -> None:
 
 
 def test_a_fee_the_site_adds_is_in_the_amount(monkeypatch: pytest.MonkeyPatch) -> None:
-    got = attempt_with(monkeypatch, [RAW | {'price': '€119.00 + €1.00 fee.', 'amount': '119.00', 'fee': '1.00'}])
+    got = attempt_with([RAW | {'price': '€119.00 + €1.00 fee.', 'amount': '119.00', 'fee': '1.00'}])
     assert isinstance(got, Read)
     assert (got.rows[0].amount, got.rows[0].fee) == (120, 1)
 
@@ -1141,34 +1158,133 @@ def test_a_page_whose_ticket_widget_is_gone_and_that_says_its_sales_are_closed_i
 ) -> None:
     """The page the widget is looked for in, as its HTML's text: no shop and the closed words are a closed read of
     that page; no shop and no such words still break the recipe."""
-    from curl_cffi import requests
-
-    shown = {'html': '<div id="message"><div class="title">PAGE SUSPENDED</div><script>var shop;</script></div>'}
-
-    class Answer:
-        status_code = 200
-
-        @property
-        def text(self) -> str:
-            return shown['html']
-
-        def raise_for_status(self) -> None:
-            return None
-
-    def get(url: str, **_: object) -> Answer:
-        return Answer()
-
-    monkeypatch.setattr(requests, 'get', get)
+    suspended = '<div id="message"><div class="title">PAGE SUSPENDED</div><script>var shop;</script></div>'
     widget = Widget.model_validate({'in': 'html', 'pattern': r'https://shop\.example/\d+', 'address': '{0}'})
     recipe = closed_site().model_copy(update={'widget': widget})
     site = SITE._replace(recipe=recipe)
-    got = tickets_reading.attempt(PAGE, site, Browsers())
+    got = tickets_reading.attempt(PAGE, site, Pages({PAGE: tickets_reading.Fetch(200, suspended)}))
     assert isinstance(got, Read)
     assert (got.status, got.url, got.http, got.notice) == (Status.CLOSED, PAGE, 200, 'PAGE SUSPENDED')
-    shown['html'] = '<p>Tickets soon</p>'
-    got = tickets_reading.attempt(PAGE, site, Browsers())
+    got = tickets_reading.attempt(PAGE, site, Pages({PAGE: tickets_reading.Fetch(200, '<p>Tickets soon</p>')}))
     assert isinstance(got, Failed)
     assert got.status == Status.LAYOUT_BROKEN
+
+
+def faults_of(got: LogEntry | Declined) -> tuple[Fault, ...]:
+    assert isinstance(got, Failed)
+    assert got.status == Status.LAYOUT_BROKEN
+    return got.faults
+
+
+GOANDANCE = tickets_store.sites()['goandance']
+WIDGETED = SITE._replace(
+    recipe=SITE.recipe.model_copy(
+        update={
+            'widget': Widget.model_validate({'in': 'html', 'pattern': r'https://shop\.example/\d+', 'address': '{0}'})
+        }
+    )
+)
+FAULT_CASES = [
+    (
+        lambda: attempted(error=read_page.RecipeError('bad selector')),
+        (SelectorError(fault=LayoutFault.SELECTOR_ERROR),),
+    ),
+    (
+        lambda: tickets_reading.attempt(PAGE, WIDGETED, Pages({PAGE: tickets_reading.Fetch(200, '<p>Soon</p>')})),
+        (NoWidget(fault=LayoutFault.NO_WIDGET),),
+    ),
+    (
+        lambda: tickets_reading.attempt(PAGE, GOANDANCE, Pages({PAGE: tickets_reading.Fetch(200, '<p>Soon</p>')})),
+        (NoTickets(fault=LayoutFault.NO_TICKETS),),
+    ),
+    (lambda: attempted([]), (NoRows(fault=LayoutFault.NO_ROWS),)),
+    (
+        lambda: attempted([RAW | {'amount': None}]),
+        (RowRefused(fault=LayoutFault.ROW_REFUSED, row=0, name='Fullpass', fields=('amount',)),),
+    ),
+    (  # a second price without its words: the row as a whole
+        lambda: attempted([RAW | {'alt_amount': '3,125.00', 'alt_currency': 'CZK'}]),
+        (RowRefused(fault=LayoutFault.ROW_REFUSED, row=0, name='Fullpass', fields=()),),
+    ),
+    (
+        lambda: tickets_reading.judged(
+            tickets_reading.Attempt(AT, PAGE, SITE.version, url=PAGE, http=200),
+            'Tickets',
+            [RAW | {'price': '$81.03', 'currency': '$'}],
+            dollar_site(),
+        ),
+        (SymbolUnsettled(fault=LayoutFault.SYMBOL_UNSETTLED, row=0, name='Fullpass', field='currency', shown='$'),),
+    ),
+    (
+        lambda: attempted([RAW, RAW | {'name': 'Partypass'}]),
+        (DuplicateKey(fault=LayoutFault.DUPLICATE_KEY, key='1'),),
+    ),
+]
+
+
+@pytest.mark.parametrize(('read', 'faults'), FAULT_CASES)
+def test_a_broken_read_names_its_faults(read: Callable[[], LogEntry | Declined], faults: tuple[Fault, ...]) -> None:
+    """The log keeps what broke the recipe as typed faults, which a repair's check and its question read, beside the
+    words."""
+    assert faults_of(read()) == faults
+
+
+def test_every_layout_fault_is_reached() -> None:
+    assert {f.fault for _, faults in FAULT_CASES for f in faults} == set(LayoutFault)
+
+
+def test_only_a_broken_read_names_faults() -> None:
+    with pytest.raises(ValueError, match='finds no fault'):
+        _ = Failed.model_validate(refused(AT).model_dump() | {'faults': (NoRows(fault=LayoutFault.NO_ROWS),)})
+
+
+def test_a_kept_page_reads_again_as_it_was_fetched_and_nothing_else() -> None:
+    """A snapshot answers each address its read fetched, as it answered then, and no other: nothing reaches the web."""
+    page, uuid = 'https://www.goandance.com/en/events/1-fest', '0f0f0f0f-0000-4000-8000-000000000001'
+    api = f'https://www.goandance.com/api/event/{uuid}/tickets'
+    folder = data('') / 'fetched'
+    folder.mkdir()
+    ticket = {'uuid': 'a', 'name': {'text': 'Full pass'}, 'price': {'price': 50}, 'distributionFee': 2, 'stockLeft': 0}
+    _ = (folder / 'fetched-0.html').write_text(f'<i data-event-uuid="{uuid}">{{"priceCurrency":"EUR"}}</i>')
+    _ = (folder / 'fetched-1.html').write_text(json.dumps({'allTickets': [ticket]}))
+    fetched = (
+        Fetched(url=page, status=200, file='fetched-0.html'),
+        Fetched(url=api, status=200, file='fetched-1.html'),
+    )
+    snap = Snapshot(
+        event_id=7, at=AT, page=page, recipe=GOANDANCE.version, fetched=fetched, address=None, visible=False
+    )
+    _ = tickets_store.keep(snap.model_copy(update={'at': AT - dt.timedelta(days=1)}), folder)
+    first = data(tickets_store.SNAPSHOTS) / '7'
+    _ = tickets_store.keep(snap, folder)
+    assert len(list(first.iterdir())) == 1  # a festival keeps its latest snapshot only
+    found = tickets_store.snapshot(7)
+    assert found is not None
+    kept, where = found
+    assert kept == snap
+    got = tickets_reading.attempt(page, GOANDANCE, tickets_reading.Kept(kept, where, Browsers()), at=AT)
+    assert isinstance(got, Read)
+    assert (got.at, got.url, [(r.key, r.amount, r.sold_out) for r in got.rows]) == (AT, api, [('a', 52.0, True)])
+    elsewhere = page.replace('1-fest', '2-fest')
+    with pytest.raises(tickets_reading.NotKeptError, match='2-fest'):  # not a failed read: the snapshot lacks it
+        _ = tickets_reading.attempt(elsewhere, GOANDANCE, tickets_reading.Kept(kept, where, Browsers()))
+
+
+def test_a_page_its_snapshot_did_not_open_is_not_kept() -> None:
+    """A recipe that finds a widget where the snapshot's read found none asks for a page the snapshot never opened."""
+    page = 'https://www.example.com/fest'
+    folder = data('') / 'fetched'
+    folder.mkdir()
+    _ = (folder / 'fetched-0.html').write_text('<a href="https://shop.example.com/e/1">Tickets</a>')
+    fetched = (Fetched(url=page, status=200, file='fetched-0.html'),)
+    snap = Snapshot(event_id=7, at=AT, page=page, recipe=SITE.version, fetched=fetched, address=None, visible=False)
+    where = tickets_store.keep(snap, folder)
+    widget = Widget.model_validate({'in': 'html', 'pattern': r'https://shop\.example\.com/e/\d+', 'address': '{0}'})
+    recipe = SITE.recipe.model_copy(update={'widget': widget})
+    with pytest.raises(tickets_reading.NotKeptError, match=r'shop\.example\.com'):
+        _ = tickets_reading.attempt(
+            page, tickets_store.Site(recipe, SITE.version), tickets_reading.Kept(snap, where, Browsers())
+        )
 
 
 def test_a_closed_read_quotes_its_words_and_only_a_closed_read_does() -> None:
@@ -1251,23 +1367,17 @@ def no_request(*args: object, **kwargs: object) -> None:
         ),
     ],
 )
-def test_a_widget_builds_the_address_from_the_link(url: str, address: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from curl_cffi import requests
-
-    monkeypatch.setattr(requests, 'get', no_request)
+def test_a_widget_builds_the_address_from_the_link(url: str, address: str) -> None:
     recipe = SITE.recipe
     assert isinstance(recipe, PageRecipe)
-    assert tickets_reading.widget(url, recipe.model_copy(update={'widget': EVENTBRITE})) == address
+    assert tickets_reading.widget(url, recipe.model_copy(update={'widget': EVENTBRITE}), Pages()) == address
 
 
-def test_a_widget_found_in_the_page_keeps_an_address_that_is_already_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
-    from curl_cffi import requests
-
-    monkeypatch.setattr(requests, 'get', no_request)
+def test_a_widget_found_in_the_page_keeps_an_address_that_is_already_its_own() -> None:
     recipe = SITE.recipe
     assert isinstance(recipe, PageRecipe)
     url = 'https://widget.weezevent.com/ticket/E1/'
-    assert tickets_reading.widget(url, recipe.model_copy(update={'widget': WEEZEVENT})) == url
+    assert tickets_reading.widget(url, recipe.model_copy(update={'widget': WEEZEVENT}), Pages()) == url
 
 
 @pytest.mark.parametrize(('price', 'amount'), [('Free', 0.0), ('Gratuit', 0.0), ('€81.03', None)])
@@ -1422,13 +1532,15 @@ def test_a_run_for_named_festivals_reads_only_them(
 
     asked: list[str] = []
 
-    def attempt(page: str, site: tickets_store.Site, browsers: Browsers, *, visible: bool | None = None) -> LogEntry:
+    def snapshotted(
+        event_id: int, page: str, site: tickets_store.Site, browsers: Browsers, *, visible: bool | None = None
+    ) -> tuple[LogEntry, None]:
         asked.append(page)
-        return Failed(at=AT, page=page, recipe=site.version, status=Status.REFUSED, why='HTTP 403')
+        return Failed(at=AT, page=page, recipe=site.version, status=Status.REFUSED, why='HTTP 403'), None
 
     monkeypatch.setattr(tickets, 'festivals', festivals)
     monkeypatch.setattr(tickets, 'status', no_status)
-    monkeypatch.setattr(tickets, 'attempt', attempt)
+    monkeypatch.setattr(tickets, 'snapshotted', snapshotted)
 
     monkeypatch.setattr(tickets, 'append', no_append)
     tickets.cmd_run(events(memory(), 6, 7, 8), {8, 6})  # 6 is past: nothing to read there
@@ -1461,13 +1573,15 @@ def test_a_run_reads_every_page_in_the_same_browsers(
 
     used: list[Browsers] = []
 
-    def attempt(page: str, site: tickets_store.Site, browsers: Browsers, *, visible: bool | None = None) -> LogEntry:
+    def snapshotted(
+        event_id: int, page: str, site: tickets_store.Site, browsers: Browsers, *, visible: bool | None = None
+    ) -> tuple[LogEntry, None]:
         used.append(browsers)
-        return Failed(at=AT, page=page, recipe=site.version, status=Status.REFUSED, why='HTTP 403')
+        return Failed(at=AT, page=page, recipe=site.version, status=Status.REFUSED, why='HTTP 403'), None
 
     monkeypatch.setattr(tickets, 'festivals', festivals)
     monkeypatch.setattr(tickets, 'status', no_status)
-    monkeypatch.setattr(tickets, 'attempt', attempt)
+    monkeypatch.setattr(tickets, 'snapshotted', snapshotted)
     monkeypatch.setattr(tickets, 'append', no_append)
     tickets.cmd_run(events(memory(), 7, 8))
     assert len(used) == 2
@@ -1497,11 +1611,13 @@ def test_a_runs_page_reads_and_its_first_reads_are_made_apart(
     read: list[str] = []
     asked: list[int] = []
 
-    def attempt(page: str, site: tickets_store.Site, browsers: Browsers, *, visible: bool | None = None) -> LogEntry:
+    def snapshotted(
+        event_id: int, page: str, site: tickets_store.Site, browsers: Browsers, *, visible: bool | None = None
+    ) -> tuple[LogEntry, None]:
         read.append(page)
-        return read_today
+        return read_today, None
 
-    monkeypatch.setattr(tickets, 'attempt', attempt)
+    monkeypatch.setattr(tickets, 'snapshotted', snapshotted)
     monkeypatch.setattr(tickets, 'append', no_append)
     monkeypatch.setattr(tickets, 'models_read', overloaded(asked))
     monkeypatch.setattr(anthropic, 'Anthropic', object)
@@ -1546,7 +1662,7 @@ def test_a_past_festivals_first_read_for_an_older_prompt_is_made_again_from_its_
 
     monkeypatch.setattr(tickets, 'festivals', festivals)
     monkeypatch.setattr(tickets, 'status', no_status)
-    monkeypatch.setattr(tickets, 'attempt', no_request)
+    monkeypatch.setattr(tickets, 'snapshotted', no_request)
     monkeypatch.setattr(anthropic, 'Anthropic', lambda: Client(ANSWER.model_dump_json(), ANSWER.model_dump_json()))
     tickets.cmd_run(events(memory(), 7))
     made = tickets_store.first_read(7)

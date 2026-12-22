@@ -11,16 +11,16 @@
     mise run tickets -- page ID --state S --note N  # or not_yet, offline, closed, none_found
     mise run tickets -- run            # the monthly Action, in two parts: run --part pages, then run --part models
 
-A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an
-agent writes one per site. read applies it in a browser (read_page.rows) and appends one entry per attempt to
-tickets/log/<event_id>.jsonl (records.LogEntry): read (with every row: key, name, price as shown,
-amount, currency, a second price when the site shows one, sold out), empty (none listed: an API's empty list, or no
-rows on a site that hides its sold-out tickets), closed (no rows, and the page says its sales are closed or suspended
-in words its recipe's closed pattern matches, which the entry quotes), refused (no rows and an HTTP error), unreachable
-(the page could not be reached or would not load), or layout_broken (the recipe's selectors fail, no rows on a site
-that shows its sold-out tickets, two rows with one key, a row without its key, name, price, amount or currency, or a
-currency symbol of several the recipe doesn't settle: the recipe needs an agent). A read that can't be made here at all
-(no browser would start) is no entry: the run stops reading pages, and fails.
+A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent writes one per
+site. read applies it in a browser (read_page.rows) and appends one entry per attempt to tickets/log/<event_id>.jsonl
+(records.LogEntry): read (with every row: key, name, price as shown, amount, currency, a second price when the site
+shows one, sold out), empty (none listed: an API's empty list, or no rows on a site that hides its sold-out tickets),
+closed (no rows, and the page says its sales are closed or suspended in words its recipe's closed pattern matches, which
+the entry quotes), refused (no rows and an HTTP error), unreachable (the page could not be reached or would not load),
+or layout_broken (the recipe's selectors fail, no rows on a site that shows its sold-out tickets, two rows with one key,
+a row without its key, name, price, amount or currency, or a currency symbol of several the recipe doesn't settle: each
+a fault the entry names, and the recipe needs an agent; the page is kept as a snapshot, tickets/snapshots/). A read that
+can't be made here at all (no browser would start) is no entry: the run stops reading pages, and fails.
 
 A first read (tickets/reads/<event_id>.json, a records.FirstRead) says which pass each ticket is, by its key, from the
 rows of one logged read (rows_at) and the festival's description: every ticket is in a tier or skipped, and dates and
@@ -103,7 +103,7 @@ from pipeline.records import (
     errors,
     today,
 )
-from pipeline.tickets_reading import attempt
+from pipeline.tickets_reading import snapshotted, told
 from pipeline.tickets_state import Festival, KnownPage, assessed, festivals, links_hash, src_db, status, waiting
 from pipeline.tickets_store import (
     DISPUTED,
@@ -345,15 +345,17 @@ def cmd_read(db: sqlite_db.Reader, event_id: int, url: str | None = None, *, vis
             '(its record: pipeline/records.py, Recipe) from the page, then read again'
         )
     with Browsers() as browsers:
-        entry = attempt(url, site, browsers, visible=visible)
+        entry, kept = snapshotted(event_id, url, site, browsers, visible=visible)
     if isinstance(entry, Declined):
         sys.exit(f'{event_id}: {entry.why}')
     append(event_id, entry)
     _ = status(db)
     if isinstance(entry, Failed):
         sys.exit(
-            f'{event_id}: {entry.status}: {entry.why}'
+            f'{event_id}: {entry.status}: '
+            + ('; '.join(map(told, entry.faults)) or entry.why)
             + (f'; try: mise run tickets -- retry {event_id}' if entry.status == Status.REFUSED else '')
+            + (f'\nits page is kept in {shown(kept)}' if kept else '')
         )
     if entry.status == Status.CLOSED:
         print(f'{event_id}: its page says its sales are closed ({entry.notice}), read at {entry.at.isoformat()}')
@@ -561,7 +563,7 @@ class Run:
         none."""
         if 'pages' not in self.parts or self.pages or not (f.page and f.page.site):
             return None
-        match attempt(f.page.url, f.page.site, self.browsers):
+        match snapshotted(f.id, f.page.url, f.page.site, self.browsers)[0]:
             case Declined() as d:
                 self.pages = d
                 self.alarms.append(f'{d.why}: no ticket page was read from here on')

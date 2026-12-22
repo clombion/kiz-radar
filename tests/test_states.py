@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from pipeline import ROOT, drawings, enums, generate, prompt, states
 from pipeline.enums import PassKind, People, Price, Sales, Status, Style
 from pipeline.extract import prices
-from pipeline.records import LOG_ENTRY, PricedPass, PricedTier, Sale
+from pipeline.records import LOG_ENTRY, PricedPass, PricedTier, Row, Sale
 from pipeline.states import Disposition, Link, State
 from tests.exports import committed
 
@@ -265,6 +265,9 @@ LITERALS = {
     frozenset({'fr', 'es', 'pt'}),  # kizomba-world's translations
     frozenset({'extract', 'rooms_genres', 'prices'}),  # the extraction passes, prompt.PassName
     frozenset({'first_read', 'merge_review'}),  # the prompts that are no pass, prompt.Name
+    # a ticket row's fields, records.RowField, and its two currencies, records.SymbolUnsettled
+    frozenset(Row.model_fields),
+    frozenset({'currency', 'alt_currency'}),
     frozenset({'ro', 'rw', 'rwc'}),  # SQLite's open modes, db.opened
     frozenset({'ro', 'rw'}),  # the export's, which no step creates, export.opened
     frozenset({'off'}),  # whether the site shows flight prices, site_settings.Settings

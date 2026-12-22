@@ -98,7 +98,7 @@ ignore = [
     "S101",     # pytest's assert
     "PLR2004",  # a test's expected values are its own
     "INP001",   # tests/ is pytest's rootdir, not a package
-    "ARG001",   # a fake keeps the signature of the function it stands in for, used or not
+    "ARG001", "ARG002",  # a fake keeps the signature of the function or method it stands in for, used or not
     "FBT001",   # a parametrized test takes its cases' flags as arguments
     "PLR0913",  # a test's factory takes each field a case may vary
 ]
