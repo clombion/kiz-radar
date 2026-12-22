@@ -41,11 +41,13 @@ recipe. A sold-out field that reads an attribute has a `match`, and an API recip
 
 The recipe also says whether the tickets sit on another address (a widget, built from a pattern in the link or its page:
 Eventbrite's event page leads to its checkout), which sections to click open, whether the site needs a visible browser
-(FairPlay, behind a browser check), and the reseller, when the site sells other organisers' festivals at its own prices
-(used only when the festival sells nowhere else, and said in the passes view).
+(FairPlay, behind a browser check), what a page of it says once its organiser closes its sales (`closed`, a regular
+expression matched on the text of a page with no ticket rows, its whitespace collapsed: Billetweb's "Page suspended"; a
+page it matches is read as `closed`, not as a broken recipe), and the reseller, when the site sells other organisers'
+festivals at its own prices (used only when the festival sells nowhere else, and said in the passes view).
 
 `pipeline/rows.js` is the function that applies a page recipe in the page; `tests/site/recipes.browser.test.ts` shows
-each of these on a small page.
+each of these on a small page, and `tests/test_tickets.py` a closed one.
 
 ## An API recipe
 

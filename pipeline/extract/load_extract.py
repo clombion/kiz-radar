@@ -375,8 +375,8 @@ def status_row(
     """A festival's row of price_status: what its card can say of its price, from its passes and how it sells."""
     sales, page = sold
     card = price_rules.card_pass(passes)
-    empty = page is not None and tickets_store.lists_nothing(event_id, page)
-    price = price_rules.price_state(passes, sales, page, empty=empty)
+    shows = tickets_store.page_shows(event_id, page) if page is not None else None
+    price = price_rules.price_state(passes, sales, page, shows=shows)
     return {'event_id': event_id, 'price': price, 'page': page, 'card_pass': None if card is None else card + 1}
 
 

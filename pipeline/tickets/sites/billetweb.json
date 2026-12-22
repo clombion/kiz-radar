@@ -13,6 +13,7 @@
   "visible": false,
   "wait": 8,
   "open": null,
+  "closed": "(?i)page suspended",
   "row": "tr.shop_step1_ticket[ticket]",
   "api": null,
   "fields": {

@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from pipeline import ROOT, drawings, enums, generate, prompt, states
-from pipeline.enums import PassKind, People, Price, Sales, Style
+from pipeline.enums import PassKind, People, Price, Sales, Status, Style
 from pipeline.extract import prices
 from pipeline.records import LOG_ENTRY, PricedPass, PricedTier, Sale
 from pipeline.states import Disposition, Link, State
@@ -157,29 +157,33 @@ def passes(
 
 
 FULL, PACKAGE = PassKind.FULL, PassKind.PACKAGE
-PRICE_CASES: list[tuple[tuple[Sequence[PricedPass], Sales | None, str | None, bool], Price]] = [
-    ((passes(FULL), None, None, False), Price.PRICED),
-    ((passes(PACKAGE, includes_hotel=True), None, None, False), Price.PRICED),
-    ((passes(PACKAGE), None, None, False), Price.OTHER_PASSES_ONLY),  # a package without a hotel
-    ((passes(PassKind.DAY, PassKind.PARTY), Sales.CLOSED, None, False), Price.OTHER_PASSES_ONLY),
-    ((passes(FULL, group_size=2), None, None, False), Price.OTHER_PASSES_ONLY),
-    ((passes(FULL, includes_hotel=True), None, None, False), Price.OTHER_PASSES_ONLY),
-    (([], Sales.SHOP, 'https://shop.example', False), Price.PAGE_UNREAD),
-    (([], None, 'https://shop.example', False), Price.PAGE_UNREAD),
-    (([], Sales.SHOP, 'https://shop.example', True), Price.PAGE_EMPTY),  # its latest read lists no tickets
-    ((passes(FULL), None, 'https://shop.example', True), Price.PRICED),
-    (([], Sales.NOT_YET, None, False), Price.NOT_YET),
-    (([], Sales.OFFLINE, None, False), Price.OFFLINE),
-    (([], Sales.CLOSED, None, False), Price.CLOSED),
-    (([], Sales.NONE_FOUND, None, False), Price.NONE_FOUND),
-    (([], None, None, False), Price.NOT_LOOKED),
+PRICE_CASES: list[tuple[tuple[Sequence[PricedPass], Sales | None, str | None, Status | None], Price]] = [
+    ((passes(FULL), None, None, None), Price.PRICED),
+    ((passes(PACKAGE, includes_hotel=True), None, None, None), Price.PRICED),
+    ((passes(PACKAGE), None, None, None), Price.OTHER_PASSES_ONLY),  # a package without a hotel
+    ((passes(PassKind.DAY, PassKind.PARTY), Sales.CLOSED, None, None), Price.OTHER_PASSES_ONLY),
+    ((passes(FULL, group_size=2), None, None, None), Price.OTHER_PASSES_ONLY),
+    ((passes(FULL, includes_hotel=True), None, None, None), Price.OTHER_PASSES_ONLY),
+    (([], Sales.SHOP, 'https://shop.example', None), Price.PAGE_UNREAD),
+    (([], None, 'https://shop.example', None), Price.PAGE_UNREAD),
+    (([], Sales.SHOP, 'https://shop.example', Status.EMPTY), Price.PAGE_EMPTY),  # its latest read lists no tickets
+    ((passes(FULL), None, 'https://shop.example', Status.EMPTY), Price.PRICED),
+    (([], Sales.NOT_YET, None, None), Price.NOT_YET),
+    (([], Sales.OFFLINE, None, None), Price.OFFLINE),
+    (([], Sales.CLOSED, None, None), Price.CLOSED),
+    (([], Sales.SHOP, 'https://shop.example', Status.CLOSED), Price.CLOSED),  # its latest read says sales closed
+    (([], Sales.SHOP, 'https://shop.example', Status.READ), Price.PAGE_UNREAD),
+    (([], Sales.NONE_FOUND, None, None), Price.NONE_FOUND),
+    (([], None, None, None), Price.NOT_LOOKED),
 ]
 
 
 @pytest.mark.parametrize(('args', 'state'), PRICE_CASES)
-def test_every_price_state(args: tuple[Sequence[PricedPass], Sales | None, str | None, bool], state: Price) -> None:
-    passes_, sales, page, empty = args
-    assert prices.price_state(passes_, sales, page, empty=empty) == state
+def test_every_price_state(
+    args: tuple[Sequence[PricedPass], Sales | None, str | None, Status | None], state: Price
+) -> None:
+    passes_, sales, page, shows = args
+    assert prices.price_state(passes_, sales, page, shows=shows) == state
 
 
 def test_the_price_states_tested_are_all_of_them() -> None:
@@ -246,7 +250,8 @@ def test_the_log_says_each_page_read_state() -> None:
     for key in states.keys('page_read'):
         said = (
             {'status': key, 'url': 'https://x.org', 'http': 200, 'rows': [row] if key == 'read' else []}
-            if key in {'read', 'empty'}
+            | ({'notice': 'Sales closed'} if key == 'closed' else {})
+            if key in {'read', 'empty', 'closed'}
             else {'status': key, 'why': 'w'}
         )
         assert LOG_ENTRY.validate_json(json.dumps(base | said)).status == key

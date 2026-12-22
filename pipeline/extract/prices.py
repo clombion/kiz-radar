@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from pipeline import currencies, states
 from pipeline.db import Reader
-from pipeline.enums import Genre, PassKind, People, Price, Sales, Style
+from pipeline.enums import Genre, PassKind, People, Price, Sales, Status, Style
 from pipeline.records import PassTerms, Priced, PricedPass, PricedTier, RealDay, yearless
 
 SEVERAL = 2  # dance styles that make a festival of several
@@ -260,13 +260,18 @@ NO_PASSES = states.total(
 )
 
 
-def price_state(passes: Sequence[PricedPass], sales: Sales | None, page: str | None, *, empty: bool) -> Price:
+# a festival with no passes whose latest read of its known page found it lists no tickets, or says its sales are closed
+NONE_SHOWN = {Status.EMPTY: Price.PAGE_EMPTY, Status.CLOSED: Price.CLOSED}
+
+
+def price_state(passes: Sequence[PricedPass], sales: Sales | None, page: str | None, *, shows: Status | None) -> Price:
     """What a festival's card can say of its price, from its passes, how it sells (None when no agent recorded it),
-    its known ticket page, and whether its latest read of that page found it lists no tickets (empty)."""
+    its known ticket page, and what the latest read of that page found it shows (tickets_store.page_shows): no tickets
+    (empty), or that its sales are closed (closed)."""
     if passes:
         return Price.PRICED if card_pass(passes) is not None else Price.OTHER_PASSES_ONLY
-    if page and empty:
-        return Price.PAGE_EMPTY
+    if page and shows is not None and shows in NONE_SHOWN:
+        return NONE_SHOWN[shows]
     if sales:
         return NO_PASSES[sales]
     return Price.PAGE_UNREAD if page else Price.NOT_LOOKED

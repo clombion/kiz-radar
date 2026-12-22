@@ -141,10 +141,11 @@ def latest_read(entries: Sequence[LogEntry]) -> Read | None:
     return next((e for e in reversed(entries) if isinstance(e, Read)), None)
 
 
-def lists_nothing(event_id: int, page: str) -> bool:
-    """Whether the latest read of the festival's page found it lists no tickets now (empty)."""
+def page_shows(event_id: int, page: str) -> Status | None:
+    """What the latest read of the festival's page found it shows now: its tickets (read), none (empty), or that its
+    sales are closed (closed); None when no read of that page is logged."""
     entry = latest_read(log(event_id))
-    return entry is not None and entry.page == page and entry.status == Status.EMPTY
+    return entry.status if entry is not None and entry.page == page else None
 
 
 def streak(entries: Sequence[LogEntry]) -> int:

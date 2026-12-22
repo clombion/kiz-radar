@@ -64,6 +64,7 @@ class Status(StrEnum):
     REFUSED = 'refused'
     EMPTY = 'empty'
     UNREACHABLE = 'unreachable'
+    CLOSED = 'closed'
     LAYOUT_BROKEN = 'layout_broken'
 
 
