@@ -73,32 +73,33 @@ test('a festival on now has an On now tag before its place on its card, and one 
 
 test('a festival’s flight has left from its weekend’s Friday, whether it is on or not', async () => {
   const glasgow = await cardOf(GLASGOW);
+  // the search of its stay's flights is linked through the day it flies out on, which is today
   expect([tagOf(glasgow), costOf(glasgow)]).toEqual([
     'On now',
-    '1 240 kr full pass · already started, no flight priced',
+    '1 240 kr full pass · already started, no flight priced · Compare flights ↗',
   ]);
   // Saturday's festival, not on yet, its Friday flight today
   const saturday = await cardOf(SATURDAY);
   expect([tagOf(saturday), costOf(saturday)]).toEqual([
     undefined,
-    '1 240 kr full pass · already started, no flight priced',
+    '1 240 kr full pass · already started, no flight priced · Compare flights ↗',
   ]);
   expect(costOf(await cardOf(KUOF))).toMatch(
-    /^1 240 kr full pass \+ ~1 \d{3} kr flight to Oslo, then 37 km · Flights · 1$/u,
+    /^1 240 kr full pass \+ ~1 \d{3} kr flight to Oslo, then 37 km · Compare flights ↗ · Flights · 1$/u,
   );
   // a festival on whose weekend's flight is still to leave (one that starts on a Thursday) keeps its flight, until
   // its Friday has gone
   const thursday = await cardOf(KWANZA, '2027-02-11');
   expect([tagOf(thursday), costOf(thursday)]).toEqual([
     'On now',
-    expect.stringMatching(/^1 240 kr full pass \+ ~1 \d{3} kr flight to Prague$/u),
+    expect.stringMatching(/^1 240 kr full pass \+ ~1 \d{3} kr flight to Prague · Compare flights ↗$/u),
   ]);
   expect(costOf(await cardOf(KWANZA, '2027-02-13'))).toBe('1 240 kr full pass · already started, no flight priced');
 });
 
 test('the cost of a festival on now leaves the flight out: its weekend’s return has begun', async () => {
   const started = costOf(await cardOf(GLASGOW));
-  expect(started).toMatch(/full pass · already started, no flight priced$/u);
+  expect(started).toMatch(/full pass · already started, no flight priced · Compare flights ↗$/u);
   expect(started).not.toContain('+');
   // and with no price, the flight line says the same
   const unpricedOn = await cardOf(CLOUDKIZ, '2027-02-27');

@@ -14,8 +14,18 @@ import { KEY } from './states.ts';
 import { home } from './ui.ts';
 import { type Key, text } from './wording.ts';
 
+// A search of Google Flights for a festival's stay, from home: the day it flies out and the day it flies back, the
+// token of the search that compares every airport it flies to (ui.ts flightsUrl), and each airport's own.
+export interface Search {
+  readonly out: string;
+  readonly back: string;
+  readonly token: string;
+  readonly airports: ReadonlyMap<string, string>; // each airport's token, by its code
+}
+
 // A festival as every card has it: its row with the airports it can fly to (options) and the best fare of theirs for
-// its weekend (fares.ts best), the best-known names on its
+// its weekend (fares.ts best), the search of its stay's flights while it is still to fly to (event_searches: none
+// once the day it flies out on has passed, nor for one at home, cancelled or no longer listed), the best-known names on its
 // line-up, its genres (event_stats: its description's and its kizomba-world tags), what its card says of its price
 // today (passes.tsx) and the trip: the card's pass plus the flight in the visitor's currency, null when either is
 // unknown or the pass has no price today; once its weekend's Friday-to-Monday return has left (begun, fares.ts
@@ -27,7 +37,8 @@ export type Festival = Omit<EventRow, 'features'> & {
   readonly goers: readonly Goer[];
   readonly headliners: readonly { readonly id: number; readonly name: string }[];
   readonly styles: ReadonlySet<Key<'genre'>>;
-  readonly options: readonly Option[]; // every airport it can fly to, the nearest first, each with its fare for the weekend
+  readonly options: readonly Option[]; // every airport it can fly to, in their order, each with its fare for the weekend
+  readonly search: Search | null;
   readonly fare: Fare | null;
   readonly price: PriceLine;
   readonly trip: number | null;
@@ -57,7 +68,8 @@ function details() {
       [KEY.role.TEACHER, KEY.role.DJ],
     ))
       heads.set(r.event_id, [...(heads.get(r.event_id) ?? []), { id: r.id, name: r.display_name }]);
-    // each festival's airports, the nearest first, with the fare and the last search of its weekend; home is none
+    // each festival's airports, in their order (event_airports rank: the one its search compares them in), with the
+    // fare and the last search of its weekend; home is none
     const options = new Map<number, Option[]>();
     for (const r of q(
       {
@@ -84,7 +96,7 @@ function details() {
         LEFT JOIN fares f ON f.airport = ea.airport AND f.depart = e.weekend_friday
         LEFT JOIN fare_searches s ON s.airport = ea.airport AND s.depart = e.weekend_friday
         LEFT JOIN fare_transfers t ON t.airport = ea.airport AND t.depart = e.weekend_friday
-      WHERE a.home = 0 ORDER BY ea.event_id, ea.km, ea.airport`,
+      WHERE a.home = 0 ORDER BY ea.event_id, ea.rank`,
     )) {
       const { event_id, price, back, stops_out, stops_back, resold, fetched, standing, ...rest } = r;
       const { transfer_price, transfer_airlines, ...at } = rest;
@@ -111,8 +123,36 @@ function details() {
   }
   return cache;
 }
+// The searches the site links to on the visitor's day, by festival: read again on a new day, as a search is linked
+// through the day it flies out on.
+let linked: { day: string; searches: ReadonlyMap<number, Search> } | undefined;
+function searches(): ReadonlyMap<number, Search> {
+  const day = freshDay();
+  if (linked?.day !== day) {
+    const airports = new Map<number, Map<string, string>>();
+    for (const a of q(
+      { event_id: num, airport: str, token: str },
+      sql`SELECT event_id, airport, token FROM airport_searches`,
+    ))
+      airports.set(a.event_id, (airports.get(a.event_id) ?? new Map<string, string>()).set(a.airport, a.token));
+    linked = {
+      day,
+      searches: new Map(
+        q(
+          { event_id: num, out_day: str, back_day: str, token: str },
+          sql`SELECT event_id, out_day, back_day, token FROM event_searches`,
+        ).map((s) => [
+          s.event_id,
+          { out: s.out_day, back: s.back_day, token: s.token, airports: airports.get(s.event_id) ?? new Map() },
+        ]),
+      ),
+    };
+  }
+  return linked.searches;
+}
 export function withDetails(rows: readonly EventRow[]): Festival[] {
   const { heads, options, promos } = details();
+  const sought = searches();
   return rows.map((e) => {
     const flies = options.get(e.id) ?? [];
     const fare = fareOf(e, home().code, flies),
@@ -127,6 +167,7 @@ export function withDetails(rows: readonly EventRow[]): Festival[] {
       headliners: heads.get(e.id) ?? [],
       styles: new Set(e.genres),
       options: flies,
+      search: sought.get(e.id) ?? null,
       fare,
       price,
       trip: tripOf('now' in price ? price.now.tier : null, fare, { convert, rounded }, begun),

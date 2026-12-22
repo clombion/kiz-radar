@@ -7,9 +7,9 @@ import { createMemo, createSignal, flush, For, Show } from 'solid-js';
 import { type Classes, own } from './bits.ts';
 import { today } from './days.ts';
 import { cardDetails, traitItems } from './details.tsx';
-import { cardUnpricedSaid, type Fare, resoldSaid } from './fares.ts';
+import { cardUnpricedSaid, type Fare } from './fares.ts';
 import { type Festival, styleLine } from './festivals.ts';
-import { flightsButton } from './flights.tsx';
+import { flightsButton, sought } from './flights.tsx';
 import { artistHint } from './hints.ts';
 import { TRAITS } from './icons.ts';
 import { away, nowTag } from './marks.tsx';
@@ -49,23 +49,30 @@ function dateBox(start: string, end: string): JSX.Element {
 // a festival with a fare, so with a weekend: the fare its best airport's (fares.ts best)
 type Flown = Festival & { readonly depart: string; readonly fare: Extract<Fare, { readonly home: false }> };
 const flown = (e: Festival): e is Flown => e.depart !== null && e.fare !== null && !e.fare.home;
-const flightLink = (e: Flown, words: string) => (
-  <a
-    href={flightsUrl(e.fare.airport, e.depart, e.fare.back)}
-    target="_blank"
-    rel="noopener"
-    title={`Friday to Monday return from ${home().city}${e.fare.resold === null ? '' : ` (${resoldSaid(e.fare.resold)})`}; check it on Google Flights`}
-  >
-    {words}
-  </a>
-);
+// " · Compare flights ↗": the search of Google Flights for the festival's stay, to every airport it flies to, while
+// it has one (Festival search); read out with the festival's name and where it leads. Its separator ends the line
+// before it, never starts one.
+const compare = (e: Festival): JSX.Element =>
+  sought(e)
+    ? [
+        '\u00a0· ',
+        <a class="compare" href={flightsUrl(e.search.token)} target="_blank" rel="noopener" onClick={own()}>
+          Compare flights
+          <span class="visually-hidden">{` to ${e.title}, on Google Flights, new tab`}</span>
+          {away()}
+        </a>,
+      ]
+    : null;
 // where the flight lands, and how far on the festival is: " to Aberdeen, then 199 km"
 const after = (e: Flown): string[] => [` to ${e.fare.airport_city}`, e.fare.km > 30 ? `, then ${e.fare.km} km` : ''];
-// every airport the festival can fly to, behind a button, while its flight is still to take
-const options = (e: Festival): JSX.Element =>
-  e.options.length > 0 && !e.begun && e.phase === KEY.phase.AHEAD && e.fare?.home !== true
-    ? [' · ', flightsButton(e, today)]
-    : null;
+// the search of its stay's flights, and every airport the festival can fly to, behind a button, while its weekend's
+// flight is still to take; a separator ends the line before it
+const options = (e: Festival): JSX.Element => [
+  compare(e),
+  sought(e) && e.options.length > 0 && !e.begun && e.phase === KEY.phase.AHEAD
+    ? ['\u00a0· ', flightsButton(e, today)]
+    : null,
+];
 const cheap = (e: Flown) => within(e.fare.price, 'flight', 'cheap');
 // a line of the flight, muted: why there is no price for it
 const unpriced = (words: string | null, more: JSX.Element = null) => (
@@ -98,18 +105,18 @@ export function flightLine(e: Festival): FlightLine {
       e.airport === null || e.airport === '' || first === undefined ? tooFarSaid() : cardUnpricedSaid([first, ...rest]),
   };
 }
-// "✈ ~5 150 kr to Brussels, then 104 km · Flights · 3": a Fri→Mon return from home to the best of the festival's
-// airports (fares.ts best), and how far the festival is from it; the price links to Google Flights for that weekend,
-// and Flights lists every airport it can fly to.
+// "✈ ~5 150 kr to Brussels, then 104 km · Compare flights ↗ · Flights · 3": a Fri→Mon return from home to the best of
+// the festival's airports (fares.ts best), and how far the festival is from it; Compare flights searches Google Flights
+// for its stay, through the day it flies out on, and Flights lists every airport it can fly to.
 function flight(e: Festival): JSX.Element {
   const line = flightLine(e);
-  if (line.kind === 'left') return unpriced(line.words);
+  if (line.kind === 'left') return unpriced(line.words, compare(e));
   if (line.kind === 'unpriced') return unpriced(`✈ ${line.words}`, options(e));
   if (line.kind === 'home') return <p class={['flight', 'easy']}>{`In ${home().city}, no flight needed`}</p>;
   return (
     <p class={['flight', cheap(line.e) && 'easy']}>
       {'✈ '}
-      {flightLink(line.e, money(line.e.fare.price, 'EUR', { approx: true }))}
+      <strong>{money(line.e.fare.price, 'EUR', { approx: true })}</strong>
       {after(line.e)}
       {options(line.e)}
     </p>
@@ -125,7 +132,7 @@ const STARTED = `${ALREADY_STARTED}, no flight priced`;
 //   Cost ~4 130 kr, without accommodation · price goes up 15 Dec
 //   1 670 kr full pass + ~2 460 kr flight to Stockholm, then 37 km
 // and once the festival is on, the pass alone: "1 240 kr full pass · already started, no flight priced".
-// The pass opens the passes quick view; the flight opens Google Flights. With only one of the two, that one alone.
+// The pass opens the passes quick view. With only one of the two, that one alone.
 // Without a price, why (price_status, in the words of pipeline/states.py): a link to the ticket page or to the
 // passes when its state renders as one.
 // a card's price is a button to the passes view, which opens over the page
@@ -190,9 +197,9 @@ function prices(e: Festival): JSX.Element {
         `no flight, in ${home().city}`
       ) : (
         <>
-          <span class={cheap(e) ? 'easy' : undefined}>
-            {flightLink(e, `${money(e.fare.price, 'EUR', { approx: true })} flight`)}
-          </span>
+          <strong class={cheap(e) ? 'easy' : undefined}>
+            {`${money(e.fare.price, 'EUR', { approx: true })} flight`}
+          </strong>
           {after(e)}
         </>
       )}

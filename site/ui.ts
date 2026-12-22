@@ -1,4 +1,4 @@
-// Formatting helpers shared by the views: dates, countries, flight links, the home city.
+// Formatting helpers shared by the views: dates, countries, the links to a search of Google Flights, the home city.
 import { today } from './days.ts';
 import { q, site, sql } from './db.ts';
 import { MEDIA } from './media.ts';
@@ -47,6 +47,10 @@ export const dayMonth = (iso: string) => DM.format(asDay(iso)); // 23 Oct
 export const dayYear = (iso: string) => DY.format(asDay(iso)); // 23 Oct 2026
 export const monthYear = (iso: string) => MY.format(asDay(iso)); // October 2026
 export const weekDay = (iso: string) => WD.format(asDay(iso)).replace(',', ''); // Thu 19 Nov
+// the days of a stay, each way on one line: "out Thu 28 Jan, back Mon 1 Feb"
+const unbroken = (words: string): string => words.replaceAll(' ', '\u00a0');
+export const stayDays = (out: string, back: string): string =>
+  `${unbroken(`out ${weekDay(out)}`)}, ${unbroken(`back ${weekDay(back)}`)}`;
 export const monthShort = (iso: string) => MS.format(asDay(iso)); // Nov
 // " 2027" for a day of another year than the visitor's, '' for one of theirs
 export const otherYear = (iso: string): string =>
@@ -66,7 +70,7 @@ export function dayRange(start: string, end: string): string {
 // Flights leave from the home airport (the one pipeline/airports.csv marks home).
 export const home = () => site().home;
 
-export function flightsUrl(airport: string, depart: string, ret: string): string {
-  const qs = `Flights from ${home().code} to ${airport} on ${depart} through ${ret}`;
-  return `https://www.google.com/travel/flights?q=${encodeURIComponent(qs)}&curr=${currency}`;
-}
+// A search of Google Flights by its token, which holds its days and its airports (pipeline/flight_link.py; the build
+// writes each festival's, event_searches), priced in the visitor's currency.
+export const flightsUrl = (token: string): string =>
+  `https://www.google.com/travel/flights?tfs=${token}&curr=${currency}`;

@@ -294,7 +294,7 @@ export function newAirport(
 
 // The token flies() plants for a festival's search of Google Flights to the airports given, in their order: not one
 // Google reads, but one no other search has, for a test to find in a link's address.
-const searchToken = (event: number, airports: readonly string[]): string =>
+export const searchToken = (event: number, airports: readonly string[]): string =>
   `festival-${event}-to-${airports.join('-')}`;
 
 // a festival's searches, with its airports' own, taken out: those of other airports, or of other days

@@ -8,15 +8,16 @@
 // reseller's, flown by Widerøe. Prague GOLD's has no flight at any of the three. Prague Kwanza's has Glasgow asked with
 // no answer, Edinburgh's flights with no price, and no flight to Aberdeen. Every search that said one ran on 30
 // October; the build writes a weekend to come never searched as not asked, with no time. Albania's is near Glasgow's
-// airport, and flies to none.
+// airport, and flies to none. Each of the six has the searches of Google Flights the build writes for its stay: one
+// that compares its three airports, and each airport's own (planted.ts searchToken).
 import { expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { eventOnMapHref, festivalsHref } from '../../site/routes.ts';
 import { KEY } from '../../site/states.ts';
 import { startSite } from './app.ts';
 import { ALBANIA, CLOUDKIZ, GLASGOW, HOT_ICE, KUOF, KWANZA, PRAGUE_GOLD, titleOf } from './community.fixture.ts';
-import { flies, fliesToNone, homeOf, newAirport, type Searched, unpriced, weekend } from './planted.ts';
-import { cardTitled, mapCardOf, said, shownDialog } from './seen.ts';
+import { flies, fliesToNone, homeOf, newAirport, type Searched, searchToken, unpriced, weekend } from './planted.ts';
+import { cardTitled, heard, mapCardOf, said, shownDialog } from './seen.ts';
 
 const AIRPORTS = ['GLA', 'EDI', 'ABZ'];
 const AT = '2026-10-30T06:00:00+00:00';
@@ -75,8 +76,19 @@ const app = await startSite({
   },
 });
 
-// a festival's card, opened on the map
-const cardOf = async (id: number) => await mapCardOf(app, id);
+// a festival's card, opened on the map, on the day given or else the start's
+const cardOf = async (id: number, day?: `${number}-${number}-${number}`) => await mapCardOf(app, id, day);
+// a search of Google Flights by its token, as a link's address has it: the search page, the token, and the visitor's
+// currency
+const searchOf = (token: string) => ['www.google.com', '/travel/flights', `?tfs=${token}&curr=NOK`];
+// where a link leads, in the same parts; none of a link the page has not
+function leadsTo(link: { readonly href: string } | null | undefined): string[] | null {
+  if (link == null) return null;
+  const { host, pathname, search } = new URL(link.href);
+  return [host, pathname, search];
+}
+// the link of a card to the search of its stay's flights; none when the card has none
+const compareOf = (card: Element) => card.querySelector<HTMLAnchorElement>('a.compare');
 // a card's Flights button; a card without one is an error
 function flightsButton(card: Element): HTMLButtonElement {
   const button = card.querySelector<HTMLButtonElement>('.flights-btn');
@@ -108,11 +120,35 @@ async function escaped(): Promise<void> {
 
 test('a festival’s card flies to the airport near it with the best fare, not the nearest, and counts them all', async () => {
   expect(said((await cardOf(GLASGOW)).querySelector('.flight'))).toMatch(
-    /^✈ ~1 \d{3} kr to Aberdeen, then 199 km · Flights · 3$/u,
+    /^✈ ~1 \d{3} kr to Aberdeen, then 199 km · Compare flights ↗ · Flights · 3$/u,
   );
 });
 
-test('Flights lists every airport with its distance, fare, stops and last check, the card’s marked, as a dialog', async () => {
+test('a card links to the search of its stay’s flights to all its airports, and its fare is no link', async () => {
+  const card = await cardOf(GLASGOW);
+  const link = compareOf(card);
+  expect(leadsTo(link)).toEqual(searchOf(searchToken(GLASGOW, AIRPORTS)));
+  expect([link?.target, link?.rel]).toEqual(['_blank', 'noopener']);
+  expect(said(link)).toBe('Compare flights ↗');
+  // read out with the festival and where it leads, the arrow left unsaid
+  expect(heard(link)).toBe(`Compare flights to ${titleOf(GLASGOW)}, on Google Flights, new tab ↗`);
+  expect(link?.querySelector('[aria-hidden="true"]')?.textContent).toBe(' ↗');
+  // the fare is of the weekend's Friday to Monday, not of the stay the link searches: it links to nothing
+  expect([...card.querySelectorAll('.flight a')]).toEqual([link]);
+  // a card with no fare links to the search all the same
+  expect(leadsTo(compareOf(await cardOf(KUOF)))).toEqual(searchOf(searchToken(KUOF, AIRPORTS)));
+});
+
+test('a card links to the search through the day its stay flies out on, and no more after', async () => {
+  // Glasgow's starts on Friday 6 November
+  expect(leadsTo(compareOf(await cardOf(GLASGOW, '2026-11-05')))).toEqual(searchOf(searchToken(GLASGOW, AIRPORTS)));
+  const leaving = await cardOf(GLASGOW, '2026-11-06');
+  expect(said(leaving.querySelector('.flight'))).toBe('✈ already started, no flight priced · Compare flights ↗');
+  expect(leadsTo(compareOf(leaving))).toEqual(searchOf(searchToken(GLASGOW, AIRPORTS)));
+  expect(compareOf(await cardOf(GLASGOW, '2026-11-07'))).toBeNull();
+});
+
+test('Flights says the stay and lists every airport with its distance, fare, stops, last check and search, the card’s marked, as a dialog', async () => {
   // on the Festivals page, as the dialog is the same wherever its card is; Escape over the map is the next test's
   await app.open(festivalsHref({ country: 'GB', reach: 'any' }));
   const opener = flightsButton(cardTitled(titleOf(GLASGOW)));
@@ -124,6 +160,15 @@ test('Flights lists every airport with its distance, fare, stops and last check,
   opener.click();
   const dialog = shownDialog('.peek-close');
   expect(said(dialog.querySelector('#flights-title'))).toBe(`Flights to ${titleOf(GLASGOW)}`);
+  // out on its first day, Friday 6 November, and back the day after its last, each way unbroken and the separator
+  // kept at the end of the line before it
+  const sub = dialog.querySelector('.peek-head .sub');
+  expect(said(sub)).toBe(`From ${home} · out Fri 6 Nov, back Tue 10 Nov`);
+  expect(sub?.textContent).toBe(`From ${home}\u00a0· out\u00a0Fri\u00a06\u00a0Nov, back\u00a0Tue\u00a010\u00a0Nov`);
+  // over the airports, the search that compares them all, in their order
+  const all = dialog.querySelector<HTMLAnchorElement>('.flight-all a');
+  expect([said(all), all?.target]).toEqual(['Compare all 3 airports on Google Flights ↗', '_blank']);
+  expect(leadsTo(all)).toEqual(searchOf(searchToken(GLASGOW, AIRPORTS)));
   expect(dialog.contains(document.activeElement)).toBe(true); // the focus is in the dialog
   const rows = [...dialog.querySelectorAll('.peek-flights li')];
   expect(rows.map((r) => said(r.querySelector('.flight-where')))).toEqual([
@@ -146,10 +191,12 @@ test('Flights lists every airport with its distance, fare, stops and last check,
     null,
     null,
   ]);
-  // a link to Google Flights for each airport with a fare, for its own weekend
-  const links = rows.map((r) => r.querySelector<HTMLAnchorElement>('.flight-fare a')?.href ?? null);
-  expect(links.map((l) => l !== null)).toEqual([true, false, true]);
-  expect(decodeURIComponent(links[2] ?? '')).toContain('to ABZ on 2026-11-06 through 2026-11-09');
+  // each airport's own search for the stay, whether it has a fare or not; no fare is a link
+  const links = rows.map((r) => r.querySelector<HTMLAnchorElement>('.flight-link a'));
+  expect(links.map((l) => [said(l), leadsTo(l)])).toEqual(
+    AIRPORTS.map((code) => [`Flights to ${code} ↗`, searchOf(searchToken(GLASGOW, [code]))]),
+  );
+  expect(dialog.querySelectorAll('.flight-fare a, .flight-transfer a')).toHaveLength(0);
   // Escape closes it, its history entry with it, and the focus goes back to the button
   await escaped();
   expect(dialog.open).toBe(false);
@@ -171,7 +218,9 @@ test('Escape closes Flights over the map and leaves its festival picked, the foc
 });
 
 test('an airport not searched yet has no flight price yet, and with none priced the card flies nowhere', async () => {
-  expect(said((await cardOf(KUOF)).querySelector('.flight'))).toBe('✈ no flight price yet · Flights · 3');
+  expect(said((await cardOf(KUOF)).querySelector('.flight'))).toBe(
+    '✈ no flight price yet · Compare flights ↗ · Flights · 3',
+  );
   const dialog = await flightsOf(KUOF);
   expect(fares(dialog)).toEqual(['no flight price yet', 'no flight price yet', 'no flight price yet']);
   expect(linesUnder(dialog)).toEqual(['11 km from Oslo', '55 km from Oslo', '199 km from Oslo']); // no check
@@ -183,7 +232,9 @@ test('an airport whose flights Google gives no price for says so, and is not tak
 });
 
 test('a card says there is no flight only when none of its airports has one that weekend', async () => {
-  expect(said((await cardOf(PRAGUE_GOLD)).querySelector('.flight'))).toBe('✈ no flight that weekend · Flights · 3');
+  expect(said((await cardOf(PRAGUE_GOLD)).querySelector('.flight'))).toBe(
+    '✈ no flight that weekend · Compare flights ↗ · Flights · 3',
+  );
   expect(fares(await flightsOf(PRAGUE_GOLD))).toEqual([
     'no flight that weekend',
     'no flight that weekend',
@@ -195,10 +246,13 @@ test('a card of a festival near an airport that flies to none says it is too far
   const card = await cardOf(ALBANIA);
   expect(said(card.querySelector('.flight'))).toBe(`✈ too far from ${home} for our flight prices`);
   expect(card.querySelector('.flights-btn')).toBeNull();
+  expect(compareOf(card)).toBeNull();
 });
 
 test('an airport asked with no answer has no flight price yet, as does a card with one', async () => {
-  expect(said((await cardOf(KWANZA)).querySelector('.flight'))).toBe('✈ no flight price yet · Flights · 3');
+  expect(said((await cardOf(KWANZA)).querySelector('.flight'))).toBe(
+    '✈ no flight price yet · Compare flights ↗ · Flights · 3',
+  );
   const dialog = await flightsOf(KWANZA);
   expect(fares(dialog)).toEqual(['no flight price yet', 'no price found', 'no flight that weekend']);
   // checked by no search: none said a standing
@@ -211,7 +265,7 @@ test('an airport asked with no answer has no flight price yet, as does a card wi
 
 test('a reseller’s price says so, and that it is likely cheaper from the airlines flying it', async () => {
   const [gla, , abz] = fares(await flightsOf(CLOUDKIZ));
-  expect(abz).toMatch(/^~1 \d{3} kr · reseller’s price, likely cheaper from Widerøe · Google Flights ↗$/u);
-  expect(gla).toMatch(/^~2 \d{3} kr · Google Flights ↗$/u);
+  expect(abz).toMatch(/^~1 \d{3} kr · reseller’s price, likely cheaper from Widerøe$/u);
+  expect(gla).toMatch(/^~2 \d{3} kr$/u);
   expect(gla).not.toContain('reseller');
 });

@@ -45,19 +45,28 @@ too): the cheapest of the airports within 100 km (`FAR_KM`), the nearer at one p
 by more than €40 (`WORTH_EUR`, in euros as the fares are, about the train or bus on and the time); with no fare within
 100 km, the cheapest of the others. With no fare at any of them, the card says "✈ no flight that weekend" when every one
 stands at no flight, else "✈ no flight price yet"; a festival that flies to no airport (its city not served, or none of
-its decided airports in the data) says "✈ too far from Bergen for our flight prices". "Flights · 3" after the flight
-opens them all over the page (a dialog: Escape, × or a tap outside closes it, and the focus goes back to the button):
-each airport, how far it is from the festival, its fare (or, by its standing, "no flight price yet" when it is not
-searched yet or its searches taught nothing, "no flight that weekend", or "no price found" when it lists flights with
-none; a reseller's price says so, and that it is likely cheaper from the airlines flying it), its stops each way known
-("direct out", "1 stop out": Google's price is the return's, its stops the way out's; a reseller's "1 stop out, direct
-back"; "stops not known"), when the search that says it was made, a reseller's cheaper trip on separate tickets under it
-("self-transfer, separate tickets · reseller's price, likely cheaper from Norwegian Air Shuttle and easyJet"), never the
-card's, and a link to Google Flights; the card's marked "on the card". Opening a card shows the full line-up, the other
-highlights, the venue and the organisers. A festival in Bergen needs no flight; its card says so. A festival on now has
-a small "On now" tag before its place (and before its name in the Friends lists and a person's plans), as a community's
-trip under way has "Now"; once its weekend's flight has left, its cost leaves the flight out: "1 240 kr full pass ·
-already started, no flight priced".
+its decided airports in the data) says "✈ too far from Bergen for our flight prices". The fare is the weekend's
+Friday-to-Monday return, and links to nothing. After it, "Compare flights ↗" opens Google Flights' search for the
+festival's stay, to all its airports at once: out on its first day, back on its last when it ends before noon (a last
+night that ran on) and the day after otherwise, one night at least (`stay` in `pipeline/airports.py`). The build writes
+the search (`pipeline/flight_link.py`, `event_searches` in the site database), so the link is of the festival's own days
+and airports; it stays through the day the stay flies out on, on a card that says its flight has left too, and a
+festival at home, cancelled or no longer listed has none. "Flights · 3" after it opens the airports over the page (a
+dialog: Escape, × or a tap outside closes it, and the focus goes back to the button). Under its title, the stay ("From
+Bergen · out Thu 28 Jan, back Tue 2 Feb"), then "Compare all 3 airports on Google Flights ↗", the card's search (with
+one airport, "Flights to Oslo Airport on Google Flights ↗"), then each airport, in the order the search compares them
+(the city's decision's, else the nearest first): how far it is from the festival, its fare (or, by its standing, "no
+flight price yet" when it is not searched yet or its searches taught nothing, "no flight that weekend", or "no price
+found" when it lists flights with none; a reseller's price says so, and that it is likely cheaper from the airlines
+flying it), its stops each way known ("direct out", "1 stop out": Google's price is the return's, its stops the way
+out's; a reseller's "1 stop out, direct back"; "stops not known"), when the search that says it was made, a reseller's
+cheaper trip on separate tickets under it ("self-transfer, separate tickets · reseller's price, likely cheaper from
+Norwegian Air Shuttle and easyJet"), never the card's, and its own search for the stay ("Flights to ORY ↗"), whether it
+has a fare or not; the card's marked "on the card". Opening a card shows the full line-up, the other highlights, the
+venue and the organisers. A festival in Bergen needs no flight; its card says so. A festival on now has a small "On now"
+tag before its place (and before its name in the Friends lists and a person's plans), as a community's trip under way
+has "Now"; once its weekend's flight has left, its cost leaves the flight out: "1 240 kr full pass · already started, no
+flight priced".
 
 Which pass a card prices is the pipeline's choice (the per-person full pass; at a festival of several dance styles its
 Kizomba full pass when it sells one; else a package with a hotel for one); its price on the day is the browser's, from

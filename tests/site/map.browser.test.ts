@@ -118,7 +118,7 @@ async function whyNoFare(key: string, day: Day): Promise<string | undefined> {
   await app.open(cityOnMapHref(key), day);
   return said(document.querySelector('main .panel-cards .festival-card .flight'))
     ?.replace(/^✈ /u, '')
-    .replace(/ · Flights · \d+$/u, '');
+    .replace(/ · Compare flights ↗(?: · Flights · \d+)?$/u, '');
 }
 
 test('the legend of fares names each bubble with none the way its card says why', async () => {

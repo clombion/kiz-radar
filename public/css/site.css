@@ -432,9 +432,6 @@ button {
   font-size: 0.88rem;
   color: var(--muted);
 }
-.flight a {
-  color: var(--muted);
-}
 .datebox {
   border: 1px solid var(--text);
   border-radius: 6px;
@@ -928,11 +925,16 @@ a.artist:focus-visible {
 .festival-card button.link:hover {
   text-decoration: underline;
 }
-.festival-card .flight a {
+.festival-card .flight strong {
   font-weight: 700;
 }
-.festival-card .flight.easy a {
+.festival-card .flight.easy strong {
   color: var(--good);
+}
+/* the search of a festival's flights, with the card's buttons */
+.festival-card a.compare {
+  font-weight: 600;
+  white-space: nowrap;
 }
 .festival-card .actions button.link::after {
   content: " ▾";
@@ -2865,6 +2867,14 @@ html:has(dialog.peek[open]) {
 .flight-fare {
   font-size: 0.95rem;
 }
+/* the search that compares every airport, over them, and each airport's own under its fare */
+.flight-all {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+}
+.flight-link {
+  font-size: 0.95rem;
+}
 /* a cheaper trip on separate tickets, under the airport's fare */
 .flight-transfer {
   font-size: 0.9rem;
@@ -3091,11 +3101,10 @@ html:has(dialog.peek[open]) {
   font-size: 0.88rem;
   color: var(--muted);
 }
-.festival-card .cost-parts a {
-  color: var(--muted);
+.festival-card .cost-parts strong {
   font-weight: 600;
 }
-.festival-card .cost-parts .easy a {
+.festival-card .cost-parts strong.easy {
   color: var(--good);
 }
 .pass-btn {
