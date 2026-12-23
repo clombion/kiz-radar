@@ -10,8 +10,8 @@ Every data point and every state it can be in; why the world is closed is in [St
 | -- | -- | -- |
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
 | **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `not_a_number`, `duplicate_key`, `address_elsewhere` | tickets_reading |
-| **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable`, `no_verdict` | tickets_repair |
-| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `hosts_taken`, `too_long`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `closed_matches`, `festivals_misstated`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
+| **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable`, `no_verdict`, `disputed` | tickets_repair |
+| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `hosts_taken`, `too_long`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `closed_matches`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
 | **repair_change**, each change a candidate recipe makes that the person accepting it sees | `ticket_changed`, `money_unread`, `tickets_gone`, `new_tickets`, `keys_all_new`, `lists_none`, `setting_changed`, `new_site` | tickets_repair.check |
 | **unreadable**, a ticket site no recipe can read, by why | `human_check`, `visitor_currency`, `price_images`, `no_ticket_ids` | the repair answer |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
@@ -85,7 +85,8 @@ Every data point and every state it can be in; why the world is closed is in [St
 | repair · `refused` | kept | — | — | the check refused a draft; a repair that waits for a person still waits |
 | repair · `rejected` | kept | — | — | a person refused the repair that waited for them, or its live reads failed the check as they accepted it |
 | repair · `unreadable` | waits | — | admin: write the site's claim, or refuse it (tickets recipe refuse) | the answer is that no recipe can read the site, with words of its pages that show why |
-| repair · `no_verdict` | kept | — | — | a model was asked and paid for, and no draft it gave could be checked: it gave none, or the pages kept cannot answer it |
+| repair · `no_verdict` | kept | — | — | models were asked and paid for, and no draft could be checked: none was given, a page was not read by two of them, the part of the pages to draft from was not found, or the pages kept cannot answer the draft |
+| repair · `disputed` | kept | — | — | no two of the models asked say the same of what a page shows, so nothing was drafted |
 | repair_refusal · `invalid` | kept | — | — | its record refuses the candidate recipe |
 | repair_refusal · `other_site` | kept | — | — | it names another site than the recipe it repairs |
 | repair_refusal · `hosts_dropped` | kept | — | — | it leaves out a host of the recipe it repairs |
@@ -96,8 +97,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | repair_refusal · `sold_out_dropped` | kept | — | — | it drops the sold-out field of the recipe it repairs |
 | repair_refusal · `symbols_changed` | kept | — | — | it settles currency symbols otherwise than the recipe it repairs, where no read failed on one |
 | repair_refusal · `closed_matches` | kept | — | — | its closed pattern matches the text of a page that has tickets |
-| repair_refusal · `festivals_misstated` | kept | — | — | its drafter does not state the tickets of each festival shown, or states those of one with no page kept |
-| repair_refusal · `disagrees` | kept | — | — | it reads a ticket otherwise than its drafter says the page shows it |
+| repair_refusal · `disagrees` | kept | — | — | it reads a page otherwise than the page is stated to show |
 | repair_refusal · `quote_absent` | kept | — | — | an unreadable answer's words are on none of the site's pages |
 | repair_refusal · `person` | kept | — | — | a person refused it |
 | repair_change · `ticket_changed` | kept | — | — | a ticket reads otherwise than in its latest read |
@@ -300,9 +300,9 @@ Every data point and every state it can be in; why the world is closed is in [St
 | claim · `applied` | kept | — | — | the highest claim on its subject: it decides it |
 | claim · `overridden` | kept | — | — | another claim on its subject comes first: a higher source, or a later one |
 | claim · `orphaned` | waits | — | admin: point it at the key the artist has now | it names a key no mention produces any more (a re-extraction respelled it): ignored until re-pointed |
-| model · `claude-fable-5-1` | kept | — | — | the first read's tie-break, when the two models' reads differ |
-| model · `claude-opus-5-5` | kept | — | — | a model of the first read |
-| model · `claude-sonnet-5-5` | kept | — | — | a model of the first read |
+| model · `claude-fable-5-1` | kept | — | — | the tie-break of two models' reads that differ: a first read's, or a ticket page's |
+| model · `claude-opus-5-5` | kept | — | — | a model of the first read and of what a ticket page shows; a recipe's drafter |
+| model · `claude-sonnet-5-5` | kept | — | — | a model of the first read and of what a ticket page shows |
 | model · `claude-haiku-5-5` | kept | — | — | the extraction passes and the merge review |
 | fare_mode · `any` | kept | — | — | any flight, the cheapest first: every festival weekend |
 | fare_mode · `direct` | kept | — | — | direct flights alone: kept from when an airport beside a festival’s nearest was searched so, which says no flight of no weekend (fare_weekends taught) |

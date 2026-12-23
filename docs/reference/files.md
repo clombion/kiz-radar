@@ -44,6 +44,7 @@ one.
 | `pipeline/tickets/drafts/recipe-<site>.json` | `RecipeDraft` | a site's recipe, or that none can read it, as drafted and passed by its check, until it is proposed |
 | `pipeline/tickets/drafts/recipe-<site>.given.json` | `RecipeDraft` | the last draft a model gave of it, passed or not, until one is proposed |
 | `pipeline/tickets/drafts/recipe-<site>.asked.json` | `Drafted` | what a site's draft answers: the hosts of its pages, and the repair prompt, archived |
+| `pipeline/tickets/drafts/recipe-<site>.stated.json` | `Stated` | what the site's pages show, by two models or by an agent, until its repair is proposed |
 | `pipeline/tickets/repairs/<site>.jsonl` | `RepairEntry` | each repair of a site's recipe, or recipe written for a new site, and its outcome, appended to |
 | `pipeline/tickets/proposed/<site>.json` | `PageRecipe`, `ApiRecipe` | a recipe a repair proposed, until a person accepts or refuses it |
 | `pipeline/tickets/snapshots/<id>/<stamp>/snapshot.json` | `Snapshot` | a festival's ticket page as its latest read kept fetched it, beside the files it fetched (never committed) |

@@ -1,6 +1,6 @@
-"""Two models reading the same thing, each without the other's answer, and a third when they differ: how a first read is
-made (pipeline/tickets.py), so that it is no one model's word. Each reader's answer passed its own checks before it is
-here."""
+"""Two models reading the same thing, each without the other's answer, and a third when they differ: how a first read
+(pipeline/tickets.py) and the statement of what a ticket page shows (pipeline/tickets_statement.py) are made, so that
+neither is one model's word. Each reader's answer passed its own checks before it is here."""
 
 from collections.abc import Callable, Mapping
 from typing import NamedTuple

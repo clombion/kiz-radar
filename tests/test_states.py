@@ -264,16 +264,24 @@ LITERALS = {
     frozenset({'address', 'html'}),  # where a recipe's widget finds its event id, records.Widget
     frozenset({'fr', 'es', 'pt'}),  # kizomba-world's translations
     frozenset({'extract', 'rooms_genres', 'prices'}),  # the extraction passes, prompt.PassName
-    frozenset({'first_read', 'merge_review', 'recipe_repair'}),  # the prompts that are no pass, prompt.Name
+    # the prompts that are no pass, prompt.Name
+    frozenset({'first_read', 'merge_review', 'page_statement', 'recipe_repair'}),
     frozenset(
         {'agent', 'admin'}
     ),  # who makes a repair's candidate besides a model, or accepts or refuses it, records.Maker
     frozenset({'page'}),  # what a drafted site's answer is, by its kind, records.RecipeDraft
     frozenset({'api'}),
     frozenset({'unreadable'}),
-    frozenset({'not_shown'}),  # a drafter's word that the page shows no such thing, records.NotShown
-    # what a drafter states of a ticket, records.Disagrees
-    frozenset({'ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out'}),
+    frozenset({'not_shown'}),  # a drafter's or a reader's word that the page shows no such thing, records.NotShown
+    frozenset({'tickets'}),  # what a page is stated to show, by its kind, records.PageShows
+    frozenset({'closed'}),
+    frozenset({'nothing_listed'}),
+    frozenset({'agent'}),  # who states a page when no two models do, records.ByAgent
+    frozenset({'tickets', 'closed', 'nothing_listed'}),  # and what a read says of it, tickets_repair.shows
+    # what is stated of a ticket, tickets_repair.Field, and of a page as well, records.Disagrees
+    frozenset({'name', 'price', 'fee', 'pays', 'second', 'sold_out'}),
+    frozenset({'shows', 'ticket'}),
+    frozenset({'shows', 'ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out'}),
     frozenset({'always', 'broken'}),  # when a page read live is kept, tickets_replay.Keep
     frozenset({'fee', 'alt_amount'}),  # a row's numbers that may be absent, records.NotANumber
     # a ticket row's fields, records.RowField, and its two currencies, records.SymbolUnsettled

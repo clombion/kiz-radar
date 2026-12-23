@@ -75,7 +75,7 @@ type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 JSON: TypeAdapter[Json] = TypeAdapter(Json)  # any JSON text, as its value
 
 type PassName = Literal['extract', 'rooms_genres', 'prices']  # the extraction passes (pipeline/prompt.py)
-type Name = PassName | Literal['first_read', 'merge_review', 'recipe_repair']  # every prompt, by name
+type Name = PassName | Literal['first_read', 'merge_review', 'page_statement', 'recipe_repair']  # every prompt
 
 DIGITS = 16  # a hash (a prompt's, the links a search was of) is the first DIGITS hex digits of a SHA-256
 SHORT = 8  # a recipe's version names its file by this many
@@ -1125,7 +1125,7 @@ class Money(Record):
     currency: Currency
 
 
-type NotShown = Literal['not_shown']  # a drafter's word that the page shows no such thing
+type NotShown = Literal['not_shown']  # a reader's or a drafter's word that the page shows no such thing
 
 
 def find_kind(value: object) -> str | None:
@@ -1149,44 +1149,114 @@ type GivenApiFind = Annotated[
 ]
 
 
-class SeenTicket(Record):
-    """A ticket as the drafter sees it on the page, not as the recipe reads it: what the recipe is held to."""
+class StatedTicket(Record):
+    """A ticket as the page's text shows it."""
 
-    name: Text = Field(description='Its name, as the name field is to read it.')
-    price: Text = Field(description='Its price as the page shows it, as the price field is to read it.')
+    name: Copied = Field(
+        description='Its name, copied. A name the page writes in two places, such as a ticket type and its price '
+        "option, is both, joined by ' · '."
+    )
+    price: Copied | NotShown = Field(
+        description='Its price, copied with its currency as the page writes it, and not the total or the fee written '
+        "apart from it; 'not_shown' when the page gives this ticket no price."
+    )
     fee: Positive | NotShown = Field(
-        description="The fee the page says is added to the price, as a number; 'not_shown' when the page shows none "
-        'beside the price: look near the price, where a page also writes the total with its fee.'
+        description="The fee the page says is added to that price, as a number; 'not_shown' when it says of none: look "
+        'near the price, where a page also writes the total with its fee. A fee already in the price is none.'
     )
-    pays: Money = Field(description='What a buyer pays in all, the fee included.')
+    pays: Money | NotShown = Field(
+        description="What a buyer pays in all: the price plus the fee, 0 for a free ticket; 'not_shown' when the page "
+        'gives no price.'
+    )
     second: Money | NotShown = Field(
-        description="The same price in a second currency; 'not_shown' when the page shows none."
+        description="The same price in a second currency; 'not_shown' when the page gives none."
     )
-    sold_out: bool = Field(description='Whether the page shows it as sold out.')
-
-
-class SeenFestival(Record):
-    """The tickets the drafter sees on a festival's page, every one, in the page's order; none when it lists none."""
-
-    event_id: int
-    tickets: tuple[SeenTicket, ...]
-
-
-class RecipeSettings(SiteSettings):
-    """What a drafted recipe says whichever way it reads its tickets, and what its drafter sees on the pages."""
-
-    symbols: tuple[GivenSymbol, ...] = Field(description=SYMBOLS)
-    sees: tuple[SeenFestival, ...] = Field(
-        description='What the drafter sees on the page of each festival shown, once each; the recipe is refused when '
-        'it reads a ticket otherwise.'
+    sold_out: Copied | NotShown = Field(
+        description="The words that say this ticket is sold out, copied; 'not_shown' when the text does not say. That "
+        'is no word that it is on sale: a page may show it by a colour or a line alone, which its text cannot hold.'
     )
 
     @model_validator(mode='after')
-    def seen_once(self) -> Self:
-        ids = [f.event_id for f in self.sees]
-        if twice := sorted({i for i in ids if ids.count(i) > 1}):
-            raise ValueError(f'sees: {", ".join(map(str, twice))} twice')
+    def priced_or_not(self) -> Self:
+        if self.price == 'not_shown' and any(x != 'not_shown' for x in (self.pays, self.fee, self.second)):
+            raise ValueError('a ticket with no price shown has no fee, no second price and nothing a buyer pays')
+        if self.price != 'not_shown' and self.pays == 'not_shown':
+            raise ValueError('a ticket with a price says what a buyer pays')
         return self
+
+
+class TicketsListed(Record):
+    """The page lists tickets."""
+
+    shows: Literal['tickets']
+    tickets: Annotated[tuple[StatedTicket, ...], Field(min_length=1)] = Field(
+        description="Every ticket the page lists for the festival, in the page's order."
+    )
+
+
+class SalesClosed(Record):
+    """The page lists no ticket and says its sales are closed, over or suspended."""
+
+    shows: Literal['closed']
+    quote: Quote = Field(description='Its words that say so, copied.')
+
+
+class NothingListed(Record):
+    """The page lists no ticket and does not say its sales are closed."""
+
+    shows: Literal['nothing_listed']
+
+
+type PageShows = Annotated[TicketsListed | SalesClosed | NothingListed, Discriminator('shows')]
+
+
+class Statement(Contract):
+    """What the text of a festival's ticket page shows. Every field is given: what the text does not show is said to be
+    not shown."""
+
+    page: PageShows
+
+
+class StatementQuestion(Record):
+    """A festival, and the text of its ticket page, to state what it shows."""
+
+    festival: Text
+    text: str
+
+
+def distinct(models: tuple[Model, ...]) -> tuple[Model, ...]:
+    if len(set(models)) < len(models):
+        raise ValueError('each reader is another model')
+    return models
+
+
+# the models that each read a page's text and state the same of it (pipeline/two_readers.py)
+type Readers = Annotated[tuple[Model, ...], Field(min_length=AGREE), AfterValidator(distinct)]
+type ByAgent = Literal['agent']  # an agent's own word, which no other reader confirms
+
+
+class StatedPage(Record):
+    """What a festival's ticket page shows, and whose word it is: of models who agree, none of whom saw another's
+    answer, the recipe or the page's HTML, or an agent's own, which no other reader confirms."""
+
+    event_id: int
+    text: Hash = Field(description="The page's text, by its digest: another text needs another statement.")
+    prompt: Hash = Field(description='The statement prompt it answers (pipeline/prompts/asked/).')
+    by: Readers | ByAgent
+    shows: PageShows
+
+
+class Stated(Record):
+    """What the ticket pages of a site to repair show (tickets/drafts/recipe-<site>.stated.json)."""
+
+    site: SiteName
+    pages: tuple[StatedPage, ...]
+
+
+class RecipeSettings(SiteSettings):
+    """What a drafted recipe says whichever way it reads its tickets."""
+
+    symbols: tuple[GivenSymbol, ...] = Field(description=SYMBOLS)
 
 
 class PageDraft(RecipeSettings):
@@ -1214,9 +1284,9 @@ class NoRecipe(Record):
 
 
 class RecipeDraft(Contract):
-    """What whoever drafts a site's recipe gives, an agent (tickets recipe fill) or a model (its tool): the recipe,
-    and what they see on the pages, or that no recipe can read the site. Every field is given: how each value of a
-    ticket is read, or that the page shows none."""
+    """What whoever drafts a site's recipe gives, an agent (tickets recipe fill) or a model (its tool): the recipe, or
+    that no recipe can read the site. Every field is given: how each value of a ticket is read, or that the page shows
+    none."""
 
     draft: Annotated[PageDraft | ApiDraft | NoRecipe, Discriminator('kind')]
 
@@ -1224,7 +1294,7 @@ class RecipeDraft(Contract):
 def drafted_recipe(draft: PageDraft | ApiDraft) -> PageRecipe | ApiRecipe:
     """The recipe a draft makes, as a recipe's file says it (what is the usual left out); ValidationError when its
     record refuses it."""
-    said: dict[str, object] = draft.model_dump(mode='json', by_alias=True, exclude={'kind', 'sees', 'fields'})
+    said: dict[str, object] = draft.model_dump(mode='json', by_alias=True, exclude={'kind', 'fields'})
     shown = {
         k: f.model_dump(mode='json', by_alias=True) if isinstance(f, Record) else None for k, f in draft.fields.named()
     }
@@ -1233,22 +1303,30 @@ def drafted_recipe(draft: PageDraft | ApiDraft) -> PageRecipe | ApiRecipe:
 
 
 class RepairPage(Record):
-    """A festival's ticket page as its snapshot holds it: the address the browser read, its text, and its rendered
-    HTML."""
+    """The part of a festival's ticket page a draft is made from, as its snapshot holds it (pipeline/tickets_part.py):
+    the address the browser read; the elements around the tickets stated, their opening tags alone, from the outermost;
+    the HTML of the smallest element that holds them all, or of each ticket's when that is too long, None when the page
+    lists none or code did not find it; how many of the tickets that leaves out; what else on the page opens or shows
+    something; the addresses it gives on the site's hosts; and what its scripts say around a ticket."""
 
     url: Url
-    text: str
-    html: str
+    inside: tuple[str, ...]
+    html: str | None
+    left_out: int
+    controls: tuple[str, ...]
+    addresses: tuple[str, ...]
+    scripts: tuple[str, ...]
 
 
 class RepairFestival(Record):
     """A festival on the site, as a repair is asked about it: its page, its latest failed read, the tickets of its
-    latest read with rows, and its page as its snapshot holds it."""
+    latest read with rows, what its page shows, as stated, and the part of the page that shows it."""
 
     event_id: int
     page: Url
     failure: Failed | None
     tickets: tuple[QuestionTicket, ...]
+    stated: PageShows | None
     shown: RepairPage | None
 
 
@@ -1262,12 +1340,11 @@ class RepairQuestion(Record):
 
 
 class Drafted(Record):
-    """A draft's question: the site, the hosts of its pages, the festivals whose pages its drafter was shown, whose
-    tickets it states, and the repair prompt it follows, archived (tickets/drafts/recipe-<site>.asked.json)."""
+    """A draft's question: the site, the hosts of its pages, and the repair prompt it follows, archived
+    (tickets/drafts/recipe-<site>.asked.json)."""
 
     site: SiteName
     hosts: Annotated[tuple[str, ...], Field(min_length=1)]
-    shown: tuple[int, ...]
     prompt: Hash
 
 
@@ -1398,20 +1475,14 @@ class SymbolsChanged(Record):
     refusal: Literal[RepairRefusal.SYMBOLS_CHANGED]
 
 
-class FestivalsMisstated(Record):
-    refusal: Literal[RepairRefusal.FESTIVALS_MISSTATED]
-    missing: tuple[int, ...] = Field(description='The festivals shown whose tickets the drafter does not state.')
-    unread: tuple[int, ...] = Field(description='The festivals stated that have no page kept to read.')
-
-
 class Disagrees(Record):
-    """A ticket the draft's recipe reads otherwise than its drafter states it: the field, or the ticket itself, None
-    where it is not read, or not stated."""
+    """What the candidate reads otherwise than its festival's page is stated to show (StatedPage): whether it lists
+    tickets (shows), a ticket itself, or a field of one, None where it is not read, or not stated."""
 
     refusal: Literal[RepairRefusal.DISAGREES]
     event_id: int
-    ticket: Text
-    field: Literal['ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out']
+    ticket: Text | None = Field(description='None when what differs is what the page shows.')
+    field: Literal['shows', 'ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out']
     expected: Text | None
     read: Text | None
 
@@ -1435,7 +1506,6 @@ type Refusal = Annotated[
     | SoldOutDropped
     | SymbolsChanged
     | ClosedMatches
-    | FestivalsMisstated
     | Disagrees
     | QuoteAbsent
     | ByPerson,
@@ -1479,7 +1549,17 @@ class NoVerdict(Record):
     why: Text
 
 
-type Outcome = Annotated[Proposed | Accepted | Refused | Rejected | Unread | NoVerdict, Discriminator('repair')]
+class Disputed(Record):
+    """What each model says a festival's page shows, no two alike, so that none of it holds a draft."""
+
+    repair: Literal[Repair.DISPUTED]
+    event_id: int
+    reads: Annotated[dict[Model, PageShows], Field(min_length=AGREE)]
+
+
+type Outcome = Annotated[
+    Proposed | Accepted | Refused | Rejected | Unread | NoVerdict | Disputed, Discriminator('repair')
+]
 
 
 class Checked(Record):
@@ -1500,8 +1580,12 @@ class RepairEntry(Record):
     site: SiteName
     hosts: Annotated[tuple[str, ...], Field(min_length=1)]
     broken: Version | None = Field(description='The recipe it repairs; None for a new site.')
-    prompt: Hash = Field(description='The repair prompt the candidate answered (pipeline/prompts/asked/).')
+    prompt: Hash = Field(
+        description='The prompt answered (pipeline/prompts/asked/): the repair prompt, or the statement prompt when '
+        'what a page shows was asked and no draft was.'
+    )
     by: Maker = Field(description='Who made the candidate, or accepted or refused it.')
+    stated: tuple[StatedPage, ...] = Field(description='What its pages show, which the candidate is held to.')
     checked: tuple[Checked, ...]
     outcome: Outcome
 

@@ -17,11 +17,12 @@ answer at all (call_cause truncated); raising it would only ask everything again
 The current prompts are current(name): the three extraction passes' (pipeline/extract/prompts/<template>.md, answered as
 a records.Batch of its entries; PASSES), the first read's (the prices prompt, then
 pipeline/tickets/prompts/first-read.md, answered as records.FirstReadAnswer, the part of a first read a model writes), a
-merge's review's (pipeline/extract/prompts/merge-review.md) and a recipe's repair's
-(pipeline/tickets/prompts/recipe-repair.md, answered as records.RecipeDraft, by a model through its tool, mise run
-tickets -- recipe ask, or by an agent through recipe fill; pipeline/tickets_repair.py). An answer, a first read or a
-repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one archives its
-prompt first (archive(), whose Archived saving an answer takes), so every hash a file names has its text in
+merge's review's (pipeline/extract/prompts/merge-review.md), a ticket page's statement's
+(pipeline/tickets/prompts/page-statement.md, answered as records.Statement; pipeline/tickets_statement.py) and a
+recipe's repair's (pipeline/tickets/prompts/recipe-repair.md, answered as records.RecipeDraft, by a model through its
+tool, mise run tickets -- recipe ask, or by an agent through recipe fill; pipeline/tickets_repair.py). An answer, a
+first read or a repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one
+archives its prompt first (archive(), whose Archived saving an answer takes), so every hash a file names has its text in
 pipeline/prompts/asked/<hash>.md, which asked() reads back only while it still has that hash.
 """
 
@@ -277,10 +278,10 @@ def template(path: Path) -> str:
 
 FILL_RECIPE = Tool(
     'fill_recipe',
-    "Give the site's recipe, whole: how each field of a ticket is read, or that the page shows none, the recipe's "
-    'other settings, and what you see on each festival shown; or that no recipe can read the site. Every field is '
-    'given: an omitted one is an error. The recipe reads the pages as they were fetched, and the result says each '
-    'error found: then call it again with the whole corrected draft. A draft with no error ends the task.',
+    "Give the site's recipe, whole: how each field of a ticket is read, or that the page shows none, and the recipe's "
+    'other settings; or that no recipe can read the site. Every field is given: an omitted one is an error. The recipe '
+    'reads the pages as they were fetched, held to what each is stated to show, and the result says each error found: '
+    'then call it again with the whole corrected draft. A draft with no error ends the task.',
 )
 FRAMING = f'Batch input:\n{QUESTION}'  # an extraction pass's message
 
@@ -288,10 +289,13 @@ FRAMING = f'Batch input:\n{QUESTION}'  # an extraction pass's message
 @cache
 def current(name: Name) -> Prompt:
     """The current prompt of an extraction pass, of the first read ('first_read'), of a merge's review
-    ('merge_review'), or of a recipe's repair ('recipe_repair')."""
+    ('merge_review'), of a ticket page's statement ('page_statement'), or of a recipe's repair ('recipe_repair')."""
     if name == 'first_read':
         system = current('prices').system + '\n\n' + template(TICKETS_DIR / 'prompts' / 'first-read.md')
         return Prompt(system, records.FirstReadAnswer, records.ReadQuestion, QUESTION)
+    if name == 'page_statement':
+        state = template(TICKETS_DIR / 'prompts' / 'page-statement.md')
+        return Prompt(state, records.Statement, records.StatementQuestion, QUESTION)
     if name == 'recipe_repair':
         repair = template(TICKETS_DIR / 'prompts' / 'recipe-repair.md')
         return Prompt(repair, records.RecipeDraft, records.RepairQuestion, QUESTION, FILL_RECIPE)

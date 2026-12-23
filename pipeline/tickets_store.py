@@ -223,6 +223,7 @@ STANDING = states.total(
         Repair.REJECTED: Standing(stands=True, waits=False),
         Repair.UNREADABLE: Standing(stands=True, waits=True),
         Repair.NO_VERDICT: Standing(stands=False, waits=False),
+        Repair.DISPUTED: Standing(stands=False, waits=False),
     },
     'tickets_store.STANDING',
 )

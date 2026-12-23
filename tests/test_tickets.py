@@ -803,6 +803,7 @@ def repair(
         broken=broken,
         prompt='0' * 16,
         by='agent',
+        stated=(),
         checked=(),
         outcome=outcome,
     )

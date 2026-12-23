@@ -6,8 +6,9 @@ Why an answer is used, or asked again.
 
 Line-ups, highlights, rooms, genres and pass prices are read from each description by Claude (claude-haiku-5-5), one
 festival and one pass per question; ticket pages get first reads (Opus and Sonnet, Fable when they disagree), pairs of
-artists a merge review, and a ticket site's broken recipe a repair (Opus, `mise run tickets -- recipe ask`, or an agent;
-[Writing a recipe](../guides/writing-a-recipe.md)). A prompt is known by the hash of what is fixed in its request and
+artists a merge review, and a ticket site's broken recipe a repair: a statement of what its pages show (Opus and Sonnet,
+Fable when they disagree), then a draft held to it (Opus), or an agent's of either
+([Writing a recipe](../guides/writing-a-recipe.md)). A prompt is known by the hash of what is fixed in its request and
 shapes its answer: its text (the template in `pipeline/extract/prompts/` or `pipeline/tickets/prompts/`, with the
 definitions of its states filled in from `pipeline/states.py`), its record's schema as the checker holds the answer to
 it and as sent, and the record of its question and the framing it is sent in (`pipeline/prompt.py`). A recipe's draft is
@@ -44,11 +45,15 @@ or more. A failing answer goes back to Claude once, with the checker's lines; a 
 next run, as does any call that gives no answer (`pipeline/calls.py`: cut short, busy, unreachable), and the run fails
 naming each. A call that can never succeed as made (a bad key) stops the run's requests.
 
+A statement of a ticket page is checked against the page's text: each name, price and quote is in it, and a price and
+its fee add up to what a buyer pays. It goes back to its model once. What two of three models say is the statement, and
+a page no two of them say the same of is a `disputed` repair, with nothing drafted.
+
 A repair's answer, a recipe's draft, is checked by reading the site's kept pages with it, and by holding what it reads
-to the tickets its drafter says the pages show ([Writing a recipe](../guides/writing-a-recipe.md)). Its errors go back
-to the model as its tool call's result, for three requests in all; the last draft, when it is refused, is recorded as a
-`refused` repair, and nothing asks again by itself. A repair names the prompt it answered and never goes stale: a change
-to the repair prompt asks nothing again.
+to that statement, which its drafter is given and cannot change ([Writing a recipe](../guides/writing-a-recipe.md)). Its
+errors go back to the model as its tool call's result, for three requests in all; the last draft, when it is refused, is
+recorded as a `refused` repair, and nothing asks again by itself. A repair names the prompt it answered and never goes
+stale: a change to the repair prompt asks nothing again.
 
 Each festival's answer of a pass is one file, `pipeline/extract/answers/<pass>/event-<id>.json`, which a new answer
 replaces; the first extraction's batches of several festivals, every festival of which has its own file since, are gone.

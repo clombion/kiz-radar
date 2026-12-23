@@ -371,8 +371,14 @@ ROWS: tuple[State, ...] = (
     S(
         'repair',
         'no_verdict',
-        'a model was asked and paid for, and no draft it gave could be checked: it gave none, or the pages kept cannot '
-        'answer it',
+        'models were asked and paid for, and no draft could be checked: none was given, a page was not read by two of '
+        'them, the part of the pages to draft from was not found, or the pages kept cannot answer the draft',
+        KEPT,
+    ),
+    S(
+        'repair',
+        'disputed',
+        'no two of the models asked say the same of what a page shows, so nothing was drafted',
         KEPT,
     ),
     S('repair_refusal', 'invalid', 'its record refuses the candidate recipe', KEPT),
@@ -401,13 +407,7 @@ ROWS: tuple[State, ...] = (
         'its closed pattern matches the text of a page that has tickets',
         KEPT,
     ),
-    S(
-        'repair_refusal',
-        'festivals_misstated',
-        'its drafter does not state the tickets of each festival shown, or states those of one with no page kept',
-        KEPT,
-    ),
-    S('repair_refusal', 'disagrees', 'it reads a ticket otherwise than its drafter says the page shows it', KEPT),
+    S('repair_refusal', 'disagrees', 'it reads a page otherwise than the page is stated to show', KEPT),
     S('repair_refusal', 'quote_absent', "an unreadable answer's words are on none of the site's pages", KEPT),
     S('repair_refusal', 'person', 'a person refused it', KEPT),
     S('repair_change', 'ticket_changed', 'a ticket reads otherwise than in its latest read', KEPT),
@@ -1156,9 +1156,19 @@ ROWS: tuple[State, ...] = (
         WAITS,
         owner='admin: point it at the key the artist has now',
     ),
-    S('model', 'claude-fable-5-1', "the first read's tie-break, when the two models' reads differ", KEPT),
-    S('model', 'claude-opus-5-5', 'a model of the first read', KEPT),
-    S('model', 'claude-sonnet-5-5', 'a model of the first read', KEPT),
+    S(
+        'model',
+        'claude-fable-5-1',
+        "the tie-break of two models' reads that differ: a first read's, or a ticket page's",
+        KEPT,
+    ),
+    S(
+        'model',
+        'claude-opus-5-5',
+        "a model of the first read and of what a ticket page shows; a recipe's drafter",
+        KEPT,
+    ),
+    S('model', 'claude-sonnet-5-5', 'a model of the first read and of what a ticket page shows', KEPT),
     S('model', 'claude-haiku-5-5', 'the extraction passes and the merge review', KEPT),
     # ---- fare searches (pipeline/fares.py, kept in pipeline/fare_offers/)
     S('fare_mode', 'any', 'any flight, the cheapest first: every festival weekend', KEPT),

@@ -10,7 +10,7 @@
     mise run tickets -- page ID URL --note N  # where a festival with no known page sells
     mise run tickets -- page ID --state S --note N  # or not_yet, offline, closed, none_found
     mise run tickets -- run            # the monthly Action, in two parts: run --part pages, then run --part models
-    mise run tickets -- recipe draft|snapshot|fill|ask|propose|accept|refuse SITE  # repair a recipe (tickets_repair)
+    mise run tickets -- recipe ACTION SITE  # repair a recipe or write one (tickets_repair)
 
 A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent or a model
 drafts one per site, which a person accepts (recipe; pipeline/tickets_repair.py). read applies it in a browser
@@ -651,6 +651,7 @@ class Args(argparse.Namespace):
     site: str = ''
     host: list[str] | None = None
     again: bool = False
+    festival: int | None = None
 
 
 def parser() -> argparse.ArgumentParser:
@@ -682,12 +683,13 @@ def parser() -> argparse.ArgumentParser:
     _ = pg.add_argument('--by', default='agent', help='who found it')
     rc = sub.add_parser(
         'recipe',
-        help="repair a site's recipe, or write one for a new site (pipeline/tickets_repair.py); snapshot and fill take "
-        'the draft on standard input, as JSON (records.RecipeDraft)',
+        help="repair a site's recipe, or write one for a new site (pipeline/tickets_repair.py); state asks models what "
+        'its pages show, or, with --festival, takes your own word for one on standard input, as JSON '
+        '(records.Statement); snapshot and fill take the draft there (records.RecipeDraft)',
     )
     _ = rc.add_argument('action', choices=RECIPE_ACTIONS)
     _ = rc.add_argument('site', help="the site's name, its recipe's file's (tickets/sites/SITE.json)")
-    _ = rc.add_argument('--host', action='append', help='a host of its pages, for a new site (draft, ask)')
+    _ = rc.add_argument('--host', action='append', help='a host of its pages, for a new site (state, draft, ask)')
     _ = rc.add_argument(
         '--by',
         default='agent',
@@ -696,7 +698,12 @@ def parser() -> argparse.ArgumentParser:
     _ = rc.add_argument(
         '--again',
         action='store_true',
-        help='ask: ask a model once more to repair a recipe it was asked about by the same prompt',
+        help='ask, state: ask models once more about a recipe they were asked about by the same prompt',
+    )
+    _ = rc.add_argument(
+        '--festival',
+        type=int,
+        help="state: the festival whose page the statement on standard input, an agent's own, is of",
     )
     run = sub.add_parser('run', help='the monthly Action')
     _ = run.add_argument('--only', type=sqlite_db.festival_ids, help='only these festivals, by id: "16909,18806"')
@@ -707,13 +714,13 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-RECIPE_ACTIONS = ('draft', 'snapshot', 'fill', 'ask', 'propose', 'accept', 'refuse')
+RECIPE_ACTIONS = ('state', 'draft', 'snapshot', 'fill', 'ask', 'propose', 'accept', 'refuse')
 
 
-def draft_in() -> str:
-    """The draft on standard input."""
+def given_in(what: str) -> str:
+    """The draft or the statement on standard input, a record of this name."""
     if sys.stdin.isatty():
-        sys.exit('no draft on standard input: give its JSON (records.RecipeDraft), as < DRAFT')
+        sys.exit(f'nothing on standard input: give the JSON of a records.{what}, as < FILE')
     return sys.stdin.read()
 
 
@@ -721,18 +728,22 @@ def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
     from pipeline import tickets_repair as repair
 
     by = repair.maker(a.by)
-    match a.action:
-        case 'draft':
+    match a.action, a.festival:
+        case 'state', None:
+            repair.cmd_state_by_models(db, a.site, a.host or (), anthropic.Anthropic(), again=a.again)
+        case 'state', int(event_id):
+            repair.cmd_state(db, a.site, a.host or (), event_id, given_in('Statement'))
+        case 'draft', _:
             repair.cmd_draft(db, a.site, a.host or ())
-        case 'ask':
+        case 'ask', _:
             repair.cmd_ask(db, a.site, a.host or (), anthropic.Anthropic(), again=a.again)
-        case 'snapshot':
-            repair.cmd_snapshot(db, a.site, draft_in())
-        case 'fill':
-            repair.cmd_fill(db, a.site, draft_in())
-        case 'propose':
+        case 'snapshot', _:
+            repair.cmd_snapshot(db, a.site, given_in('RecipeDraft'))
+        case 'fill', _:
+            repair.cmd_fill(db, a.site, given_in('RecipeDraft'))
+        case 'propose', _:
             repair.cmd_propose(db, a.site, by)
-        case 'accept':
+        case 'accept', _:
             repair.cmd_accept(db, a.site, by)
         case _:
             repair.cmd_refuse(db, a.site, by)

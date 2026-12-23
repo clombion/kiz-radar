@@ -98,6 +98,7 @@ class Repair(StrEnum):
     REJECTED = 'rejected'
     UNREADABLE = 'unreadable'
     NO_VERDICT = 'no_verdict'
+    DISPUTED = 'disputed'
 
 
 @unique
@@ -114,7 +115,6 @@ class RepairRefusal(StrEnum):
     SOLD_OUT_DROPPED = 'sold_out_dropped'
     SYMBOLS_CHANGED = 'symbols_changed'
     CLOSED_MATCHES = 'closed_matches'
-    FESTIVALS_MISSTATED = 'festivals_misstated'
     DISAGREES = 'disagrees'
     QUOTE_ABSENT = 'quote_absent'
     PERSON = 'person'

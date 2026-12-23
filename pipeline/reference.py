@@ -91,6 +91,11 @@ FOLDERS: list[tuple[str, str, tuple[type, ...]]] = [
         (records.Drafted,),
     ),
     (
+        f'{tickets_store.DRAFTS}/recipe-<site>.stated.json',
+        "what the site's pages show, by two models or by an agent, until its repair is proposed",
+        (records.Stated,),
+    ),
+    (
         f'{tickets_store.REPAIRS}/<site>.jsonl',
         "each repair of a site's recipe, or recipe written for a new site, and its outcome, appended to",
         (records.RepairEntry,),
