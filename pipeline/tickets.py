@@ -675,6 +675,7 @@ class Args(argparse.Namespace):
     action: str = ''
     site: str = ''
     host: list[str] | None = None
+    again: bool = False
 
 
 def parser() -> argparse.ArgumentParser:
@@ -717,6 +718,11 @@ def parser() -> argparse.ArgumentParser:
         default='agent',
         help='who made the draft, or accepts or refuses it: agent, admin, or a model (ask: always the model asked)',
     )
+    _ = rc.add_argument(
+        '--again',
+        action='store_true',
+        help='ask: ask a model once more to repair a recipe it was asked about by the same prompt',
+    )
     run = sub.add_parser('run', help='the monthly Action')
     _ = run.add_argument('--only', type=sqlite_db.festival_ids, help='only these festivals, by id: "16909,18806"')
     _ = run.add_argument('--limit', type=sqlite_db.at_least_one, help='first reads by the models for this many at most')
@@ -744,7 +750,7 @@ def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
         case 'draft':
             repair.cmd_draft(db, a.site, a.host or ())
         case 'ask':
-            repair.cmd_ask(db, a.site, a.host or (), anthropic.Anthropic())
+            repair.cmd_ask(db, a.site, a.host or (), anthropic.Anthropic(), again=a.again)
         case 'snapshot':
             repair.cmd_snapshot(db, a.site, draft_in())
         case 'fill':

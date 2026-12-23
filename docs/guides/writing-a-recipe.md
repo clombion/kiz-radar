@@ -238,24 +238,33 @@ none does, the last is recorded `refused`, and kept as `recipe-SITE.given.json` 
 repair that waits for the admin still waits. `ask` reads no page from the web, writes no recipe and accepts nothing.
 
 - **The draft must not exist yet.** `ask` stops at one, as `draft` does: delete `recipe-SITE.json` to ask again.
+- **Nothing waits.** `ask` stops, before it spends anything, while a repair of the site waits for the admin: accept or
+  refuse it first.
+- **A recipe is asked about once.** `ask` also stops when the model answered the same prompt about the same broken
+  recipe before, whatever came of it. A person who wants to pay for another answer adds `--again`.
 - **It asks only about pages a browser opened.** The question shows a page as its snapshot's browser rendered it, so a
   site read with plain requests (an API recipe), or one with no snapshot, has nothing to show a model: `ask` says so
   before it spends anything, and its recipe is drafted by an agent. A new site needs a snapshot first
   (`recipe snapshot`, by a first draft).
-- **A draft its snapshots can't check records nothing.** It is kept as `recipe-SITE.given.json`: give that file to
-  `recipe snapshot SITE`, then to `recipe fill SITE`, then run
-  `mise run tickets -- recipe propose SITE --by claude-opus-5-5`.
-- **A call that gives no answer records nothing** (`pipeline/calls.py`: the month's budget spent, a bad key, a reply cut
-  short), and `ask` fails saying which.
+- **An asking that was paid for is always recorded.** When it gave no draft that could be checked (no draft at all, a
+  reply cut short, an interruption, snapshots that can't answer the draft), as `no_verdict`, which says why; one that
+  cost nothing (a bad key, the month's budget spent) records nothing. A repair refused, or with no verdict, changes
+  nothing of what the site's festivals wait for.
+- **A draft its snapshots can't check** is kept as `recipe-SITE.given.json`: give that file to `recipe snapshot SITE`,
+  then to `recipe fill SITE`, then run `mise run tickets -- recipe propose SITE --by claude-opus-5-5`.
 
-The cost is mostly the pages', three at most. The first request writes them to Claude's prompt cache, at 1.25 times
-their price, and those after it, within five minutes of the one before, read them back at a twentieth of it: a page of
-240,000 tokens costs about $1.25 in one request, and about $1.50 in three. Before it asks, `ask` has Claude's API count
-the request's tokens, which is free, and prints what the first request would cost, with 16,000 tokens allowed for the
-draft and its thinking. When that is more than $3 (`MOST_USD` of `pipeline/tickets_repair.py`), it stops, naming the
-estimate and the limit, with nothing asked or recorded: the recipe is then drafted by an agent. Each request is in
-`pipeline/spend.csv` as `recipe_repair`, and none is made once the month's budget is spent, which is checked before each
-([Refreshing the events](refreshing-events.md)).
+**One `ask` costs $3.00 at most** (`MOST_USD` of `pipeline/tickets_repair.py`). A reply takes 16,000 tokens at most, the
+draft and its thinking ($0.32); one that needs more is cut short, and is no draft. Before the first request, Claude's
+API counts its tokens, which is free, and `ask` prints the most it could cost: every token written to Claude's prompt
+cache, at 1.25 times its price, and a whole reply. Past $3 (536,000 tokens), it stops with nothing asked or recorded:
+the recipe is then drafted by an agent. Before each later request it adds the most that one could cost, counted the same
+way, to what was spent so far, and past $3 it stops at the draft it has.
+
+The cost is mostly the pages', three at most, and the later requests, within five minutes of the one before, read them
+back from the cache at a twentieth of their price: 240,000 tokens cost about $1.25 in one request and about $1.50 in
+three. Up to about 200,000 tokens all three always fit; past about 260,000, usually only the first does. Each request is
+in `pipeline/spend.csv` as `recipe_repair`, and none is made once the month's budget is spent, which is checked before
+each ([Refreshing the events](refreshing-events.md)).
 
 ## The files a repair writes
 

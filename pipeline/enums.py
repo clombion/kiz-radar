@@ -97,6 +97,7 @@ class Repair(StrEnum):
     REFUSED = 'refused'
     REJECTED = 'rejected'
     UNREADABLE = 'unreadable'
+    NO_VERDICT = 'no_verdict'
 
 
 @unique

@@ -4,7 +4,7 @@ model and a person, so that the recipe that reads the site's pages is one a chec
     mise run tickets -- recipe draft SITE [--host H]  # the question (tickets/drafts/)
     mise run tickets -- recipe snapshot SITE < DRAFT  # read the site's pages by a draft, keeping each as its snapshot
     mise run tickets -- recipe fill SITE < DRAFT      # check a draft, and keep it as the site's when it passes
-    mise run tickets -- recipe ask SITE [--host H]    # the same question, asked of a model, and its draft proposed
+    mise run tickets -- recipe ask SITE [--host H] [--again]  # the same question, asked of a model, its draft proposed
     mise run tickets -- recipe propose SITE   # record the draft's check: proposed, refused or unreadable
     mise run tickets -- recipe accept SITE    # read the site's pages by the proposal, and write it if they pass
                                               # and who accepts may (may_accept)
@@ -25,10 +25,13 @@ prompt, archived. fill writes recipe-SITE.json, the draft, once it passes.
 
 ask puts that question to MODEL (extract/ask.py, called), which gives its draft by calling a tool, checked as fill
 checks one; the errors go back to it as the call's result, for CALLS requests at most, and the check of its last draft
-is recorded as propose does. Each draft it gives is kept as recipe-SITE.given.json until one is proposed. A site with no
-snapshot of a page opened in a browser is not asked about: its question would show the model none of its pages. Nor is
-one whose first request would cost more than MOST_USD, by its tokens as Claude's API counts them and OUTPUT_TOKENS of
-answer.
+is recorded as propose does; when it was paid for and gave none that could be checked, a no_verdict repair is. Each
+draft it gives is kept as recipe-SITE.given.json until one is proposed. No request is made that could take what asking
+costs past MOST_USD: the first by its tokens as Claude's API counts them, each written to its cache, and OUTPUT_TOKENS
+of answer, a reply's ceiling, those after it by what was spent and the same of theirs. A site with no snapshot of a page
+opened in a browser is not asked about: its question would show the model none of its pages. Nor is one with a repair
+that waits for a person, nor, but with --again, one whose recipe, as it stands, MODEL was asked to repair by the same
+prompt (not_again).
 
 The check (judged) reads each festival's snapshot again by the draft's recipe (tickets_reading.Kept: no network),
 through the same reading as a live read, in a process of its own that is killed when it takes too long
@@ -60,6 +63,7 @@ ticket page, where its snapshot keeps its page's text, what the candidate change
 read with rows beside the candidate's.
 """
 
+import datetime as dt
 import json
 import re
 import sys
@@ -72,11 +76,11 @@ from typing import Literal, NamedTuple, NoReturn
 
 from pydantic import TypeAdapter, ValidationError
 
-from pipeline import claims, data, files, spend, states, tickets_replay
+from pipeline import claims, data, files, states, tickets_replay
 from pipeline import db as sqlite_db
 from pipeline import prompt as prompts
-from pipeline.calls import Declined
-from pipeline.enums import CallCause, LayoutFault, Model, Point, Repair, RepairChange, RepairRefusal, Status
+from pipeline.calls import Declined, why
+from pipeline.enums import LayoutFault, Model, Point, Repair, RepairChange, RepairRefusal, Status
 from pipeline.extract import ask
 from pipeline.extract.prices import money_in, numbers_in, readings
 from pipeline.read_page import Archive
@@ -107,6 +111,7 @@ from pipeline.records import (
     NewTickets,
     NoRecipe,
     NotRead,
+    NoVerdict,
     OtherSite,
     PageDraft,
     PriceUnquoted,
@@ -130,6 +135,7 @@ from pipeline.records import (
     SeenTicket,
     SettingChanged,
     SoldOutDropped,
+    Spent,
     SymbolsChanged,
     TicketChanged,
     TicketsGone,
@@ -157,6 +163,7 @@ from pipeline.tickets_store import (
     append_repair,
     host,
     latest_read,
+    repairs,
     shown,
     sites,
     snapshot,
@@ -168,9 +175,9 @@ type Settled = Proposed | Accepted | Refused | Rejected | Unread  # an outcome t
 MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask asks
 SHOWN = 3  # the most festivals whose pages a repair's question shows
 CALLS = 3  # the most requests recipe ask makes: the first, and one for each draft's errors
-MOST_USD = 3.0  # the most recipe ask's first request may cost, as estimated (estimate)
-# the tokens the estimate allows an answer and its thinking: a recipe is under 2,000, and ask.MAX_TOKENS, which a reply
-# may take, would be $1.28 of the $3 for an answer that never comes near it
+MOST_USD = 3.0  # the most recipe ask may cost, all its requests together
+# the most tokens a reply may take, its thinking included: a recipe is under 2,000, and ask.MAX_TOKENS would be $1.28 of
+# the $3 a request is allowed at its worst for an answer that never comes near it
 OUTPUT_TOKENS = 16_000
 # what of a page's HTML a repair's question leaves out: its scripts, but the JSON they hold, its styles and comments
 UNASKED = re.compile(
@@ -786,31 +793,36 @@ def subject_of(asked: Drafted, recipe: Recipe) -> Subject:
 def request_of(a: Asking) -> ask.Request:
     """The repair's question, as MODEL is asked it."""
     return ask.Request(
-        MODEL, a.prompt, a.prompt.message(a.question), f'{a.subject.site} recipe_repair', 'recipe_repair'
+        MODEL,
+        a.prompt,
+        a.prompt.message(a.question),
+        f'{a.subject.site} recipe_repair',
+        'recipe_repair',
+        most_out=OUTPUT_TOKENS,
     )
 
 
-class Estimate(NamedTuple):
-    """What a repair's first request would cost: its tokens in, as Claude's API counts them, and in dollars, with
-    OUTPUT_TOKENS of answer; its tokens in are written to the prompt cache, for the requests after it to read."""
-
-    tokens: int
-    usd: float
-
-    def __str__(self) -> str:
-        return f'about ${self.usd:.2f} ({self.tokens:,} tokens in, {OUTPUT_TOKENS:,} allowed out)'
-
-
-def estimate(client: ask.Client, request: ask.Request) -> Estimate | Declined:
-    match ask.tokens_in(client, request):
-        case Declined() as d:
-            return d
-        case tokens:
-            return Estimate(tokens, spend.usd(request.model, spend.Used(0, OUTPUT_TOKENS, written=tokens)))
+def not_again(a: Asking, *, again: bool) -> None:
+    """Stop, before anything is spent, when a repair of the recipe as it stands waits for a person, or, unless a person
+    says to ask again, when a model answered this prompt about it before, whatever came of it."""
+    site, broken = a.subject.site, a.subject.broken
+    if (w := standing(site)) and STANDING[w.outcome.repair].waits and w.broken == broken:
+        sys.exit(
+            f'{site}: a repair waits for a person ({w.outcome.repair}, {w.at:%Y-%m-%d}); nothing asked: settle it '
+            f'first: {COMMAND} accept {site} --by admin, or recipe refuse {site} --by admin'
+        )
+    before = [e for e in repairs(site) if isinstance(e.by, Model) and (e.broken, e.prompt) == (broken, a.prompt.hash)]
+    if before and not again:
+        sys.exit(
+            f'{site}: {before[-1].by} was asked to repair this recipe by this prompt on {before[-1].at:%Y-%m-%d}: '
+            f'{before[-1].outcome.repair}; nothing asked: draft it ({COMMAND} draft {site}), or, to pay for another '
+            f'answer: {COMMAND} ask {site} --again'
+        )
 
 
 def model_draft(client: ask.Client, a: Asking, fs: Sequence[Festival]) -> Outcome | Unanswered | Declined:
-    """The check of the first draft of MODEL's that passes, or of its last one after CALLS requests, each it gives kept
+    """The check of the first draft of MODEL's that passes, or of its last one, after CALLS requests or when no more is
+    made (its reply cut short, a call that failed, MOST_USD or the month's budget reached), each it gives kept
     (recipe-SITE.given.json) with the question it answers (save_question); a refused one's errors, and what it read, go
     back to it. Or why it gave none."""
     refused: list[Outcome] = []
@@ -824,8 +836,9 @@ def model_draft(client: ask.Client, a: Asking, fs: Sequence[Festival]) -> Outcom
         refused.append(got)
         return [*findings(got), 'Call the tool again with the whole corrected draft.']
 
-    match ask.called(client, request_of(a), run, CALLS):
-        case Declined(cause=CallCause.CHECKER) if refused:
+    match ask.called(client, request_of(a), run, CALLS, MOST_USD):
+        case Declined() as d if refused:
+            print(f'{a.subject.site}: no more drafts asked for: {d.cause}: {d.why}')
             return refused[-1]
         case got:
             return got
@@ -836,7 +849,7 @@ def model_draft(client: ask.Client, a: Asking, fs: Sequence[Festival]) -> Outcom
 
 def entry_of(
     s: Subject,
-    outcome: Settled,
+    outcome: Settled | NoVerdict,
     checked: Sequence[Checked],
     by: Maker,
     prompt: str,
@@ -1148,39 +1161,64 @@ def cmd_propose(db: sqlite_db.Reader, site: str, by: Maker) -> None:
     settle(db, fs, o, asked.prompt, by)
 
 
-def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.Client) -> None:
-    """Ask MODEL for the site's repair, and record the check of its answer as propose does (settle); when it gives
-    none, or its first request would cost more than MOST_USD, record nothing."""
+def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.Client, *, again: bool = False) -> None:
+    """Ask MODEL for the site's repair, and record the check of its answer as propose does (settle), or that none could
+    be checked (no_verdict), whatever ended the asking, once it cost something. Nothing is asked, or recorded, when it
+    may not be asked again (not_again) or its first request could cost more than MOST_USD."""
     fs = festivals(db, today())
     a = asking(site, hosts, fs)
+    not_again(a, again=again)
     if all(f.shown is None for f in a.question.festivals):
         sys.exit(
             f'{site}: none of its snapshots holds a page opened in a browser, to show the model; draft its recipe: '
-            f'mise run tickets -- recipe draft {site}'
+            f'{COMMAND} draft {site}'
         )
-    match estimate(client, request_of(a)):
+    match ask.estimate(client, request_of(a)):
         case Declined() as d:
             sys.exit(f'{site}: the tokens of its question were not counted: {d.cause}: {d.why}; nothing recorded')
         case cost if cost.usd > MOST_USD:
             sys.exit(
-                f'{site}: asking {MODEL} would cost {cost} for its first request, more than the ${MOST_USD:.2f} it '
-                f'may; nothing asked or recorded; draft its recipe: mise run tickets -- recipe draft {site}'
+                f"{site}: {MODEL}'s first request could cost {cost}, more than the ${MOST_USD:.2f} asking it may; "
+                f'nothing asked or recorded; draft its recipe: {COMMAND} draft {site}'
             )
         case cost:
-            print(f'{site}: asking {MODEL}, {cost} for the first of {CALLS} requests at most')
-    before = spend.month_usd()
+            print(
+                f'{site}: asking {MODEL}: its first request costs {cost}; {CALLS} requests at most, '
+                f'${MOST_USD:.2f} at most in all'
+            )
+    started = now()
     given_path(site).unlink(missing_ok=True)
-    o = model_draft(client, a, fs)
-    print(f'{site}: ${spend.month_usd() - before:.2f} spent asking {MODEL}')
+    try:
+        o = model_draft(client, a, fs)
+    except BaseException as e:  # whatever stopped it, a person at the keyboard included, what was paid for is recorded
+        _ = unsettled(db, a, why(e), started)
+        raise
+    print(f'{site}: ${spent_since(started):.2f} spent asking {MODEL}')
     path = shown(given_path(site))
     match o:
         case Declined():
-            kept = f'; its last draft, refused, is {path}' if given_path(site).exists() else ''
-            sys.exit(f'{site}: {MODEL} gave no draft that passes: {o.cause}: {o.why}; nothing recorded{kept}')
+            recorded = unsettled(db, a, f'{o.cause}: {o.why}', started)
+            sys.exit(f'{site}: {MODEL} gave no draft to check: {o.cause}: {o.why}; {recorded}')
         case Unanswered():
+            print(f'{site}: {unsettled(db, a, "; ".join(o.why.values()), started)}')
             unanswerable(site, o, str(path), f'recipe fill {site} < {path}, and recipe propose {site} --by {MODEL}')
         case Outcome():
             settle(db, fs, o, a.prompt.hash, MODEL)
+
+
+def spent_since(at: dt.datetime) -> float:
+    """What asking for repairs has cost since then, in dollars, by the ledger."""
+    return sum(r.usd for r in Spent.read() if r.step == 'recipe_repair' and r.at >= at)
+
+
+def unsettled(db: sqlite_db.Reader, a: Asking, why: str, started: dt.datetime) -> str:
+    """Record that MODEL, asked since then, gave no draft that could be checked, when it was paid for: what was
+    recorded."""
+    if not spent_since(started):
+        return 'nothing recorded'
+    _ = save_question(a)
+    write(db, entry_of(a.subject, NoVerdict(repair=Repair.NO_VERDICT, why=why), (), MODEL, a.prompt.hash))
+    return f'recorded {Repair.NO_VERDICT}'
 
 
 def settle(db: sqlite_db.Reader, fs: Sequence[Festival], o: Outcome, prompt: str, by: Maker) -> None:

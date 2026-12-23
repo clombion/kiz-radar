@@ -10,7 +10,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | -- | -- | -- |
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
 | **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `not_a_number`, `duplicate_key`, `address_elsewhere` | tickets_reading |
-| **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable` | tickets_repair |
+| **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable`, `no_verdict` | tickets_repair |
 | **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `hosts_taken`, `too_long`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `closed_matches`, `festivals_misstated`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
 | **repair_change**, each change a candidate recipe makes that the person accepting it sees | `ticket_changed`, `money_unread`, `tickets_gone`, `new_tickets`, `keys_all_new`, `lists_none`, `setting_changed`, `new_site` | tickets_repair.check |
 | **unreadable**, a ticket site no recipe can read, by why | `human_check`, `visitor_currency`, `price_images`, `no_ticket_ids` | the repair answer |
@@ -85,6 +85,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | repair · `refused` | kept | — | — | the check refused a draft; a repair that waits for a person still waits |
 | repair · `rejected` | kept | — | — | a person refused the repair that waited for them, or its live reads failed the check as they accepted it |
 | repair · `unreadable` | waits | — | admin: write the site's claim, or refuse it (tickets recipe refuse) | the answer is that no recipe can read the site, with words of its pages that show why |
+| repair · `no_verdict` | kept | — | — | a model was asked and paid for, and no draft it gave could be checked: it gave none, or the pages kept cannot answer it |
 | repair_refusal · `invalid` | kept | — | — | its record refuses the candidate recipe |
 | repair_refusal · `other_site` | kept | — | — | it names another site than the recipe it repairs |
 | repair_refusal · `hosts_dropped` | kept | — | — | it leaves out a host of the recipe it repairs |
@@ -115,7 +116,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | call_cause · `truncated` | kept | — | — | the answer stopped before its end (stop_reason other than end_turn) |
 | call_cause · `transient` | kept | — | — | the service was busy or unreachable for now: a timeout, a lost connection, HTTP 429 or 5xx |
 | call_cause · `structural` | kept | — | — | the call cannot succeed as made: any other HTTP error (a bad key, a malformed request), a reply of another shape, or no browser to read with; the run stops calling |
-| call_cause · `budget` | kept | — | — | the month's budget for Claude is spent (pipeline/spend.py); the run stops calling |
+| call_cause · `budget` | kept | — | — | the month's budget for Claude (pipeline/spend.py), or what one question may cost, is spent; the run stops calling |
 | sales · `shop` | kept | — | — | a page sells them online: page is that page |
 | sales · `not_yet` | kept | — | organiser | sales are announced but not open ("coming soon", "TBA") |
 | sales · `offline` | kept | — | — | by message, e-mail, a form then payment, a bank transfer or an agency |

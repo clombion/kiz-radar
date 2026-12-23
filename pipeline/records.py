@@ -1472,7 +1472,12 @@ class Unread(Record):
     quote: Quote
 
 
-type Outcome = Annotated[Proposed | Accepted | Refused | Rejected | Unread, Discriminator('repair')]
+class NoVerdict(Record):
+    repair: Literal[Repair.NO_VERDICT]
+    why: Text
+
+
+type Outcome = Annotated[Proposed | Accepted | Refused | Rejected | Unread | NoVerdict, Discriminator('repair')]
 
 
 class Checked(Record):

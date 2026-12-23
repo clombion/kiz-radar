@@ -207,7 +207,8 @@ def append_repair(entry: RepairEntry) -> None:
 
 class Standing(NamedTuple):
     """What a repair's outcome is to the site's repairs: whether it stands in place of the repair before it (a draft
-    the check refused leaves that one standing), and whether, standing, it waits for a person."""
+    the check refused, or none it could check, leaves that one standing), and whether, standing, it waits for a
+    person."""
 
     stands: bool
     waits: bool
@@ -221,13 +222,14 @@ STANDING = states.total(
         Repair.REFUSED: Standing(stands=False, waits=False),
         Repair.REJECTED: Standing(stands=True, waits=False),
         Repair.UNREADABLE: Standing(stands=True, waits=True),
+        Repair.NO_VERDICT: Standing(stands=False, waits=False),
     },
     'tickets_store.STANDING',
 )
 
 
 def standing(site: str) -> RepairEntry | None:
-    """The site's repair that stands: its latest, but for drafts the check refused since."""
+    """The site's repair that stands: its latest, but for drafts the check refused, or could not check, since."""
     return next((e for e in reversed(repairs(site)) if STANDING[e.outcome.repair].stands), None)
 
 

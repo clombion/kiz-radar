@@ -58,6 +58,7 @@ from pipeline.records import (
     NoRecipe,
     NoTickets,
     NotRead,
+    NoVerdict,
     PageRecipe,
     Proposed,
     Rate,
@@ -962,8 +963,7 @@ def test_a_pattern_that_never_ends_is_stopped_and_told_to_the_drafter(
     api = recipe().api
     assert isinstance(api, Api)
     endless = moved().model_copy(update={'api': api.model_copy(update={'id': 'none'}), 'closed': r'(\w+\s?)+#'})
-    monkeypatch.setattr(tickets_repair, 'CALLS', 2)
-    client = Client(*[reply(as_draft(endless))] * 2)
+    client = Client(reply(as_draft(endless)), message('', 'max_tokens'))
     with pytest.raises(SystemExit, match='goandance: refused'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert 'too_long (reading a page by it took longer than a read may, and was stopped)' in told(client, 1)
@@ -1437,39 +1437,101 @@ def test_a_draft_its_record_refuses_is_told_what_the_record_says(asked_site: Rea
     assert [(e.loc[-1], e.type) for e in invalid.errors] == [('wait', 'missing')]
 
 
-def test_a_draft_refused_at_every_request_is_recorded_refused_and_leaves_the_proposal_that_waits(
-    asked_site: Reader,
-) -> None:
-    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(as_draft(moved()))))
+def test_a_draft_refused_at_every_request_is_recorded_refused(asked_site: Reader) -> None:
     client = Client(*[reply(nowhere())] * (tickets_repair.CALLS + 1))
-    with pytest.raises(SystemExit, match='the repair that waits for a person still waits'):
+    with pytest.raises(SystemExit, match='goandance: refused'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert len(client.messages.asked) == tickets_repair.CALLS == 3
     entries = tickets_store.repairs('goandance')
-    assert [(e.outcome.repair, e.by) for e in entries] == [
-        (Repair.PROPOSED, Model.CLAUDE_OPUS_5_5),
-        (Repair.REFUSED, Model.CLAUDE_OPUS_5_5),
-    ]
-    assert tickets_repair.proposal_path('goandance').exists()
-    assert waits() == Waiting.RECIPE_REVIEW
+    assert [(e.outcome.repair, e.by) for e in entries] == [(Repair.REFUSED, Model.CLAUDE_OPUS_5_5)]
+    assert waits() == Waiting.RECIPE_FIX
     assert not tickets_repair.draft_path('goandance').exists()  # only a draft that passes is one
     assert tickets_repair.given_path('goandance').exists()  # what an agent corrects
     asked_nothing_else()
 
 
-def test_replies_that_never_call_the_tool_record_nothing(asked_site: Reader) -> None:
-    client = Client('First.', 'Second.', 'Third.')
-    with pytest.raises(SystemExit, match='gave no draft that passes: checker: no tool was called'):
+def test_a_repair_that_waits_is_not_asked_about(proposed: Reader) -> None:
+    client = Client()
+    for again in (False, True):
+        with pytest.raises(SystemExit, match=r'a repair waits for a person .*nothing asked: settle it first'):
+            tickets_repair.cmd_ask(proposed, 'goandance', (), client, again=again)
+    assert client.messages.asked == client.messages.counted == []
+
+
+def test_a_recipe_a_model_was_asked_about_is_asked_about_again_only_when_told_to(asked_site: Reader) -> None:
+    client = Client(*[reply(nowhere())] * tickets_repair.CALLS, reply(as_draft(moved())))
+    with pytest.raises(SystemExit, match='goandance: refused'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    with pytest.raises(SystemExit, match=r'was asked to repair this recipe by this prompt .*: refused.* --again$'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert (len(client.messages.asked), len(tickets_store.repairs('goandance'))) == (tickets_repair.CALLS, 1)
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), client, again=True)
+    assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.PROPOSED
+    assert tickets.parser().parse_args(['recipe', 'ask', 'goandance', '--again'], namespace=tickets.Args()).again
+
+
+def no_verdict() -> str:
+    """Why the one repair recorded of goandance is that no draft could be checked."""
+    [entry] = tickets_store.repairs('goandance')
+    assert isinstance(entry.outcome, NoVerdict)
+    assert (entry.by, prompt.asked(entry.prompt)) == (Model.CLAUDE_OPUS_5_5, prompt.current('recipe_repair').text)
+    assert waits() == Waiting.RECIPE_FIX
+    return entry.outcome.why
+
+
+@pytest.mark.parametrize(
+    ('replies', 'why'),
+    [
+        (('First.', 'Second.', 'Third.'), 'checker: no tool was called'),
+        ((message('', 'max_tokens'),), 'truncated: stopped on max_tokens'),
+        ((Cut(status_error(500), started=True),), 'transient: API error 500'),
+    ],
+)
+def test_an_asking_paid_for_that_gave_no_draft_is_recorded(
+    asked_site: Reader, replies: tuple[str | Message | Cut, ...], why: str
+) -> None:
+    with pytest.raises(SystemExit, match=f'gave no draft to check: {why}.*; recorded no_verdict$'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(*replies))
+    assert no_verdict().startswith(why)
+
+
+@pytest.mark.parametrize('stop', [KeyboardInterrupt(), SystemExit('7: no browser would start')])
+def test_an_asking_stopped_once_paid_for_is_recorded(
+    asked_site: Reader, monkeypatch: pytest.MonkeyPatch, stop: BaseException
+) -> None:
+    def replay(*_: object) -> Look:
+        raise stop
+
+    monkeypatch.setattr(tickets_replay, 'replay', replay)
+    with pytest.raises(type(stop)):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(as_draft(moved()))))
+    assert no_verdict().startswith(type(stop).__name__)
+
+
+def test_an_asking_that_cost_nothing_records_nothing(asked_site: Reader) -> None:
+    client = Client(Cut(status_error(401), started=False))
+    with pytest.raises(SystemExit, match=r'gave no draft to check: structural: .*; nothing recorded$'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert Spent.read() == []
     assert tickets_store.repairs('goandance') == []
 
 
-def test_a_budget_spent_by_a_draft_ends_the_asking_before_the_next(asked_site: Reader) -> None:
-    client = Client(reply(nowhere(), written=24_000_000), reply(as_draft(moved())))  # $120
-    with pytest.raises(SystemExit, match=r'budget: .*nothing recorded; its last draft, refused, is .*given\.json'):
+@pytest.mark.parametrize(('written', 'asked'), [(200_000, 3), (290_000, 1)])
+def test_no_request_is_made_that_could_take_the_asking_past_its_limit(
+    asked_site: Reader, capsys: pytest.CaptureFixture[str], written: int, asked: int
+) -> None:
+    """Each could write its tokens to the cache again, and reply as long as it may: of 200,000, $1.32, after $1.06 and
+    $0.10; of 290,000, $1.77, after $1.51."""
+    replies = [reply(nowhere(), written=written), *[reply(nowhere(), read=written)] * 2]
+    client = Client(*replies)
+    client.messages.count = written
+    with pytest.raises(SystemExit, match='goandance: refused'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
-    assert len(client.messages.asked) == 1
-    assert tickets_store.repairs('goandance') == []
+    assert len(client.messages.asked) == asked
+    assert all(r['max_tokens'] == 16_000 for r in client.messages.requests)
+    assert ('no more drafts asked for: budget: $1.51 spent, and another' in capsys.readouterr().out) == (asked == 1)
+    assert sum(r.usd for r in Spent.read()) <= tickets_repair.MOST_USD
+    assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.REFUSED]
 
 
 def test_a_models_unreadable_answer_is_held_to_its_quote(asked_site: Reader) -> None:
@@ -1481,7 +1543,7 @@ def test_a_models_unreadable_answer_is_held_to_its_quote(asked_site: Reader) -> 
     refused = tickets_store.repairs('goandance')[-1].outcome
     assert isinstance(refused, Refused)
     assert [r.refusal for r in refused.reasons] == [RepairRefusal.QUOTE_ABSENT]
-    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(there)))
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(there)), again=True)
     assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.UNREADABLE
 
 
@@ -1497,7 +1559,7 @@ def nothing_asked(client: Client) -> None:
 def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> None:
     _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, spend.Used(0, 6_000_000))  # $120
     client = Client()
-    with pytest.raises(SystemExit, match=r'gave no draft that passes: budget: .*; nothing recorded$'):
+    with pytest.raises(SystemExit, match=r'gave no draft to check: budget: .*; nothing recorded$'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     nothing_asked(client)
 
@@ -1506,16 +1568,17 @@ def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> 
     ('failure', 'cause'),
     [(Cut(status_error(400), started=False), 'structural'), (message('', 'max_tokens'), 'truncated')],
 )
-def test_a_retry_that_gives_no_answer_records_nothing_and_keeps_the_refused_draft(
-    asked_site: Reader, failure: Cut | Message, cause: str
+def test_a_retry_that_gives_no_answer_records_the_refused_draft(
+    asked_site: Reader, capsys: pytest.CaptureFixture[str], failure: Cut | Message, cause: str
 ) -> None:
     client = Client(reply(nowhere()), failure)
-    with pytest.raises(SystemExit, match=f'passes: {cause}: .*its last draft, refused, is .*recipe-goandance'):
+    with pytest.raises(SystemExit, match=r'refused; correct the draft \(its last one is .*recipe-goandance'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
-    assert tickets_store.repairs('goandance') == []
+    assert f'goandance: no more drafts asked for: {cause}: ' in capsys.readouterr().out
+    assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.REFUSED]
 
 
-def test_an_answer_its_snapshot_cannot_check_records_nothing_and_stays_a_draft(asked_site: Reader) -> None:
+def test_an_answer_its_snapshot_cannot_check_is_recorded_as_none_checked_and_kept(asked_site: Reader) -> None:
     v2 = 'https://www.goandance.com/api/v2/event/{id}/tickets'
     elsewhere = as_draft(moved().model_copy(update={'api': moved().api.model_copy(update={'url': v2})}))
     client = Client(reply(elsewhere))  # and no retry: it is not refused
@@ -1527,7 +1590,7 @@ def test_an_answer_its_snapshot_cannot_check_records_nothing_and_stays_a_draft(a
         ),
     ):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
-    assert tickets_store.repairs('goandance') == []
+    assert 'its snapshot does not hold what the draft reads' in no_verdict()
     assert tickets_repair.given_path('goandance').exists()  # what recipe snapshot reads by
 
 
@@ -1606,8 +1669,8 @@ def test_a_request_past_its_limit_is_not_made_and_records_nothing(asked_site: Re
     with pytest.raises(SystemExit) as stopped:
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert stopped.value.code == (
-        'goandance: asking claude-opus-5-5 would cost about $3.05 (546,000 tokens in, 16,000 allowed out) for its '
-        'first request, more than the $3.00 it may; nothing asked or recorded; draft its recipe: '
+        "goandance: claude-opus-5-5's first request could cost $3.05 at most (546,000 tokens in, 16,000 out), more "
+        'than the $3.00 asking it may; nothing asked or recorded; draft its recipe: '
         'mise run tickets -- recipe draft goandance'
     )
     nothing_asked(client)
@@ -1633,8 +1696,8 @@ def test_a_request_at_its_limit_is_made_as_it_was_counted(
     assert counted == {'messages': messages} | {k: v for k, v in request.items() if k != 'max_tokens'}
     assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.PROPOSED]
     assert (
-        'goandance: asking claude-opus-5-5, about $3.00 (536,000 tokens in, 16,000 allowed out) for the first '
-        'of 3 requests at most' in capsys.readouterr().out
+        'goandance: asking claude-opus-5-5: its first request costs $3.00 at most (536,000 tokens in, 16,000 out); '
+        '3 requests at most, $3.00 at most in all' in capsys.readouterr().out
     )
 
 

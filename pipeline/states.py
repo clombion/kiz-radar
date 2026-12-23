@@ -310,7 +310,8 @@ ROWS: tuple[State, ...] = (
     S(
         'call_cause',
         'budget',
-        "the month's budget for Claude is spent (pipeline/spend.py); the run stops calling",
+        "the month's budget for Claude (pipeline/spend.py), or what one question may cost, is spent; the run stops "
+        'calling',
         KEPT,
     ),
     S(
@@ -366,6 +367,13 @@ ROWS: tuple[State, ...] = (
         'the answer is that no recipe can read the site, with words of its pages that show why',
         WAITS,
         owner="admin: write the site's claim, or refuse it (tickets recipe refuse)",
+    ),
+    S(
+        'repair',
+        'no_verdict',
+        'a model was asked and paid for, and no draft it gave could be checked: it gave none, or the pages kept cannot '
+        'answer it',
+        KEPT,
     ),
     S('repair_refusal', 'invalid', 'its record refuses the candidate recipe', KEPT),
     S('repair_refusal', 'other_site', 'it names another site than the recipe it repairs', KEPT),

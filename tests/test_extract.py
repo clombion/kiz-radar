@@ -635,7 +635,7 @@ def test_a_schema_past_structured_outputs_limits_is_a_tools_input() -> None:
     )
     client = Client(calling(p.tool.name, {}))
     request = ask.Request(ask.MODEL, p, 'a question', 'a repair', 'recipe_repair')
-    assert ask.called(client, request, lambda text: (text,), 1) == ('{}',)
+    assert ask.called(client, request, lambda text: (text,), 1, most_usd=1) == ('{}',)
     [sent] = client.messages.requests
     assert (sent['system'], sent['output_config']) == (p.system, omit)
     assert sent['tools'] == [{'name': p.tool.name, 'description': p.tool.description, 'input_schema': dict(p.schema)}]
