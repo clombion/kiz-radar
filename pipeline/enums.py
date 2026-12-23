@@ -85,6 +85,7 @@ class LayoutFault(StrEnum):
     SYMBOL_UNSETTLED = 'symbol_unsettled'
     NOT_A_NUMBER = 'not_a_number'
     DUPLICATE_KEY = 'duplicate_key'
+    ADDRESS_ELSEWHERE = 'address_elsewhere'
 
 
 @unique

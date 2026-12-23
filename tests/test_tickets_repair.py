@@ -782,6 +782,21 @@ def test_a_fee_its_drafter_states_and_its_recipe_ignores_is_refused(
     assert '"ticket": "FULL PASS", "field": "pays", "expected": "82.80 EUR", "read": "80.00 EUR"' in out
 
 
+def test_every_recipe_builds_its_addresses_on_its_hosts() -> None:
+    """Each address a logged read built is one its site's recipe, as it is now, may read."""
+    committed(tickets_store.LOG)
+    known = tickets_store.sites()
+    addresses = {
+        (e.recipe.split('@')[0], e.url)
+        for i in tickets_store.stems(tickets_store.LOG, 'jsonl')
+        for e in tickets_store.log(i)
+        if e.url and e.url != e.page
+    }
+    assert {name for name, _ in addresses} >= {'billetweb', 'eventbrite', 'goandance', 'salsero', 'weezevent'}
+    for name, url in addresses:
+        assert tickets_reading.built(url, known[name].recipe) == url
+
+
 def test_symbols_may_change_where_a_read_failed_on_one() -> None:
     unsettled = broken().model_copy(
         update={

@@ -38,6 +38,8 @@ from pipeline.read_page import Browsers
 from pipeline.records import (
     JSON,
     RECIPE,
+    AddressElsewhere,
+    Api,
     ApiRecipe,
     ByPerson,
     Dispute,
@@ -1264,6 +1266,12 @@ WIDGETED = SITE._replace(
         }
     )
 )
+TO_WIDGET = '<a href="https://shop.example/12">Tickets</a>'
+LOOSE_API = GOANDANCE._replace(
+    recipe=GOANDANCE.recipe.model_copy(
+        update={'api': Api(id='data-host="([^"]+)"', url='https://{id}/tickets', items='tickets')}
+    )
+)
 FAULT_CASES = [
     (
         lambda: attempted(error=read_page.RecipeError('bad selector')),
@@ -1276,6 +1284,16 @@ FAULT_CASES = [
     (
         lambda: tickets_reading.attempt(PAGE, GOANDANCE, Pages({PAGE: tickets_reading.Fetch(200, '<p>Soon</p>')})),
         (NoTickets(fault=LayoutFault.NO_TICKETS),),
+    ),
+    (  # the page points its widget at a host that is none of the recipe's
+        lambda: tickets_reading.attempt(PAGE, WIDGETED, Pages({PAGE: tickets_reading.Fetch(200, TO_WIDGET)})),
+        (AddressElsewhere(fault=LayoutFault.ADDRESS_ELSEWHERE, url='https://shop.example/12'),),
+    ),
+    (  # its page's id takes the API's address to another host
+        lambda: tickets_reading.attempt(
+            PAGE, LOOSE_API, Pages({PAGE: tickets_reading.Fetch(200, '<i data-host="b.example">')})
+        ),
+        (AddressElsewhere(fault=LayoutFault.ADDRESS_ELSEWHERE, url='https://b.example/tickets'),),
     ),
     (lambda: attempted([]), (NoRows(fault=LayoutFault.NO_ROWS),)),
     (
@@ -1375,7 +1393,7 @@ def test_a_page_its_snapshot_did_not_open_is_not_kept() -> None:
     snap = Snapshot(event_id=7, at=AT, page=page, recipe=SITE.version, fetched=fetched, address=None, visible=False)
     where = tickets_store.keep(snap, folder)
     widget = Widget.model_validate({'in': 'html', 'pattern': r'https://shop\.example\.com/e/\d+', 'address': '{0}'})
-    recipe = SITE.recipe.model_copy(update={'widget': widget})
+    recipe = SITE.recipe.model_copy(update={'widget': widget, 'hosts': ('www.example.com', 'shop.example.com')})
     with pytest.raises(tickets_reading.NotKeptError, match=r'shop\.example\.com'):
         _ = tickets_reading.attempt(
             page, tickets_store.Site(recipe, SITE.version), tickets_reading.Kept(snap, where, Browsers())
@@ -1465,7 +1483,27 @@ def no_request(*args: object, **kwargs: object) -> None:
 def test_a_widget_builds_the_address_from_the_link(url: str, address: str) -> None:
     recipe = SITE.recipe
     assert isinstance(recipe, PageRecipe)
-    assert tickets_reading.widget(url, recipe.model_copy(update={'widget': EVENTBRITE}), Pages()) == address
+    on = recipe.model_copy(update={'widget': EVENTBRITE, 'hosts': ('www.eventbrite.pt', 'www.eventbrite.ca')})
+    assert tickets_reading.widget(url, on, Pages()) == address
+
+
+@pytest.mark.parametrize(
+    'url',
+    [
+        'http://www.example.com/t',
+        'https://example.com.b.example/t',
+        'https://www.example.com@b.example/t',
+        'https://www.example.com:8443/t',
+        'file:///etc/passwd',
+        'https://[b/t',
+        '/t',
+    ],
+)
+def test_an_address_that_is_not_https_on_a_recipes_host_is_not_built(url: str) -> None:
+    on = SITE.recipe.model_copy(update={'hosts': ('www.example.com',)})
+    assert tickets_reading.built('https://www.example.com/t', on) == 'https://www.example.com/t'
+    with pytest.raises(tickets_reading.ElsewhereError):
+        _ = tickets_reading.built(url, on)
 
 
 def test_a_widget_found_in_the_page_keeps_an_address_that_is_already_its_own() -> None:

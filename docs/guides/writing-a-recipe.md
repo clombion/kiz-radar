@@ -45,11 +45,13 @@ reads an attribute has a `match`, and an API recipe's one is anchored at both en
 out from the value, not from there being one.
 
 The recipe also says whether the tickets sit on another address (a widget, built from a pattern in the link or its page:
-Eventbrite's event page leads to its checkout), which sections to click open, whether the site needs a visible browser
-(FairPlay, behind a browser check), what a page of it says once its organiser closes its sales (`closed`, a regular
-expression matched on the text of a page with no ticket rows, its whitespace collapsed: Billetweb's "Page suspended"; a
-page it matches is read as `closed`, not as a broken recipe), and the reseller, when the site sells other organisers'
-festivals at its own prices (used only when the festival sells nowhere else, and said in the passes view).
+Eventbrite's event page leads to its checkout; https on one of the recipe's `hosts`, or the read is broken,
+`address_elsewhere`), which sections to click open, whether the site needs a visible browser (FairPlay, behind a browser
+check), what a page of it says once its organiser closes its sales (`closed`, a regular expression matched on the text
+of a page with no ticket rows, its whitespace collapsed: Billetweb's "Page suspended"; a page it matches is read as
+`closed`, not as a broken recipe; it matches nothing on a page that has tickets), and the reseller, when the site sells
+other organisers' festivals at its own prices (used only when the festival sells nowhere else, and said in the passes
+view).
 
 `pipeline/rows.js` is the function that applies a page recipe in the page; `tests/site/recipes.browser.test.ts` shows
 each of these on a small page, and `tests/test_tickets.py` a closed one.
@@ -57,9 +59,10 @@ each of these on a small page, and `tests/test_tickets.py` a closed one.
 ## An API recipe
 
 A site whose tickets come as JSON gets an `api`: from its API (go&dance: the event's id found on its page, then the
-API's address) or embedded in its page (Kizzbee's variations). Each field is a path into a ticket's JSON, a pattern on
-the page that may name the ticket's values, or a text built from them, so each ticket is read from its own record. It
-reads with plain requests, no browser; an empty list is a page that lists nothing.
+API's address, https on one of the recipe's `hosts`) or embedded in its page (Kizzbee's variations). Each field is a
+path into a ticket's JSON, a pattern on the page that may name the ticket's values, or a text built from them, so each
+ticket is read from its own record. It reads with plain requests, no browser; an empty list is a page that lists
+nothing.
 
 ## Draft, check, propose, accept
 

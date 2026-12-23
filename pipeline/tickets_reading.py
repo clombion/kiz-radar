@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypedDict, cast
+from urllib.parse import urlparse
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -25,6 +26,7 @@ from pipeline.calls import Declined, why
 from pipeline.enums import CallCause, LayoutFault, Status
 from pipeline.records import (
     JSON,
+    AddressElsewhere,
     ApiRecipe,
     DuplicateKey,
     Embedded,
@@ -203,6 +205,26 @@ class ClosedError(Exception):
         self.notice, self.http = notice, http
 
 
+class ElsewhereError(LookupError):
+    """A recipe builds an address it may not read (built)."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(f"{url}: not https on one of the recipe's hosts")
+        self.url = url
+
+
+def built(url: str, recipe: PageRecipe | ApiRecipe) -> str:
+    """An address a recipe builds from what a page says, which is https on one of the recipe's hosts: a page, or a
+    pattern that matches too much, sends no read elsewhere. ElsewhereError when it is not."""
+    try:
+        there = urlparse(url).scheme == 'https' and host(url) in recipe.hosts
+    except ValueError:  # no address
+        there = False
+    if not there:
+        raise ElsewhereError(url)
+    return url
+
+
 def html_text(html: str) -> str:
     """An HTML page's text, roughly as a browser shows it: its scripts, styles and comments left out, its tags as
     spaces, its entities read."""
@@ -258,13 +280,14 @@ def parsed(raw: Raw, settled: Mapping[str, str]) -> dict[str, object]:
 def widget(url: str, recipe: PageRecipe, source: Source) -> str:
     """The address that shows the tickets: the page's own, or the one its recipe's widget builds from a pattern found
     in the page's address or in its HTML ({0} the match, {1}… its groups, {host} the page's host). ClosedError when
-    its HTML has none and says its sales are closed; read_page's UnreachableError when it answers an HTTP error."""
+    its HTML has none and says its sales are closed; ElsewhereError when it builds one that is not the recipe's
+    (built); read_page's UnreachableError when it answers an HTTP error."""
     w = recipe.widget
     if not w:
         return url
     if w.in_ == 'address':
         m = re.search(w.pattern, url)
-        return fill(w.address, m, url) if m else url
+        return built(fill(w.address, m, url), recipe) if m else url
     if re.match(w.pattern, url):  # already the address the widget points to
         return url
     from pipeline.read_page import UnreachableError
@@ -276,7 +299,7 @@ def widget(url: str, recipe: PageRecipe, source: Source) -> str:
     if response.status >= HTTP_ERROR:
         raise UnreachableError(f'HTTP {response.status} on {url}')
     if m:
-        return fill(w.address, m, url)
+        return built(fill(w.address, m, url), recipe)
     raise LookupError(f'no ticket widget on {url}')
 
 
@@ -320,8 +343,8 @@ def api_value(f: FromJson | FromPage | FromText | None, item: Json, html: str) -
 def api_rows(page: str, recipe: ApiRecipe, source: Source) -> tuple[int, str, list[dict[str, str | None]], str]:
     """(HTTP status, the address read, the tickets as read_page.rows() gives rows, the festival's page's text) for a
     site whose tickets come as JSON: each ticket of its API's list (the event's id from the page, then the API), or of
-    the list its page embeds. ClosedError when the page has neither and says its sales are closed; read_page's
-    UnreachableError when the page answers an HTTP error."""
+    the list its page embeds. ClosedError when the page has neither and says its sales are closed; ElsewhereError when
+    the API's address is not the recipe's (built); read_page's UnreachableError when the page answers an HTTP error."""
     from pipeline.read_page import UnreachableError
 
     html = source.get(page)
@@ -337,7 +360,7 @@ def api_rows(page: str, recipe: ApiRecipe, source: Source) -> tuple[int, str, li
     else:
         if not m:
             raise LookupError(f'no event id on {page}')
-        url = recipe.api.url.replace('{id}', m[1])
+        url = built(recipe.api.url.replace('{id}', m[1]), recipe)
         response = source.get(url)
         if response.status >= HTTP_ERROR:
             return response.status, url, [], ''
@@ -373,6 +396,13 @@ class Attempt:
     def broken(self, faults: Sequence[Fault], why: str) -> Failed:
         """The log entry of a read that broke its recipe: its faults, and why in words."""
         return Failed(**self.reached(), status=Status.LAYOUT_BROKEN, why=why[:WHY_LENGTH], faults=tuple(faults))
+
+    def lost(self, e: LookupError | ValueError, missing: Fault) -> Failed:
+        """The log entry of a read that found no address or tickets where its recipe looks (missing), or whose recipe
+        builds an address it may not read."""
+        at = isinstance(e, ElsewhereError)
+        fault = AddressElsewhere(fault=LayoutFault.ADDRESS_ELSEWHERE, url=e.url[:WHY_LENGTH]) if at else missing
+        return self.broken((fault,), why(e))
 
     def reached(self) -> FailedAt:
         return FailedAt(at=self.at, page=self.page, recipe=self.recipe, url=self.url, http=self.http)
@@ -411,6 +441,10 @@ def attempt(
         return api_attempt(started, recipe, source)
     try:
         return page_attempt(started, recipe, source, visible=visible)
+    except re.PatternError as e:
+        return started.broken(
+            (SelectorError(fault=LayoutFault.SELECTOR_ERROR),), f'a pattern of the recipe is none: {e.pattern!r}: {e}'
+        )
     except NoBrowserError as e:
         return Declined(CallCause.STRUCTURAL, f'no browser would start: {why(e)}')
 
@@ -424,7 +458,7 @@ def api_attempt(started: Attempt, recipe: ApiRecipe, source: Source) -> LogEntry
     except ClosedError as e:
         return replace(started, http=e.http).read(started.page, (), e.notice)
     except (LookupError, ValueError) as e:  # no event id, no ticket list, or no JSON
-        return started.broken((NoTickets(fault=LayoutFault.NO_TICKETS),), why(e))
+        return started.lost(e, NoTickets(fault=LayoutFault.NO_TICKETS))
     except UnreachableError as e:  # no HTTP answer to judge, or an error
         return started.failed(Status.UNREACHABLE, why(e))
     return judged(replace(started, url=url, http=status), url, raw, recipe, text)
@@ -439,7 +473,7 @@ def page_attempt(started: Attempt, recipe: PageRecipe, source: Source, *, visibl
     except ClosedError as e:
         return replace(started, http=e.http).read(started.page, (), e.notice)
     except LookupError as e:
-        return started.broken((NoWidget(fault=LayoutFault.NO_WIDGET),), why(e))
+        return started.lost(e, NoWidget(fault=LayoutFault.NO_WIDGET))
     except UnreachableError as e:
         return started.failed(Status.UNREACHABLE, why(e))
     reached = replace(started, url=url)

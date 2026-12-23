@@ -580,8 +580,23 @@ class DuplicateKey(Record):
     key: Text
 
 
+class AddressElsewhere(Record):
+    """An address a recipe builds that it may not read."""
+
+    fault: Literal[LayoutFault.ADDRESS_ELSEWHERE]
+    url: Text
+
+
 type Fault = Annotated[
-    SelectorError | NoWidget | NoTickets | NoRows | RowRefused | SymbolUnsettled | NotANumber | DuplicateKey,
+    SelectorError
+    | NoWidget
+    | NoTickets
+    | NoRows
+    | RowRefused
+    | SymbolUnsettled
+    | NotANumber
+    | DuplicateKey
+    | AddressElsewhere,
     Discriminator('fault'),
 ]
 
@@ -949,7 +964,12 @@ class SiteSettings(Record):
 
     site: SiteName
     hosts: Annotated[
-        tuple[str, ...], Field(min_length=1, description='Hosts of the pages festivals link to that this recipe reads.')
+        tuple[str, ...],
+        Field(
+            min_length=1,
+            description='Hosts of the pages festivals link to that this recipe reads, and of the address its widget or '
+            'its API builds.',
+        ),
     ]
     reseller: Text | None = Field(
         description="The reseller's name when the site sells other organisers' festivals at its own prices (Kizzbee), "

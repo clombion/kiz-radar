@@ -335,6 +335,12 @@ ROWS: tuple[State, ...] = (
     S('layout_fault', 'not_a_number', 'a fee or second price it found is not a number', KEPT),
     S('layout_fault', 'duplicate_key', 'two rows have one key', KEPT),
     S(
+        'layout_fault',
+        'address_elsewhere',
+        "the address its widget or its API builds is not https, or is on none of the recipe's hosts",
+        KEPT,
+    ),
+    S(
         'repair',
         'proposed',
         "a candidate passed the check on the snapshots of the site's pages",

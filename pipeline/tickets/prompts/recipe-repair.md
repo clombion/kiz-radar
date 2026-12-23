@@ -52,7 +52,8 @@ ticket's values, or a text built from them.
 
 Keep what the recipe says that still holds:
 
-- its `site`, and every one of its `hosts`: add a host, never drop one;
+- its `site`, and every one of its `hosts`: add a host, never drop one. The address its widget or its API builds is
+  https on one of them, and none is another site's;
 - its sold-out field, when it has one: a site that shows its sold-out tickets still does;
 - its `symbols`, unless a read failed on a currency symbol the recipe does not settle;
 - its `visible`, `wait` and `reseller`, unless the page shows they no longer hold.
