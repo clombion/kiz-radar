@@ -90,7 +90,6 @@ from pipeline.enums import Listing, Model, PassKind, Sales, SkipReason, Status, 
 from pipeline.extract import ask
 from pipeline.read_page import Browsers
 from pipeline.records import (
-    AGREE,
     Dispute,
     Failed,
     FirstRead,
@@ -139,11 +138,7 @@ from pipeline.tickets_store import (
     streak,
     written,
 )
-
-# each makes a first read; the first one's is kept when they agree
-MODELS = (Model.CLAUDE_OPUS_5_5, Model.CLAUDE_SONNET_5_5)
-TIE_BREAK = Model.CLAUDE_FABLE_5_1  # reads too when they don't, so that two of three may agree
-
+from pipeline.two_readers import Agreed, read_by_two
 
 # ---- first reads by the models
 
@@ -238,15 +233,6 @@ def meaning(fr: FirstRead) -> Meaning:
     ), frozenset((s.key, s.reason if s.reason in told else None) for s in fr.skipped)
 
 
-def agreed(reads: Mapping[Model, FirstRead]) -> FirstRead | None:
-    """Of the models' reads, the first that another agrees with, its read_by naming every model that agrees; else
-    None."""
-    for r in reads.values():
-        if len(same := [n for n, other in reads.items() if meaning(other) == meaning(r)]) >= AGREE:
-            return r.model_copy(update={'read_by': ' + '.join(same)})
-    return None
-
-
 def kept(event_id: int, entry: Read) -> dict[Model, FirstRead]:
     """The models' reads already paid for of these rows, to the current prompt (tickets/partial/)."""
     path = data(PARTIAL) / f'{event_id}.json'
@@ -271,30 +257,19 @@ def keep(event_id: int, entry: Read, reads: Mapping[Model, FirstRead]) -> None:
 def models_read(
     client: ask.Client, f: Festival, entry: Read, entries: Sequence[LogEntry]
 ) -> FirstRead | Dispute | Declined:
-    """The first read two models agree on: MODELS', or when they don't, one TIE_BREAK agrees with. Two reads made or
-    more and no two agreeing are a dispute, in tickets/disputed/ for an agent. Fewer, and the festival is read again
-    next run: why, the reads made kept, so that none is paid for twice; a call that stops the run (pipeline/calls.py)
-    asks no further model."""
+    """The first read two models agree on (two_readers), its read_by naming them. Two reads made or more and no two
+    agreeing are a dispute, in tickets/disputed/ for an agent. Fewer, and the festival is read again next run: why, the
+    reads made kept, so that none is paid for twice."""
     reads = kept(f.id, entry)
-    missed: list[Declined] = []
-    for group in (MODELS, (TIE_BREAK,)):
-        for m in (m for m in group if m not in reads):
-            match ask_read(client, m, f, entry, entries):
-                case Declined() as d if d.stops:
-                    keep(f.id, entry, reads)
-                    return d
-                case Declined() as d:
-                    missed.append(d)
-                case read:
-                    reads[m] = read
-        if found := agreed(reads):
+    match read_by_two(reads, lambda m: ask_read(client, m, f, entry, entries), meaning):
+        case Declined() as d:
+            keep(f.id, entry, reads)
+            return d
+        case Agreed(read, by):
             keep(f.id, entry, {})
-            return found
-    if len(reads) < AGREE:
-        keep(f.id, entry, reads)
-        d = missed[0]
-        return Declined(d.cause, f'{len(reads)} model read made ({d.why})')
-    keep(f.id, entry, {})
+            return read.model_copy(update={'read_by': ' + '.join(by)})
+        case None:
+            keep(f.id, entry, {})
     dispute = Dispute(rows_at=entry.at, prompt=prompts.current('first_read').hash, reads=reads)
     files.write(data(DISPUTED) / f'{f.id}.json', dispute.dumped())
     return dispute

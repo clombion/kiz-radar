@@ -738,7 +738,7 @@ class Stamped(Dated):
     prompt: Hash
 
 
-AGREE = 2  # the first reads it takes to agree, or to disagree
+AGREE = 2  # the reads it takes to agree, or to disagree (pipeline/two_readers.py)
 
 
 class ModelReads(Record):

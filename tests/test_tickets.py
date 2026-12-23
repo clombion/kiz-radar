@@ -12,7 +12,19 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import ROOT, calls, data, prompt, read_page, spend, tickets, tickets_reading, tickets_state, tickets_store
+from pipeline import (
+    ROOT,
+    calls,
+    data,
+    prompt,
+    read_page,
+    spend,
+    tickets,
+    tickets_reading,
+    tickets_state,
+    tickets_store,
+    two_readers,
+)
 from pipeline.calls import Declined
 from pipeline.db import Db, Reader
 from pipeline.enums import (
@@ -674,7 +686,7 @@ def test_when_no_two_models_agree_all_reads_wait_for_an_agent(files: Path) -> No
     replies = answer(), answer(PassKind.PARTY), answer(PassKind.OTHER)
     assert isinstance(tickets.models_read(Client(*replies), FEST, entry(ROWS), [entry(ROWS)]), Dispute)
     disputed = Dispute.parse((files / 'disputed' / '7.json').read_bytes())
-    assert set(disputed.reads) == {*tickets.MODELS, tickets.TIE_BREAK}
+    assert set(disputed.reads) == {*two_readers.MODELS, two_readers.TIE_BREAK}
 
 
 def test_a_read_that_failed_makes_no_dispute_and_the_reads_made_are_kept(files: Path) -> None:
@@ -707,7 +719,7 @@ def test_the_budget_spent_between_two_models_keeps_the_read_paid_for(files: Path
     assert isinstance(out, Declined)
     assert out.stops
     kept = ModelReads.parse((files / 'partial' / '7.json').read_bytes())
-    assert set(kept.reads) == {tickets.MODELS[0]}
+    assert set(kept.reads) == {two_readers.MODELS[0]}
 
 
 def test_a_model_that_misreads_answers_again_with_the_checkers_lines(files: Path) -> None:
