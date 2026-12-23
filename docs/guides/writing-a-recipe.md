@@ -24,7 +24,7 @@ Then its HTML, to find the element that holds one ticket.
 | -- | -- |
 | `css` | the first element matching it inside the row (`null`: the row itself) |
 | `attr` | that element's attribute (`null`: its text) |
-| `match` | the first group of this JavaScript regular expression in it (no group: the whole match) |
+| `match` | the first group of this JavaScript regular expression in it (no group: the whole match; no inline flag such as `(?i)`: `[Ss]old [Oo]ut`) |
 | `up` | inside the row's nearest enclosing element matching this selector instead |
 | `all` | every match inside the row, joined by " · " |
 | `page` | every match on the whole page, joined by line (script data kept apart from the rows) |
@@ -34,10 +34,10 @@ in once those are read and escaped (as CSS in a selector, as a regex in a patter
 script data next to each name, Kizzbee's prices in a JSON attribute keyed by each option's value. A row is a match
 holding no other match. The fields are the ticket's key (its id on the site, the same on every read), name, price as
 shown, amount, currency, and optionally a booking fee shown apart ("+ €1.00 fee", added to the amount), a second price,
-and a sold-out mark. A fee's or a second price's `match` finds the number alone (`\(([\d.,]+)` in "(2,80 €)"): text it
-finds that is no number breaks the recipe (`not_a_number`), as the amount logged would leave the fee out. A free ticket
-shown as a word ("Free", "Gratuit") costs 0. A currency symbol is read by `pipeline/currencies.py`; one that stands for
-several currencies (`$`, `kr`, `¥`) is the one the recipe's `symbols` settle for the page's host
+and a sold-out mark. A fee's or a second price's `match` finds the number alone (`\+ £([\d.,]+)` in "+ £3.15 booking
+fee"): text it finds that is no number breaks the recipe (`not_a_number`), as the amount logged would leave the fee out.
+A free ticket shown as a word ("Free", "Gratuit") costs 0. A currency symbol is read by `pipeline/currencies.py`; one
+that stands for several currencies (`$`, `kr`, `¥`) is the one the recipe's `symbols` settle for the page's host
 (`{"shown": "$", "means": "USD", "hosts": ["www.eventbrite.com"]}`, every host of the recipe when `hosts` is left out),
 and a row showing one they don't settle breaks the recipe. A site that hides its sold-out tickets has no sold-out field:
 a page of it with no rows lists nothing (`empty`), where elsewhere no rows breaks the recipe. A sold-out field that

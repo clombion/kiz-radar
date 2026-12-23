@@ -772,7 +772,10 @@ class GivenFind(Record):
 
     css: Text | None
     attr: Text | None
-    match: Text | None = Field(description='A JavaScript regular expression, run in the page.')
+    match: Text | None = Field(
+        description='A JavaScript regular expression, run in the page, with no inline flag such as (?i), which '
+        'JavaScript lacks: [Ss]old [Oo]ut.'
+    )
     page: bool = Field(
         description='Read every match on the page (joined by line) instead of the first inside the row; for values a '
         'page keeps apart from its rows, such as its script data.',
@@ -858,7 +861,7 @@ class Fields[F, Absent](Record):
     )
     fee: F | Absent = Field(
         description='A booking fee the site adds to the price ("+ €1.00 fee"), when it shows one apart: its number '
-        'alone (2.80, no currency), as the amount logged is the price plus this fee. None shown when the price is what '
+        'alone (3.15, no currency), as the amount logged is the price plus this fee. None shown when the price is what '
         'a buyer pays.'
     )
     alt_price: F | Absent = Field(

@@ -275,7 +275,7 @@ def template(path: Path) -> str:
     return states.fill(path.read_text(encoding='utf-8'), path.name)
 
 
-FILL = Tool(
+FILL_RECIPE = Tool(
     'fill_recipe',
     "Give the site's recipe, whole: how each field of a ticket is read, or that the page shows none, the recipe's "
     'other settings, and what you see on each festival shown; or that no recipe can read the site. Every field is '
@@ -294,7 +294,7 @@ def current(name: Name) -> Prompt:
         return Prompt(system, records.FirstReadAnswer, records.ReadQuestion, QUESTION)
     if name == 'recipe_repair':
         repair = template(TICKETS_DIR / 'prompts' / 'recipe-repair.md')
-        return Prompt(repair, records.RecipeDraft, records.RepairQuestion, QUESTION, FILL)
+        return Prompt(repair, records.RecipeDraft, records.RepairQuestion, QUESTION, FILL_RECIPE)
     if name == 'merge_review':
         merge = template(EXTRACT_DIR / 'prompts' / 'merge-review.md')
         return Prompt(merge, records.MergeAnswer, records.MergeQuestion, f'Pair:\n{QUESTION}')

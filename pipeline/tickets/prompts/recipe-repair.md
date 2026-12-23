@@ -37,13 +37,14 @@ The recipe is refused when it reads a ticket otherwise than you state it.
 
 A page recipe's `row` is a CSS selector matching each ticket, and each field says where its value is in the row: `css`
 the first element matching it inside the row (null: the row itself), `attr` that element's attribute (null: its text),
-`match` the first group of a JavaScript regular expression in it (no group: the whole match), `up` inside the row's
-nearest enclosing element matching this selector instead, `all` every match inside the row joined by " · ", `page`
-every match on the whole page joined by line. A `css` or a `match` may name the row's other fields as `{field}` and the
-row element's attributes as `{@attr}`. A row is a match holding no other match. The fields are the ticket's key (its id
-on the site, the same on every read), name, price as shown, amount, currency, a booking fee shown apart, a second price
-and a sold-out mark. What the amount, the fee and the second price's amount find is a number alone: a `match` whose
-group leaves out the currency and any words (`\+ £([\d.,]+)` in "+ £3.15 booking fee").
+`match` the first group of a JavaScript regular expression in it (no group: the whole match; an inline flag such as
+`(?i)` is refused: `[Ss]old [Oo]ut`), `up` inside the row's nearest enclosing element matching this selector instead,
+`all` every match inside the row joined by " · ", `page` every match on the whole page joined by line. A `css` or a
+`match` may name the row's other fields as `{field}` and the row element's attributes as `{@attr}`. A row is a match
+holding no other match. The fields are the ticket's key (its id on the site, the same on every read), name, price as
+shown, amount, currency, a booking fee shown apart, a second price and a sold-out mark. What the amount, the fee and the
+second price's amount find is a number alone: a `match` whose group leaves out the currency and any words
+(`\+ £([\d.,]+)` in "+ £3.15 booking fee").
 
 An API recipe reads JSON with plain requests: from the site's API (the event's id found on its page, then the API's
 address) or embedded in the page. Each field is a path into a ticket's JSON, a pattern on the page that may name the
