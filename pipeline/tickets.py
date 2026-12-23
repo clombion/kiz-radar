@@ -10,7 +10,7 @@
     mise run tickets -- page ID URL --note N  # where a festival with no known page sells
     mise run tickets -- page ID --state S --note N  # or not_yet, offline, closed, none_found
     mise run tickets -- run            # the monthly Action, in two parts: run --part pages, then run --part models
-    mise run tickets -- recipe draft|ask|snapshot|check|propose|accept|refuse SITE  # repair a recipe (tickets_repair)
+    mise run tickets -- recipe draft|snapshot|fill|ask|propose|accept|refuse SITE  # repair a recipe (tickets_repair)
 
 A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent or a model
 drafts one per site, which a person accepts (recipe; pipeline/tickets_repair.py). read applies it in a browser
@@ -705,7 +705,9 @@ def parser() -> argparse.ArgumentParser:
     _ = pg.add_argument('--note', required=True, help='how it was found, or why there is none')
     _ = pg.add_argument('--by', default='agent', help='who found it')
     rc = sub.add_parser(
-        'recipe', help="repair a site's recipe, or write one for a new site (pipeline/tickets_repair.py)"
+        'recipe',
+        help="repair a site's recipe, or write one for a new site (pipeline/tickets_repair.py); snapshot and fill take "
+        'the draft on standard input, as JSON (records.RecipeDraft)',
     )
     _ = rc.add_argument('action', choices=RECIPE_ACTIONS)
     _ = rc.add_argument('site', help="the site's name, its recipe's file's (tickets/sites/SITE.json)")
@@ -724,7 +726,14 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-RECIPE_ACTIONS = ('draft', 'ask', 'snapshot', 'check', 'propose', 'accept', 'refuse')
+RECIPE_ACTIONS = ('draft', 'snapshot', 'fill', 'ask', 'propose', 'accept', 'refuse')
+
+
+def draft_in() -> str:
+    """The draft on standard input."""
+    if sys.stdin.isatty():
+        sys.exit('no draft on standard input: give its JSON (records.RecipeDraft), as < DRAFT')
+    return sys.stdin.read()
 
 
 def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
@@ -737,9 +746,9 @@ def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
         case 'ask':
             repair.cmd_ask(db, a.site, a.host or (), anthropic.Anthropic())
         case 'snapshot':
-            repair.cmd_snapshot(db, a.site)
-        case 'check':
-            repair.cmd_check(db, a.site)
+            repair.cmd_snapshot(db, a.site, draft_in())
+        case 'fill':
+            repair.cmd_fill(db, a.site, draft_in())
         case 'propose':
             repair.cmd_propose(db, a.site, by)
         case 'accept':

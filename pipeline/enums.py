@@ -109,6 +109,8 @@ class RepairRefusal(StrEnum):
     PRICE_UNQUOTED = 'price_unquoted'
     SOLD_OUT_DROPPED = 'sold_out_dropped'
     SYMBOLS_CHANGED = 'symbols_changed'
+    FESTIVALS_MISSTATED = 'festivals_misstated'
+    DISAGREES = 'disagrees'
     QUOTE_ABSENT = 'quote_absent'
     PERSON = 'person'
 

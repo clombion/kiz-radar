@@ -21,18 +21,29 @@ wait for the next run. Needs ANTHROPIC_API_KEY.
 """
 
 import argparse
+import json
 import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Protocol, assert_never
+from typing import Protocol, TypedDict, assert_never
 
 import anthropic
 import httpx2
 from anthropic import Omit, omit
-from anthropic.types import Message, MessageParam, MessageTokensCount, OutputConfigParam, TextBlock, Usage
+from anthropic.types import (
+    Message,
+    MessageParam,
+    MessageTokensCount,
+    OutputConfigParam,
+    TextBlock,
+    ToolChoiceAutoParam,
+    ToolParam,
+    ToolUseBlock,
+    Usage,
+)
 from pydantic import ValidationError
 
 from pipeline import calls, export, records, spend
@@ -109,19 +120,38 @@ class Stream(Protocol):
     def current_message_snapshot(self) -> Message: ...
 
 
+class Fixed(TypedDict):
+    """What every request of a question has alike, so that a later one reads the first's cached tokens."""
+
+    model: str
+    system: str
+    output_config: OutputConfigParam | Omit
+    tools: list[ToolParam] | Omit
+    tool_choice: ToolChoiceAutoParam | Omit
+
+
 class Streams(Protocol):
-    def stream(
+    def stream(  # noqa: PLR0913 (what the SDK's method takes, by name)
         self,
         *,
-        model: str,
         max_tokens: int,
+        model: str,
         system: str,
         messages: list[MessageParam],
         output_config: OutputConfigParam | Omit,
+        tools: list[ToolParam] | Omit,
+        tool_choice: ToolChoiceAutoParam | Omit,
     ) -> AbstractContextManager[Stream]: ...
 
-    def count_tokens(
-        self, *, model: str, system: str, messages: list[MessageParam], output_config: OutputConfigParam | Omit
+    def count_tokens(  # noqa: PLR0913 (what the SDK's method takes, by name)
+        self,
+        *,
+        messages: list[MessageParam],
+        tools: list[ToolParam] | Omit,
+        tool_choice: ToolChoiceAutoParam | Omit,
+        model: str,
+        output_config: OutputConfigParam | Omit,
+        system: str,
     ) -> MessageTokensCount: ...
 
 
@@ -145,27 +175,42 @@ class Request:
     step: prompts.Name
 
 
-def output_config(prompt: Prompt) -> OutputConfigParam | Omit:
-    """What has structured outputs hold a reply to the prompt's schema as sent; nothing for a prompt that tells it."""
-    if not prompt.enforced:
-        return omit
-    return {'format': {'type': 'json_schema', 'schema': dict(prompt.sent_schema)}}
+def fixed(request: Request) -> Fixed:
+    """A question's requests but their messages: structured outputs hold the reply to the prompt's schema as sent, or
+    the prompt's tool takes the answer as its input, one call a reply. A model may answer without calling it: the
+    current ones refuse a request that forces a call. The tool is not strict, as its schema is past the limits strict
+    tools share with structured outputs (prompt.past_limits)."""
+    p = request.prompt
+    if p.tool is None:
+        return Fixed(
+            model=request.model,
+            system=p.system,
+            output_config={'format': {'type': 'json_schema', 'schema': dict(p.sent_schema)}},
+            tools=omit,
+            tool_choice=omit,
+        )
+    return Fixed(
+        model=request.model,
+        system=p.system,
+        output_config=omit,
+        tools=[{'name': p.tool.name, 'description': p.tool.description, 'input_schema': dict(p.schema)}],
+        tool_choice={'type': 'auto', 'disable_parallel_tool_use': True},
+    )
 
 
 def first(request: Request) -> list[MessageParam]:
-    """The messages of a question's first request."""
-    return [{'role': 'user', 'content': request.content}]
+    """The messages of a question's first request; of one answered by a tool, written to the prompt cache with all that
+    comes before (the tool, the system text), which the requests after an error read back."""
+    if request.prompt.tool is None:
+        return [{'role': 'user', 'content': request.content}]
+    text = request.content
+    return [{'role': 'user', 'content': [{'type': 'text', 'text': text, 'cache_control': {'type': 'ephemeral'}}]}]
 
 
 def tokens_in(client: Client, request: Request) -> int | Declined:
     """The tokens a question's first request takes in, as Claude's API counts them for its model; or why it did not."""
     try:
-        return client.messages.count_tokens(
-            model=request.model,
-            system=request.prompt.instructions,
-            messages=first(request),
-            output_config=output_config(request.prompt),
-        ).input_tokens
+        return client.messages.count_tokens(messages=first(request), **fixed(request)).input_tokens
     except SDK_ERRORS as e:
         return sdk_declined(e)
 
@@ -190,17 +235,12 @@ def charged(request: Request, usage: Usage) -> None:
 
 
 def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> Message | Declined:
-    """One request's reply, in the ledger under its step whatever became of it; or why there is none."""
+    """One request's reply, in the ledger under its step whatever became of it; or why there is none, as for one that
+    stopped short."""
     if why := spend.spent():
         return Declined(CallCause.BUDGET, why)
     try:
-        with client.messages.stream(
-            model=request.model,
-            max_tokens=MAX_TOKENS,
-            system=request.prompt.instructions,
-            messages=messages,
-            output_config=output_config(request.prompt),
-        ) as stream:
+        with client.messages.stream(max_tokens=MAX_TOKENS, messages=messages, **fixed(request)) as stream:
             try:
                 reply = stream.get_final_message()
             except SDK_ERRORS:
@@ -210,16 +250,16 @@ def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> 
     except SDK_ERRORS as e:
         return sdk_declined(e)
     charged(request, reply.usage)
+    if reply.stop_reason not in {'end_turn', 'tool_use'}:
+        return Declined(CallCause.TRUNCATED, f'stopped on {reply.stop_reason} (message {reply.id})')
     return reply
 
 
-def structured[R: Record | tuple[object, ...]](
-    client: Client, request: Request, check: Callable[[str], R | list[str]]
-) -> R | Declined:
-    """Claude's answer to the prompt and the message, as check() makes it (the prompt's record, or what it found of it),
-    once check() finds no problems in it; or why there is none (pipeline/calls.py): it failed the checker twice (on a
-    failure Claude gets the checker's lines and answers once more), it stopped short, the call failed, or the month's
-    budget is spent, which is checked before each request. Every request goes in the ledger under its step."""
+def structured[R: Record](client: Client, request: Request, check: Callable[[str], R | list[str]]) -> R | Declined:
+    """Claude's answer to the prompt and the message, as the prompt's record, once check() finds no problems in it;
+    or why there is none (pipeline/calls.py): it failed the checker twice (on a failure Claude gets the checker's lines
+    and answers once more), it stopped short, the call failed, or the month's budget is spent, which is checked before
+    each request. Every request goes in the ledger under its step."""
     messages = first(request)
     found: list[str] = []
     for attempt in (1, 2):
@@ -228,8 +268,6 @@ def structured[R: Record | tuple[object, ...]](
                 return d
             case reply:
                 pass
-        if reply.stop_reason != 'end_turn':
-            return Declined(CallCause.TRUNCATED, f'stopped on {reply.stop_reason} (message {reply.id})')
         if (text := next((b.text for b in reply.content if isinstance(b, TextBlock)), None)) is None:
             return Declined(CallCause.STRUCTURAL, f'a reply with no text (message {reply.id})')
         match check(text):
@@ -245,6 +283,40 @@ def structured[R: Record | tuple[object, ...]](
         )
         messages.append({'role': 'assistant', 'content': text})
         messages.append({'role': 'user', 'content': again})
+    return Declined(CallCause.CHECKER, ' | '.join(found))
+
+
+def called[R: tuple[object, ...]](
+    client: Client, request: Request, run: Callable[[str], R | list[str]], most: int
+) -> R | Declined:
+    """What run() makes of the input Claude calls the prompt's tool with, as JSON, once it finds no errors in it; or why
+    there is nothing (pipeline/calls.py). Its errors go back as the call's result, and a reply that calls nothing is
+    told to call the tool; each is a request, most of them at most in all, and the last one's errors are a failed check.
+    A reply that stopped short, a failed call or the month's budget spent, checked before each request, ends it too.
+    Claude's replies go back as they came, thinking included, so nothing before a request changes. Every request goes in
+    the ledger under its step."""
+    messages = first(request)
+    found: list[str] = []
+    for n in range(1, most + 1):
+        if isinstance(reply := reply_to(client, request, messages), Declined):
+            return reply
+        call = next((b for b in reply.content if isinstance(b, ToolUseBlock)), None)
+        match run(json.dumps(call.input, ensure_ascii=False)) if call else ['no tool was called: give the draft by it']:
+            case list() as found:
+                pass
+            case output:
+                return output
+        print(f'{request.label}: request {n} of {most} failed: ' + ' | '.join(found), file=sys.stderr)
+        told = '\n'.join(found)
+        messages.append({'role': 'assistant', 'content': reply.content})
+        messages.append(
+            {
+                'role': 'user',
+                'content': [{'type': 'tool_result', 'tool_use_id': call.id, 'content': told, 'is_error': True}]
+                if call
+                else told,
+            }
+        )
     return Declined(CallCause.CHECKER, ' | '.join(found))
 
 

@@ -11,7 +11,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
 | **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `not_a_number`, `duplicate_key` | tickets_reading |
 | **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable` | tickets_repair |
-| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `quote_absent`, `person` | tickets_repair.check |
+| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `festivals_misstated`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
 | **repair_change**, each change a candidate recipe makes that the person accepting it sees | `prices_changed`, `names_changed`, `tickets_gone`, `new_tickets`, `keys_all_new`, `closed_page`, `visible_changed`, `wait_changed`, `reseller_changed`, `new_site` | tickets_repair.check |
 | **unreadable**, a ticket site no recipe can read, by why | `human_check`, `visitor_currency`, `price_images`, `no_ticket_ids` | the repair answer |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
@@ -91,6 +91,8 @@ Every data point and every state it can be in; why the world is closed is in [St
 | repair_refusal · `price_unquoted` | kept | — | — | a row's amount is no number its price shows |
 | repair_refusal · `sold_out_dropped` | kept | — | — | it drops the sold-out field of the recipe it repairs |
 | repair_refusal · `symbols_changed` | kept | — | — | it settles currency symbols otherwise than the recipe it repairs, where no read failed on one |
+| repair_refusal · `festivals_misstated` | kept | — | — | its drafter does not state the tickets of each festival shown, or states those of one with no page kept |
+| repair_refusal · `disagrees` | kept | — | — | it reads a ticket otherwise than its drafter says the page shows it |
 | repair_refusal · `quote_absent` | kept | — | — | an unreadable answer's words are on none of the site's pages |
 | repair_refusal · `person` | kept | — | — | a person refused it |
 | repair_change · `prices_changed` | kept | — | — | a ticket's amount or currency differs from its latest read |

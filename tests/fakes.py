@@ -11,7 +11,7 @@ from typing import Self
 
 import anthropic
 import httpx2
-from anthropic.types import Message, MessageParam, MessageTokensCount, StopReason, TextBlock, Usage
+from anthropic.types import Message, MessageParam, MessageTokensCount, StopReason, TextBlock, ToolUseBlock, Usage
 
 from pipeline.claims import SiteClaim
 from pipeline.db import Db
@@ -44,12 +44,23 @@ type Memory = Callable[[], Db]
 
 
 def message(text: str, stop_reason: StopReason = 'end_turn') -> Message:
+    return said(TextBlock(type='text', text=text, citations=None), stop_reason)
+
+
+def calling(name: str, given: dict[str, object], written: int = 0, read: int = 0) -> Message:
+    """A reply that calls a tool with this input, its request writing and reading these tokens of the prompt cache."""
+    m = said(ToolUseBlock(type='tool_use', id='toolu_test', name=name, input=given), 'tool_use')
+    m.usage.cache_creation_input_tokens, m.usage.cache_read_input_tokens = written, read
+    return m
+
+
+def said(block: TextBlock | ToolUseBlock, stop_reason: StopReason) -> Message:
     return Message(
         id='msg_test',
         type='message',
         role='assistant',
         model='claude-haiku-5-5',
-        content=[TextBlock(type='text', text=text, citations=None)],
+        content=[block],
         stop_reason=stop_reason,
         stop_sequence=None,
         usage=Usage(input_tokens=INPUT_TOKENS, output_tokens=OUTPUT_TOKENS),
@@ -101,7 +112,7 @@ class Messages:
     def __init__(self, replies: Sequence[Message | Cut]) -> None:
         self.replies = list(replies)
         self.asked: list[list[MessageParam]] = []  # each request's messages, as sent
-        self.requests: list[dict[str, object]] = []  # the rest of each request: its model, system text, schema
+        self.requests: list[dict[str, object]] = []  # the rest of each request: its model, system text, schema or tool
         self.count: int | Exception = INPUT_TOKENS  # what counting a request's tokens says
         self.counted: list[dict[str, object]] = []  # each request counted, whole
 

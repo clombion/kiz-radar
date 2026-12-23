@@ -63,13 +63,18 @@ reads with plain requests, no browser; an empty list is a page that lists nothin
 
 ## Draft, check, propose, accept
 
+Whoever drafts a recipe, an agent or a model, never writes its file: they give a draft, a `RecipeDraft` of
+`pipeline/records.py`, to a command that checks it. A draft gives every field: how each field of a ticket is read, or
+`"not_shown"` for a fee, a second price or a sold-out mark the page doesn't show; every setting, `null` or `[]` where
+the site has no use for it; and in `sees` the tickets its drafter sees on the pages. One left out is an error naming it.
+
 A read that breaks its recipe keeps the page as it fetched it, the festival's snapshot in
 `pipeline/tickets/snapshots/<id>/<stamp>/` (never committed, and only the latest kept): what plain requests fetched, the
 browser's page as a HAR archive, its rendered HTML and its text. Its log entry names its faults, each a `layout_fault`
 state (`row_refused: row 0 (FULL PASS): price, amount, currency`).
 
 ```bash
-mise run tickets -- recipe draft SITE            # the prompt and its question, and a draft to fill
+mise run tickets -- recipe draft SITE            # the prompt and its question
 mise run tickets -- recipe draft SITE --host H   # a new site: the hosts its pages are on
 ```
 
@@ -78,32 +83,79 @@ its question: the site's recipe, and for each festival on the site its latest fa
 tickets of its latest read with rows. Three festivals at most, those with a page kept that failed last, also have that
 page as its snapshot holds it, without its scripts (but those holding JSON), styles and comments: the snapshot's folder
 has it whole. The others' `shown` is null, and `draft` names those whose page is kept: the check reads them all the
-same. `recipe-SITE.asked.json` keeps the hosts the draft is for and the prompt, archived. `recipe-SITE.json` is the
-draft answer, prefilled with the recipe the page no longer fits: edit it into one that fits, or replace it with
-`{"answer": {"reason": ..., "quote": ...}}` when no recipe can read the site, the reason an `unreadable` state and the
-quote words of its page that show it.
-
-A new site has no snapshot, and a draft that reads an address its snapshot never fetched (a widget's page the snapshot
-never opened, another API address) needs a new one: once the draft is a recipe,
-`mise run tickets -- recipe snapshot SITE` reads each festival on the site live by it and keeps each page, logging
-nothing. `check` and `propose` say so, and record nothing, when a snapshot can't answer the draft, or holds a page that
-refused or didn't answer: that says nothing of the draft.
+same. `recipe-SITE.asked.json` keeps the hosts the draft is for and the prompt, archived.
 
 ```bash
-mise run tickets -- recipe check SITE     # what propose would record, writing nothing
-mise run tickets -- recipe propose SITE   # record it
+mise run tickets -- recipe fill SITE < DRAFT   # check a draft, and keep it when it passes
+```
+
+The draft is JSON on standard input: it is nested (ten fields of six settings each, and the tickets of each festival),
+which flags would not hold, and it is the same document a model gives its tool. A page's one, its `fields` cut short:
+
+```json
+{
+  "draft": {
+    "kind": "page",
+    "site": "examplesite",
+    "hosts": ["tickets.example"],
+    "reseller": null,
+    "widget": null,
+    "visible": false,
+    "wait": 10,
+    "open": null,
+    "closed": null,
+    "symbols": [],
+    "row": ".ticket",
+    "fields": {
+      "key": { "css": null, "attr": "data-id", "match": null, "page": false, "up": null, "all": false },
+      "fee": { "css": ".fee", "attr": null, "match": "\\(([\\d.,]+)", "page": false, "up": null, "all": false },
+      "sold_out": "not_shown"
+    },
+    "sees": [
+      {
+        "event_id": 7,
+        "tickets": [
+          { "name": "Full pass", "price": "80,00 €", "fee": 2.8, "pays": { "amount": 82.8, "currency": "EUR" } }
+        ]
+      }
+    ]
+  }
+}
+```
+
+An API's has `kind` `api` and an `api` in place of `row`; when no recipe can read the site, the draft is
+`{"kind": "unreadable", "reason": ..., "quote": ...}`, the reason an `unreadable` state and the quote words of its page
+that show it. `fill` prints each ticket the draft reads, with its price, its fee and what a buyer pays, then each error,
+and exits 1 with nothing written; a draft with none is kept as `recipe-SITE.json`, with what its drafter sees, for
+`propose` to check again.
+
+`sees` states the tickets of each festival whose page the question shows (for a site read with plain requests, of the
+first three with a snapshot): taken from the page, not from what the recipe reads. **It catches a recipe that disagrees
+with its drafter, not a drafter who misreads the page:** one who takes a price for what a buyer pays, and drafts a
+recipe that does too, passes. The side-by-side below is what shows that to the person who accepts.
+
+A new site has no snapshot, and a draft that reads an address its snapshot never fetched (a widget's page the snapshot
+never opened, another API address) needs a new one: `mise run tickets -- recipe snapshot SITE < DRAFT` reads each
+festival on the site live by the draft and keeps each page, logging nothing. It compares nothing with `sees`, which may
+be `[]` until the pages are there to look at. `fill` and `propose` say so, and record nothing, when a snapshot can't
+answer the draft, or holds a page that refused or didn't answer: that says nothing of the draft.
+
+```bash
+mise run tickets -- recipe propose SITE   # record the check of the draft kept
 ```
 
 The check reads each festival's snapshot by the draft, with no network: a page recipe in a browser whose every request
 the HAR archive answers or aborts, an API recipe from the files fetched. It refuses the draft for each `repair_refusal`:
 another site, a host or the sold-out field dropped, its currency symbols settled otherwise where no read failed on one,
-a page that gives no rows (`not_read`, with the read's faults), or an amount its price doesn't show; an unreadable
+a page that gives no rows (`not_read`, with the read's faults), an amount its price doesn't show, a festival shown whose
+tickets the draft doesn't state (`festivals_misstated`), or a ticket read otherwise than it states (`disagrees`: the
+ticket, the field, what was expected and what was read; names and prices compared whatever their case); an unreadable
 answer whose words are on no page. Otherwise it passes, and lists what the draft changes, each a `repair_change`:
 prices, names, tickets gone or new, none of the tickets the latest read with rows saw (`keys_all_new`: a new set of
 tickets, or the wrong part of the page, which the names tell), a page read as closed, `visible`, `wait`, `reseller`, or
 a new site.
 
-`check`, `propose` and `accept` print each festival the draft was read on side by side, to decide on:
+`fill`, `propose` and `accept` print each festival the draft was read on side by side, to decide on:
 
 ```text
 examplesite: passes, with 1 change, each below:
@@ -122,7 +174,7 @@ same ticket on a line, those gone or new against a blank, each with its name and
 it read instead (`closed: …`, `layout_broken: …`).
 
 `propose` appends the outcome to `pipeline/tickets/repairs/SITE.jsonl` (a `RepairEntry`, naming the prompt the draft
-followed). A `refused` draft stays to be fixed, and a repair that waits for the admin still waits. A passing one becomes
+followed). When it is `refused`, a repair that waits for the admin still waits. A passing one becomes
 `pipeline/tickets/proposed/SITE.json`, a `proposed` repair, and an unreadable answer an `unreadable` one, either in
 place of any that waited; the site's festivals wait for `recipe_review` until the admin settles it:
 
@@ -148,28 +200,32 @@ or a model.
 mise run tickets -- recipe ask SITE            # needs ANTHROPIC_API_KEY; --host H for a new site, as in draft
 ```
 
-`ask` puts the question `draft` writes to Claude (`claude-opus-5-5`), saves its answer as the site's draft, and records
-the check of it as `propose` does, `by` the model: `proposed` or `unreadable`, which then waits for the admin, or
-`refused`. A refused answer first goes back to the model once, with its refusals; when the second is refused too, that
-one is recorded, stays as the draft to fix by hand, and a repair that waits for the admin still waits. `ask` reads no
-page from the web, writes no recipe and accepts nothing.
+`ask` puts the question `draft` writes to Claude (`claude-opus-5-5`), which gives its draft by calling a tool
+(`fill_recipe`), checked as `fill` checks an agent's. A draft with errors goes back to the model, with each ticket it
+read and each error, for three requests at most in all (`CALLS` of `pipeline/tickets_repair.py`). The first that passes
+is recorded as `propose` records one, `by` the model: `proposed` or `unreadable`, which then waits for the admin. When
+none does, the last is recorded `refused`, and kept as `recipe-SITE.given.json` for an agent to correct and `fill`; a
+repair that waits for the admin still waits. `ask` reads no page from the web, writes no recipe and accepts nothing.
 
 - **The draft must not exist yet.** `ask` stops at one, as `draft` does: delete `recipe-SITE.json` to ask again.
 - **It asks only about pages a browser opened.** The question shows a page as its snapshot's browser rendered it, so a
   site read with plain requests (an API recipe), or one with no snapshot, has nothing to show a model: `ask` says so
   before it spends anything, and its recipe is drafted by an agent. A new site needs a snapshot first
   (`recipe snapshot`, by a first draft).
-- **An answer its snapshots can't check records nothing.** It stays as the draft: run
-  `mise run tickets -- recipe snapshot SITE`, then `mise run tickets -- recipe propose SITE --by claude-opus-5-5`.
+- **A draft its snapshots can't check records nothing.** It is kept as `recipe-SITE.given.json`: give that file to
+  `recipe snapshot SITE`, then to `recipe fill SITE`, then run
+  `mise run tickets -- recipe propose SITE --by claude-opus-5-5`.
 - **A call that gives no answer records nothing** (`pipeline/calls.py`: the month's budget spent, a bad key, a reply cut
   short), and `ask` fails saying which.
 
-The cost is mostly the pages', three at most, and a retry sends them again. Before it asks, `ask` has Claude's API count
-the request's tokens, which is free, and prints what the request would cost, with 16,000 tokens allowed for the answer
-and its thinking. When that is more than $3 (`MOST_USD` of `pipeline/tickets_repair.py`), it stops, naming the estimate
-and the limit, with nothing asked or recorded: the recipe is then drafted by an agent. The limit is the first request's;
-a retry, which also holds the first answer, costs a little more than it. Each request is in `pipeline/spend.csv` as
-`recipe_repair`, and none is made once the month's budget is spent ([Refreshing the events](refreshing-events.md)).
+The cost is mostly the pages', three at most. The first request writes them to Claude's prompt cache, at 1.25 times
+their price, and those after it, within five minutes of the one before, read them back at a twentieth of it: a page of
+240,000 tokens costs about $1.25 in one request, and about $1.50 in three. Before it asks, `ask` has Claude's API count
+the request's tokens, which is free, and prints what the first request would cost, with 16,000 tokens allowed for the
+draft and its thinking. When that is more than $3 (`MOST_USD` of `pipeline/tickets_repair.py`), it stops, naming the
+estimate and the limit, with nothing asked or recorded: the recipe is then drafted by an agent. Each request is in
+`pipeline/spend.csv` as `recipe_repair`, and none is made once the month's budget is spent, which is checked before each
+([Refreshing the events](refreshing-events.md)).
 
 ## The files a repair writes
 

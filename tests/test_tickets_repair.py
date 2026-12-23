@@ -3,16 +3,29 @@ proposed, then accepted on live reads or refused; each repair, refusal and chang
 
 import dataclasses
 import datetime as dt
-import functools
 import json
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import pytest
-from anthropic.types import Message
+from anthropic.types import Message, MessageParam
+from pydantic import BaseModel, create_model
 
-from pipeline import audit, claims, data, prompt, spend, tickets, tickets_repair, tickets_state, tickets_store
+from pipeline import (
+    audit,
+    claims,
+    data,
+    prompt,
+    records,
+    spend,
+    tickets,
+    tickets_reading,
+    tickets_repair,
+    tickets_state,
+    tickets_store,
+)
 from pipeline.calls import Declined
 from pipeline.claims import SiteClaim
 from pipeline.db import Reader
@@ -27,37 +40,45 @@ from pipeline.records import (
     ByPerson,
     Change,
     Checked,
+    Contract,
+    Disagrees,
     Drafted,
     Failed,
+    FestivalsMisstated,
     Fetched,
+    Find,
+    Invalid,
     Json,
     LogEntry,
     Maker,
+    NoRecipe,
     NoTickets,
     NotRead,
+    PageRecipe,
     Proposed,
     Rate,
     Read,
+    Recipe,
+    RecipeDraft,
+    Record,
+    Refusal,
     Refused,
-    RepairAnswer,
     RepairQuestion,
     Row,
     Snapshot,
     Spent,
     StatusRow,
     SymbolUnsettled,
-    UnreadableAnswer,
     WaitChanged,
     dumped_recipe,
     recipe_version,
 )
-from pipeline.tickets_reading import Kept, attempt
+from pipeline.tickets_reading import Kept, Shown, attempt
 from pipeline.tickets_repair import Subject
 from pipeline.tickets_state import Festival, KnownPage
 from pipeline.tickets_store import Site
-from tests import jsons
 from tests.exports import committed
-from tests.fakes import AT, INPUT_TOKENS, OUTPUT_TOKENS, Client, Cut, Memory, message, status_error
+from tests.fakes import AT, INPUT_TOKENS, OUTPUT_TOKENS, Client, Cut, Memory, calling, message, status_error
 
 PAGE = 'https://www.goandance.com/en/events/1-fest'
 UUID = '0f0f0f0f-0000-4000-8000-000000000001'
@@ -179,19 +200,56 @@ def snapshot(api: object = None, text: str = HTML, *, opened: bool = False, even
     return tickets_store.keep(kept, folder)
 
 
-def draft(answer: object, site: str = 'goandance', hosts: tuple[str, ...] = ()) -> None:
-    """The site's draft answer, its question asked of the hosts of its recipe by default."""
-    path = tickets_repair.draft_path(site)
+def seen(**change: object) -> dict[str, object]:
+    """Festival 7's one ticket, as a drafter who reads its page right states it (row())."""
+    ticket = {'name': 'Full pass', 'price': '50 + 2 fee', 'fee': 2, 'pays': {'amount': 52, 'currency': 'EUR'}}
+    return ticket | change
+
+
+def sees(event_id: int = 7, *tickets: object) -> dict[str, object]:
+    """What a drafter states of a festival's page, its one ticket by default."""
+    return {'event_id': event_id, 'tickets': list(tickets or (seen(),))}
+
+
+def as_draft(r: Recipe, *stated: object) -> dict[str, Json]:
+    """The draft that makes a recipe, every field given, and what its drafter sees, festival 7's ticket by default."""
+    whole = JSON.validate_json(r.model_dump_json(by_alias=True))
+    assert isinstance(whole, dict)
+    fields = whole['fields']
+    assert isinstance(fields, dict)
+    given = {
+        **{k: v for k, v in whole.items() if k != ('row' if isinstance(r, ApiRecipe) else 'api')},
+        'kind': 'api' if isinstance(r, ApiRecipe) else 'page',
+        'fields': {k: 'not_shown' if v is None else v for k, v in fields.items()},
+        'sees': list(stated or (sees(),)),
+    }
+    got = JSON.validate_json(json.dumps(given))
+    assert isinstance(got, dict)
+    return got
+
+
+def text_of(draft: object) -> str:
+    return json.dumps({'draft': draft})
+
+
+def ask_of(site: str = 'goandance', hosts: tuple[str, ...] = ()) -> None:
+    """The site's question, asked of the hosts of its recipe by default."""
+    path = tickets_repair.asked_path(site)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _ = path.write_text(json.dumps({'answer': answer}), encoding='utf-8')
     asked = Drafted(site=site, hosts=hosts or recipe().hosts, prompt=PROMPT)
-    _ = tickets_repair.asked_path(site).write_text(asked.dumped(), encoding='utf-8')
+    _ = path.write_text(asked.dumped(), encoding='utf-8')
+
+
+def draft(given: object) -> None:
+    """goandance's draft as fill keeps one, and the question it answers."""
+    ask_of()
+    _ = tickets_repair.draft_path('goandance').write_text(text_of(given), encoding='utf-8')
 
 
 def propose(db: Reader) -> None:
     """Festival 7's page kept, and goandance's repair, reading its API's tickets where they now are, proposed."""
     _ = snapshot()
-    draft(as_json(moved()))
+    draft(as_draft(moved()))
     tickets_repair.cmd_propose(db, 'goandance', 'agent')
 
 
@@ -267,14 +325,17 @@ def test_a_repair_is_drafted_checked_proposed_and_accepted(
     _ = snapshot()
     db = memory()
     tickets_repair.cmd_draft(db, 'goandance', ())
-    drafted = RepairAnswer.model_validate_json(tickets_repair.draft_path('goandance').read_bytes())
-    assert drafted.answer == recipe()  # prefilled with the recipe that broke
+    assert not tickets_repair.draft_path('goandance').exists()  # the question alone: a command writes the draft
     asked = (data(tickets_store.DRAFTS) / 'recipe-goandance.prompt.md').read_text(encoding='utf-8')
     assert '"fault": "no_tickets"' in asked
-    draft(as_json(moved()))
-    tickets_repair.cmd_check(db, 'goandance')
-    assert 'goandance: passes, changing nothing' in capsys.readouterr().out
-    assert tickets_store.repairs('goandance') == []  # check writes nothing
+    _ = capsys.readouterr()
+    tickets_repair.cmd_fill(db, 'goandance', text_of(as_draft(moved())))
+    out = capsys.readouterr().out
+    assert "goandance: 7: read 'Full pass': price '50 + 2 fee', fee 2.00, a buyer pays 52.00 EUR" in out
+    assert 'goandance: passes, changing nothing' in out
+    assert tickets_store.repairs('goandance') == []  # fill records nothing
+    kept = RecipeDraft.model_validate_json(tickets_repair.draft_path('goandance').read_bytes())
+    assert kept == RecipeDraft.model_validate_json(text_of(as_draft(moved())))
     tickets_repair.cmd_propose(db, 'goandance', 'agent')
     proposed = tickets_store.repairs('goandance')[-1]
     assert proposed.outcome.repair == Repair.PROPOSED
@@ -333,7 +394,7 @@ def test_a_person_refuses_a_proposal(on_site: list[Festival], memory: Memory) ->
 
 def test_an_unreadable_answer_waits_until_a_site_claim_settles_it(on_site: list[Festival], memory: Memory) -> None:
     _ = snapshot(text=HTML + '<p>Prices in your currency</p>')
-    draft({'reason': 'visitor_currency', 'quote': 'Prices in   your currency'})
+    draft({'kind': 'unreadable', 'reason': 'visitor_currency', 'quote': 'Prices in   your currency'})
     tickets_repair.cmd_propose(memory(), 'goandance', 'agent')
     assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.UNREADABLE
     assert tickets_state.waiting(on_site[0]) == Waiting.RECIPE_REVIEW
@@ -419,26 +480,306 @@ def test_the_check_refuses_a_candidate_for_each_of_its_reasons(
     assert refusals() == expected
 
 
+def checked(given: object, *fs: Festival) -> tickets_repair.Outcome:
+    """The check of a draft of goandance's, on the snapshots of these festivals (7, its read broken, by default)."""
+    asked = Drafted(site='goandance', hosts=recipe().hosts, prompt=PROMPT)
+    got = tickets_repair.judged(asked, text_of(given), fs or [fest(read(row()), broken())], Browsers())
+    assert isinstance(got, tickets_repair.Outcome)
+    return got
+
+
+def refusals(o: tickets_repair.Outcome) -> list[Refusal]:
+    return list(o.outcome.reasons) if isinstance(o.outcome, Refused) else []
+
+
 def test_the_check_refuses_a_draft_its_record_refuses() -> None:
-    draft({'site': 'goandance'})
-    got = tickets_repair.drafted('goandance')
-    assert isinstance(got, Refused)
-    assert [r.refusal for r in got.reasons] == [RepairRefusal.INVALID]
+    got = checked({'kind': 'api', 'site': 'goandance'})
+    assert [r.refusal for r in refusals(got)] == [RepairRefusal.INVALID]
+    assert any('hosts' in x for x in got.errors)
+
+
+type Place = tuple[str | int, ...]
+
+
+def places(value: Json, at: Place = ()) -> list[Place]:
+    """Where each field of a JSON value is, down through its objects and lists."""
+    match value:
+        case dict():
+            return [p for k, v in value.items() for p in [(*at, k), *places(v, (*at, k))]]
+        case list():
+            return [p for i, v in enumerate(value) for p in places(v, (*at, i))]
+        case _:
+            return []
+
+
+def without(value: Json, at: Place) -> Json:
+    """The JSON value without the field at this place."""
+    match value, at:
+        case dict(), (str(k), *rest):
+            return {x: without(v, tuple(rest)) if x == k else v for x, v in value.items() if rest or x != k}
+        case list(), (int(i), *rest):
+            return [without(v, tuple(rest)) if j == i else v for j, v in enumerate(value)]
+        case _:
+            raise AssertionError(f'{at} leads nowhere in {value!r}')
+
+
+def held(value: object) -> set[type[BaseModel]]:
+    """The records a record holds, itself included."""
+    match value:
+        case BaseModel():
+            return {type(value)}.union(*(held(v) for v in cast('dict[str, object]', dict(value)).values()))
+        case tuple():
+            return set[type[BaseModel]]().union(*(held(v) for v in cast('tuple[object, ...]', value)))
+        case _:
+            return set()
+
+
+FIND = {'css': 'b', 'attr': None, 'match': None, 'page': False, 'up': None, 'all': False}
+SETTINGS: dict[str, object] = {
+    'site': 'newsite',
+    'hosts': ['tickets.new.example'],
+    'reseller': None,
+    'widget': {'in': 'html', 'pattern': 'https://shop.new.example/[0-9]+', 'address': '{0}'},
+    'visible': False,
+    'wait': 1,
+    'open': None,
+    'closed': None,
+    'symbols': [{'shown': '$', 'means': 'USD', 'hosts': None}],
+    'sees': [sees()],
+}
+NONE_SHOWN = dict.fromkeys(('alt_price', 'alt_amount', 'alt_currency', 'sold_out'), 'not_shown')
+PATHS = {
+    'key': {'json': 'id', 'match': None},
+    'name': {'text': '{name}', 'match': None},
+    'price': {'page': '(.+) {id}', 'match': None},
+    'amount': {'json': 'price', 'match': None},
+    'currency': {'json': 'currency', 'match': None},
+    'fee': 'not_shown',
+}
+API_READS = {'id': 'id=([0-9]+)', 'url': 'https://api.new.example/{id}', 'items': 'tickets'}
+EMBEDDED = {'json': 'tickets = (.+);', 'items': 'tickets'}
+WHOLE_DRAFTS: dict[str, Mapping[str, object]] = {
+    'page': SETTINGS
+    | {
+        'kind': 'page',
+        'row': '.ticket',
+        'fields': dict.fromkeys(('key', 'name', 'price', 'amount', 'currency', 'fee'), FIND) | NONE_SHOWN,
+    },
+    'api': SETTINGS | {'kind': 'api', 'api': API_READS, 'fields': PATHS | NONE_SHOWN},
+    'embedded': SETTINGS | {'kind': 'api', 'api': EMBEDDED, 'fields': PATHS | NONE_SHOWN},
+    'unreadable': {'kind': 'unreadable', 'reason': 'price_images', 'quote': 'Prices as pictures'},
+}
+OMITTED = [
+    pytest.param(name, at, id=f'{name} {".".join(map(str, at))}')
+    for name, whole in WHOLE_DRAFTS.items()
+    for at in places(JSON.validate_json(json.dumps(whole)))
+]
+
+
+@pytest.mark.parametrize(('name', 'at'), OMITTED)
+def test_a_draft_that_leaves_out_a_field_is_refused_by_its_name(name: str, at: Place) -> None:
+    got = tickets_repair.given(text_of(without(JSON.validate_json(json.dumps(WHOLE_DRAFTS[name])), at)))
+    assert isinstance(got, tickets_repair.Unfit)
+    assert any(re.search(rf'\b{at[-1]}\b', x.removeprefix('draft: ')) for x in got.errors), got.errors
+
+
+def test_the_drafts_above_give_every_field_of_the_contract() -> None:
+    """Each is valid, so gives every field of the records it holds; and between them they hold every one."""
+    drafts = [RecipeDraft.model_validate_json(text_of(d)) for d in WHOLE_DRAFTS.values()]
+    assert set[object]().union(*(held(d) for d in drafts)) == {RecipeDraft, *records.records_in(RecipeDraft)}
+
+
+def test_a_contract_whose_field_has_a_default_is_no_contract() -> None:
+    class Inner(Record):
+        fee: str | None = None
+
+    with pytest.raises(TypeError, match=r'Outer: Inner\.fee has a default'):
+        _ = create_model('Outer', __base__=Contract, tickets=(tuple[Inner, ...], ...))
+
+
+@pytest.mark.parametrize('name', sorted(tickets_store.sites()))
+def test_a_draft_of_each_sites_recipe_makes_that_recipe(name: str) -> None:
+    """The contract says all a recipe does, and the recipe it makes is the one a file holds, version and all."""
+    r = tickets_store.sites()[name].recipe
+    match tickets_repair.given(text_of(as_draft(r))):
+        case tickets_repair.Given(_, made):
+            assert made == r
+            assert recipe_version(made) == recipe_version(r)
+        case other:
+            pytest.fail(f'{other}')
 
 
 def test_the_check_refuses_an_unreadable_answer_whose_words_are_on_no_page() -> None:
     _ = snapshot()
     got = tickets_repair.unreadable_verdict(
-        UnreadableAnswer(reason=Unreadable.PRICE_IMAGES, quote='Prices as pictures'), [fest()]
+        NoRecipe(kind='unreadable', reason=Unreadable.PRICE_IMAGES, quote='Prices as pictures'), [fest()]
     )
     assert [r.refusal for r in got.refusals] == [RepairRefusal.QUOTE_ABSENT]
     assert got.checked == (Checked(event_id=7, at=AT),)
 
 
+def disagreements(*stated: object) -> list[tuple[str, str, str | None, str | None]]:
+    _ = snapshot()
+    return [
+        (r.ticket, r.field, r.expected, r.read)
+        for r in refusals(checked(as_draft(moved(), sees(7, *stated))))
+        if isinstance(r, Disagrees)
+    ]
+
+
+@pytest.mark.parametrize(
+    ('stated', 'found'),
+    [
+        ([seen()], []),
+        ([seen(name='FULL  pass')], []),  # a style may write a name in capitals
+        ([seen(name='Pass')], [('Pass', 'name', 'Pass', 'Full pass')]),
+        ([seen(price='50')], [('Full pass', 'price', '50', '50 + 2 fee')]),
+        ([seen(fee='not_shown')], [('Full pass', 'fee', None, '2.00')]),
+        ([seen(fee=3)], [('Full pass', 'fee', '3.00', '2.00')]),
+        (
+            [seen(pays={'amount': 50, 'currency': 'USD'})],
+            [('Full pass', 'pays', '50.00 USD', '52.00 EUR')],
+        ),
+        ([seen(), seen(name='Party')], [('Party', 'ticket', 'Party', None)]),
+    ],
+)
+def test_the_check_refuses_a_ticket_read_otherwise_than_its_drafter_states_it(
+    stated: list[object], found: list[tuple[str, str, str | None, str | None]]
+) -> None:
+    assert disagreements(*stated) == found
+
+
+def test_the_check_refuses_a_ticket_its_drafter_does_not_state() -> None:
+    _ = snapshot({'tickets': [TICKET, TICKET | {'uuid': 'b', 'name': {'text': 'Party'}}]})
+    found = [r for r in refusals(checked(as_draft(moved()))) if isinstance(r, Disagrees)]
+    assert [(r.ticket, r.field, r.expected, r.read) for r in found] == [('Party', 'ticket', None, 'Party')]
+
+
+def test_the_check_refuses_a_draft_that_states_no_tickets_of_a_page_shown_or_those_of_another() -> None:
+    _ = snapshot()
+    [refused] = refusals(checked(as_draft(moved(), sees(8))))
+    assert isinstance(refused, FestivalsMisstated)
+    assert (refused.missing, refused.unread) == ((7,), (8,))
+
+
 def test_every_repair_refusal_is_reached() -> None:
-    """The cases above, the record's, the quote's and a person's."""
+    """The cases above, the record's, what its drafter sees, the quote's and a person's."""
     reached = {r for _, expected in REFUSAL_CASES for r in expected}
-    assert reached | {RepairRefusal.INVALID, RepairRefusal.QUOTE_ABSENT, RepairRefusal.PERSON} == set(RepairRefusal)
+    assert reached | {
+        RepairRefusal.INVALID,
+        RepairRefusal.FESTIVALS_MISSTATED,
+        RepairRefusal.DISAGREES,
+        RepairRefusal.QUOTE_ABSENT,
+        RepairRefusal.PERSON,
+    } == set(RepairRefusal)
+
+
+# ---- the trial: a fee its recipe matched with its currency
+
+WORLDTICKETS = 'https://worldtickets.es/es/events/open-summer-festival-2027'
+TEXTS = [  # what each ticket of the page shows, by the css that finds it, as Chromium gives its text
+    {
+        '[data-ticket]': '019feb57-c7be-7057-a0c0-dd8d950f43c9',
+        'div.text-lg.font-bold': 'FULL PASS',
+        'div.text-xl.font-semibold': '80,00 € / ud',
+        'div.mt-1.text-sm': '82,80 € con gastos de gestión (2,80 €)',
+    },
+    {
+        '[data-ticket]': '01a01ef0-b75a-72fa-9200-d68afede329d',
+        'div.text-lg.font-bold': 'FULL PASS VIP',
+        'div.text-xl.font-semibold': '160,00 € / ud',
+        'div.mt-1.text-sm': '165,60 € con gastos de gestión (5,60 €)',
+    },
+]
+WITH_CURRENCY, ALONE = r'\(([\d.,]+\s*€)\)', r'\(([\d.,]+)'
+
+
+@pytest.fixture
+def worldtickets(on_site: list[Festival], monkeypatch: pytest.MonkeyPatch) -> list[Festival]:
+    """Festival 7 on worldtickets, whose page is kept; its rows as pipeline/rows.js reads them from what it shows."""
+    on = tickets_store.sites()['worldtickets']
+    articles = f'{WORLDTICKETS}/articles'
+
+    def browsed(url: str, r: PageRecipe, *_: object, **__: object) -> Shown:
+        def found(texts: dict[str, str], f: Find | None) -> str | None:
+            shown = texts.get(f.css or '', ' '.join(texts.values())) if f else None  # no css: the whole row
+            m = re.search(f.match, shown) if f and f.match and shown is not None else None
+            return (m[1] if m else None) if f and f.match else shown
+
+        return 200, 'Open Summer Festival', [{k: found(t, f) for k, f in r.fields.named()} for t in TEXTS], ''
+
+    monkeypatch.setattr(tickets_reading, 'browsed', browsed)
+    folder = data('') / 'kept'
+    folder.mkdir()
+    _ = (folder / 'fetched-0.html').write_text(f'<a href="{articles}">Entradas</a>', encoding='utf-8')
+    _ = (folder / 'page.har').write_text('{}', encoding='utf-8')
+    kept = Snapshot(
+        event_id=7,
+        at=AT,
+        page=WORLDTICKETS,
+        recipe=on.version,
+        fetched=(Fetched(url=WORLDTICKETS, status=200, file='fetched-0.html'),),
+        address=articles,
+        visible=False,
+    )
+    _ = tickets_store.keep(kept, folder)
+    on_site[0] = dataclasses.replace(on_site[0], page=KnownPage(WORLDTICKETS, on))
+    ask_of('worldtickets', on.recipe.hosts)
+    return on_site
+
+
+def worldtickets_draft(fee_match: str, *, fee_stated: bool = True) -> dict[str, Json]:
+    """The trial's draft, its fee read by this match."""
+    r = tickets_store.sites()['worldtickets'].recipe
+    assert isinstance(r, PageRecipe)
+    fee = Find(css='div.mt-1.text-sm', attr=None, match=fee_match)
+
+    def ticket(name: str, price: str, base: float, fee: float) -> dict[str, object]:
+        pays = {'amount': base + fee if fee_stated else base, 'currency': 'EUR'}
+        return {'name': name, 'price': price, 'fee': fee if fee_stated else 'not_shown', 'pays': pays}
+
+    return as_draft(
+        r.model_copy(update={'fields': r.fields.model_copy(update={'fee': fee})}),
+        sees(7, ticket('FULL PASS', '80,00 € / ud', 80, 2.8), ticket('FULL PASS VIP', '160,00 € / ud', 160, 5.6)),
+    )
+
+
+@pytest.mark.parametrize('fee_stated', [True, False])
+def test_a_fee_matched_with_its_currency_is_refused_naming_the_fee(
+    worldtickets: list[Festival], memory: Memory, capsys: pytest.CaptureFixture[str], *, fee_stated: bool
+) -> None:
+    """The amount would read 80.00 where a buyer pays 82.80, with no word of it."""
+    given = worldtickets_draft(WITH_CURRENCY, fee_stated=fee_stated)
+    with pytest.raises(SystemExit, match='nothing written'):
+        tickets_repair.cmd_fill(memory(), 'worldtickets', text_of(given))
+    out = capsys.readouterr().out
+    assert '"fault": "not_a_number"' in out
+    assert '"field": "fee"' in out
+    assert '2,80 €' in out
+    assert not tickets_repair.draft_path('worldtickets').exists()
+
+
+def test_a_fee_matched_as_its_number_alone_passes(
+    worldtickets: list[Festival], memory: Memory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tickets_repair.cmd_fill(memory(), 'worldtickets', text_of(worldtickets_draft(ALONE)))
+    out = capsys.readouterr().out
+    assert "read 'FULL PASS': price '80,00 € / ud', fee 2.80, a buyer pays 82.80 EUR" in out
+    assert "read 'FULL PASS VIP': price '160,00 € / ud', fee 5.60, a buyer pays 165.60 EUR" in out
+    assert tickets_repair.draft_path('worldtickets').exists()
+
+
+def test_a_fee_its_drafter_states_and_its_recipe_ignores_is_refused(
+    worldtickets: list[Festival], memory: Memory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = worldtickets_draft(ALONE)
+    fields = given['fields']
+    assert isinstance(fields, dict)
+    with pytest.raises(SystemExit, match='nothing written'):
+        tickets_repair.cmd_fill(memory(), 'worldtickets', text_of(given | {'fields': fields | {'fee': 'not_shown'}}))
+    out = capsys.readouterr().out
+    assert '"ticket": "FULL PASS", "field": "fee", "expected": "2.80", "read": null' in out
+    assert '"ticket": "FULL PASS", "field": "pays", "expected": "82.80 EUR", "read": "80.00 EUR"' in out
 
 
 def test_symbols_may_change_where_a_read_failed_on_one() -> None:
@@ -496,8 +837,8 @@ def test_a_new_site_is_drafted_with_the_hosts_named(on_site: list[Festival], mem
     with pytest.raises(SystemExit, match='name the hosts'):
         tickets_repair.cmd_draft(memory(), 'newsite', ())
     tickets_repair.cmd_draft(memory(), 'newsite', ('tickets.new.example',))
-    got = jsons.read(tickets_repair.draft_path('newsite'))
-    assert (jsons.at(got, 'answer', 'site'), jsons.at(got, 'answer', 'hosts')) == ('newsite', ['tickets.new.example'])
+    got = Drafted.model_validate_json(tickets_repair.asked_path('newsite').read_bytes())
+    assert (got.site, got.hosts) == ('newsite', ('tickets.new.example',))
     asked = (data(tickets_store.DRAFTS) / 'recipe-newsite.prompt.md').read_text(encoding='utf-8')
     assert '"recipe": null' in asked
 
@@ -561,10 +902,12 @@ def test_a_draft_reading_what_its_snapshot_does_not_hold_is_neither_checked_nor_
     """A draft that reads another address than the snapshot's read fetched is read from the web first."""
     _ = snapshot()
     v2 = 'https://www.goandance.com/api/v2/event/{id}/tickets'
-    draft(as_json(moved().model_copy(update={'api': moved().api.model_copy(update={'url': v2})})))
-    for command in (tickets_repair.cmd_check, functools.partial(tickets_repair.cmd_propose, by='agent')):
-        with pytest.raises(SystemExit, match=r'api/v2/.*\n.*recipe snapshot goandance'):
-            command(memory(), 'goandance')
+    elsewhere = as_draft(moved().model_copy(update={'api': moved().api.model_copy(update={'url': v2})}))
+    draft(elsewhere)
+    with pytest.raises(SystemExit, match=r'api/v2/.*\n.*recipe snapshot goandance < DRAFT'):
+        tickets_repair.cmd_fill(memory(), 'goandance', text_of(elsewhere))
+    with pytest.raises(SystemExit, match=r'api/v2/.*\n.*recipe snapshot goandance < pipeline/.*recipe-goandance.json'):
+        tickets_repair.cmd_propose(memory(), 'goandance', 'agent')
     assert tickets_store.repairs('goandance') == []
 
 
@@ -574,11 +917,12 @@ def test_a_new_sites_draft_is_checked_on_the_hosts_it_was_drafted_for(on_site: l
     db = memory()
     tickets_repair.cmd_draft(db, 'newsite', ('tickets.new.example',))
     path = tickets_repair.draft_path('newsite')
-    _ = path.write_text(json.dumps({'answer': {'site': 'newsite'}}), encoding='utf-8')
+    _ = path.write_text(text_of({'kind': 'api', 'site': 'newsite'}), encoding='utf-8')
     with pytest.raises(SystemExit, match='refused'):
         tickets_repair.cmd_propose(db, 'newsite', 'agent')
     _ = path.write_text(
-        json.dumps({'answer': {'reason': 'visitor_currency', 'quote': 'Prices in your currency'}}), encoding='utf-8'
+        text_of({'kind': 'unreadable', 'reason': 'visitor_currency', 'quote': 'Prices in your currency'}),
+        encoding='utf-8',
     )
     tickets_repair.cmd_propose(db, 'newsite', 'agent')
     found = tickets_store.repairs('newsite')
@@ -593,7 +937,7 @@ def test_a_draft_the_check_refuses_leaves_the_proposal_that_waits(
     proposed: Reader, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = proposed
-    draft({'site': 'goandance'})
+    draft({'kind': 'api', 'site': 'goandance'})
     with pytest.raises(SystemExit, match='the repair that waits for a person still waits'):
         tickets_repair.cmd_propose(db, 'goandance', 'agent')
     assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.REFUSED
@@ -716,13 +1060,22 @@ def asked_site(on_site: list[Festival], memory: Memory) -> Reader:
     return memory()
 
 
-def reply(answer: object) -> str:
-    return json.dumps({'answer': answer})
+def reply(given: object, written: int = 0, read: int = 0) -> Message:
+    return calling('fill_recipe', {'draft': given}, written, read)
+
+
+def told(client: Client, n: int) -> str:
+    """What a client's request n, from 0, says of the draft before it, as the result of its call."""
+    match client.messages.asked[n][-1]['content']:
+        case [{'type': 'tool_result', 'tool_use_id': 'toolu_test', 'is_error': True, 'content': str(text)}]:
+            return text
+        case other:
+            pytest.fail(f'no tool result: {other}')
 
 
 def nowhere() -> dict[str, Json]:
-    """An answer the check refuses: it reads the tickets where the API lists none."""
-    return as_json(moved().model_copy(update={'api': moved().api.model_copy(update={'items': 'nowhere'})}))
+    """A draft the check refuses: it reads the tickets where the API lists none."""
+    return as_draft(moved().model_copy(update={'api': moved().api.model_copy(update={'items': 'nowhere'})}))
 
 
 def asked_nothing_else() -> None:
@@ -736,13 +1089,16 @@ def test_a_model_is_asked_the_question_a_draft_answers_and_its_answer_is_propose
 ) -> None:
     tickets_repair.cmd_draft(asked_site, 'goandance', ())
     question = tickets_repair.prompt_path('goandance').read_text(encoding='utf-8')
-    tickets_repair.draft_path('goandance').unlink()
-    client = Client(f'```json\n{reply(as_json(moved()))}\n```')  # a reply in a code fence is its JSON
+    client = Client(reply(as_draft(moved())))
     tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     [[message_]], [request] = client.messages.asked, client.messages.requests
-    assert question.endswith(f'======== the message ========\n\n{message_["content"]}\n')
+    match message_['content']:
+        case [{'type': 'text', 'text': str(text), 'cache_control': {'type': 'ephemeral'}}]:  # and all before it, cached
+            assert question.endswith(f'======== the message ========\n\n{text}\n')
+        case other:
+            pytest.fail(f'{other}')
     p = prompt.current('recipe_repair')
-    assert (request['model'], request['system']) == (Model.CLAUDE_OPUS_5_5, p.instructions)
+    assert (request['model'], request['system']) == (Model.CLAUDE_OPUS_5_5, p.system)
     [entry] = tickets_store.repairs('goandance')
     assert entry.outcome == Proposed(repair=Repair.PROPOSED, candidate=recipe_version(moved()), changes=())
     assert (entry.by, entry.prompt) == (Model.CLAUDE_OPUS_5_5, p.hash)
@@ -756,36 +1112,53 @@ def test_a_model_is_asked_the_question_a_draft_answers_and_its_answer_is_propose
     assert 'goandance: passes, changing nothing' in out
 
 
-def test_a_refused_answer_is_asked_for_once_more_with_its_refusals(asked_site: Reader) -> None:
-    client = Client(reply(nowhere()), reply(as_json(moved())))
+def test_a_refused_draft_is_asked_for_again_with_its_errors(asked_site: Reader) -> None:
+    refused = reply(nowhere())
+    client = Client(refused, reply(as_draft(moved())))
     tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
-    assert len(client.messages.asked) == 2
-    again = str(client.messages.asked[1][-1]['content'])
-    assert 'not_read (' in again
-    assert '"fault": "no_tickets"' in again
+    first, second = client.messages.asked
+    assert second[: len(first)] == first  # nothing before it changes, so the page is read from the cache
+    assert second[len(first)] == {'role': 'assistant', 'content': refused.content}
+    assert client.messages.requests[0] == client.messages.requests[1]
+    assert 'not_read (' in told(client, 1)
+    assert '"fault": "no_tickets"' in told(client, 1)
     assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.PROPOSED]
     assert len(Spent.read()) == 2
+    assert not tickets_repair.given_path('goandance').exists()
 
 
-def test_an_answer_its_record_refuses_is_told_what_the_record_says(asked_site: Reader) -> None:
-    bad = as_json(moved()) | {'closed': '('}
-    client = Client(reply(bad), 'no JSON')
+def test_the_requests_after_the_first_are_charged_the_page_as_read_from_the_cache(asked_site: Reader) -> None:
+    client = Client(reply(nowhere(), written=240_000), reply(as_draft(moved()), read=240_000))
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    first, second = Spent.read()
+    assert first.input_tokens == second.input_tokens == 240_000 + INPUT_TOKENS
+    assert first.usd == pytest.approx(ASKED_COST + 1.20)
+    assert second.usd == pytest.approx(ASKED_COST + 0.048)
+
+
+def test_a_draft_its_record_refuses_is_told_what_the_record_says(asked_site: Reader) -> None:
+    bad = as_draft(moved()) | {'closed': '('}
+    client = Client(reply(bad), 'Here is why.', reply({k: v for k, v in bad.items() if k != 'wait'}))
     with pytest.raises(SystemExit, match='goandance: refused'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
-    again = str(client.messages.asked[1][-1]['content'])
-    assert 'invalid (its record refuses the candidate recipe)' in again
-    assert "'(' is no regular expression" in again
+    assert 'invalid (its record refuses the candidate recipe)' in told(client, 1)
+    assert "'(' is no regular expression" in told(client, 1)
+    assert 'no tool was called' in str(client.messages.asked[2][-1]['content'])  # a reply that only talks
     [entry] = tickets_store.repairs('goandance')
     assert isinstance(entry.outcome, Refused)
-    assert [r.refusal for r in entry.outcome.reasons] == [RepairRefusal.INVALID]
+    [invalid] = entry.outcome.reasons
+    assert isinstance(invalid, Invalid)
+    assert [(e.loc[-1], e.type) for e in invalid.errors] == [('wait', 'missing')]
 
 
-def test_an_answer_refused_twice_is_recorded_refused_and_leaves_the_proposal_that_waits(asked_site: Reader) -> None:
-    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(as_json(moved()))))
-    client = Client(reply(nowhere()), reply(nowhere()))
+def test_a_draft_refused_at_every_request_is_recorded_refused_and_leaves_the_proposal_that_waits(
+    asked_site: Reader,
+) -> None:
+    tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(as_draft(moved()))))
+    client = Client(*[reply(nowhere())] * (tickets_repair.CALLS + 1))
     with pytest.raises(SystemExit, match='the repair that waits for a person still waits'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
-    assert client.messages.replies == []
+    assert len(client.messages.asked) == tickets_repair.CALLS == 3
     entries = tickets_store.repairs('goandance')
     assert [(e.outcome.repair, e.by) for e in entries] == [
         (Repair.PROPOSED, Model.CLAUDE_OPUS_5_5),
@@ -793,18 +1166,35 @@ def test_an_answer_refused_twice_is_recorded_refused_and_leaves_the_proposal_tha
     ]
     assert tickets_repair.proposal_path('goandance').exists()
     assert waits() == Waiting.RECIPE_REVIEW
-    assert tickets_repair.draft_path('goandance').exists()  # to be fixed by hand
+    assert not tickets_repair.draft_path('goandance').exists()  # only a draft that passes is one
+    assert tickets_repair.given_path('goandance').exists()  # what an agent corrects
     asked_nothing_else()
 
 
+def test_replies_that_never_call_the_tool_record_nothing(asked_site: Reader) -> None:
+    client = Client('First.', 'Second.', 'Third.')
+    with pytest.raises(SystemExit, match='gave no draft that passes: checker: no tool was called'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert tickets_store.repairs('goandance') == []
+
+
+def test_a_budget_spent_by_a_draft_ends_the_asking_before_the_next(asked_site: Reader) -> None:
+    client = Client(reply(nowhere(), written=24_000_000), reply(as_draft(moved())))  # $120
+    with pytest.raises(SystemExit, match=r'budget: .*nothing recorded; its last draft, refused, is .*given\.json'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert len(client.messages.asked) == 1
+    assert tickets_store.repairs('goandance') == []
+
+
 def test_a_models_unreadable_answer_is_held_to_its_quote(asked_site: Reader) -> None:
-    absent, there = ({'reason': 'price_images', 'quote': q} for q in ('Prices as pictures', 'Tickets on sale'))
+    absent, there = (
+        {'kind': 'unreadable', 'reason': 'price_images', 'quote': q} for q in ('Prices as pictures', 'Tickets on sale')
+    )
     with pytest.raises(SystemExit, match='goandance: refused'):
-        tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(absent), reply(absent)))
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(*[reply(absent)] * tickets_repair.CALLS))
     refused = tickets_store.repairs('goandance')[-1].outcome
     assert isinstance(refused, Refused)
     assert [r.refusal for r in refused.reasons] == [RepairRefusal.QUOTE_ABSENT]
-    tickets_repair.draft_path('goandance').unlink()
     tickets_repair.cmd_ask(asked_site, 'goandance', (), Client(reply(there)))
     assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.UNREADABLE
 
@@ -821,7 +1211,7 @@ def nothing_asked(client: Client) -> None:
 def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> None:
     _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, spend.Used(0, 6_000_000))  # $120
     client = Client()
-    with pytest.raises(SystemExit, match=r'gave no answer: budget: .*; nothing recorded$'):
+    with pytest.raises(SystemExit, match=r'gave no draft that passes: budget: .*; nothing recorded$'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     nothing_asked(client)
 
@@ -834,22 +1224,25 @@ def test_a_retry_that_gives_no_answer_records_nothing_and_keeps_the_refused_draf
     asked_site: Reader, failure: Cut | Message, cause: str
 ) -> None:
     client = Client(reply(nowhere()), failure)
-    with pytest.raises(SystemExit, match=f'no answer: {cause}: .*its first answer, refused, is in .*recipe-goandance'):
+    with pytest.raises(SystemExit, match=f'passes: {cause}: .*its last draft, refused, is .*recipe-goandance'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert tickets_store.repairs('goandance') == []
 
 
 def test_an_answer_its_snapshot_cannot_check_records_nothing_and_stays_a_draft(asked_site: Reader) -> None:
     v2 = 'https://www.goandance.com/api/v2/event/{id}/tickets'
-    elsewhere = as_json(moved().model_copy(update={'api': moved().api.model_copy(update={'url': v2})}))
+    elsewhere = as_draft(moved().model_copy(update={'api': moved().api.model_copy(update={'url': v2})}))
     client = Client(reply(elsewhere))  # and no retry: it is not refused
     with pytest.raises(
         SystemExit,
-        match=r'nothing recorded; .* recipe snapshot goandance; .* recipe propose goandance --by claude-opus-5-5',
+        match=(
+            r'recipe snapshot goandance < \S+given.json; .* recipe fill goandance < \S+given.json, '
+            r'and recipe propose goandance --by claude-opus-5-5'
+        ),
     ):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert tickets_store.repairs('goandance') == []
-    assert tickets_repair.draft_path('goandance').exists()  # what recipe snapshot reads by
+    assert tickets_repair.given_path('goandance').exists()  # what recipe snapshot reads by
 
 
 def test_a_site_whose_pages_no_browser_opened_is_not_asked_about(on_site: list[Festival], memory: Memory) -> None:
@@ -876,13 +1269,22 @@ def five_on_site(asked_site: Reader, on_site: list[Festival]) -> Reader:
     return asked_site
 
 
+def ask_text(asked: MessageParam) -> str:
+    """The question a request asks."""
+    match asked['content']:
+        case [{'type': 'text', 'text': str(text)}]:
+            return text
+        case other:
+            pytest.fail(f'{other}')
+
+
 def test_a_question_shows_the_pages_of_the_three_festivals_that_failed_last(
     five_on_site: Reader, on_site: list[Festival], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    client = Client(reply(as_json(moved())))
+    client = Client(reply(as_draft(moved(), *map(sees, (2, 3, 5)))))
     tickets_repair.cmd_ask(five_on_site, 'goandance', (), client)
     [[asked]] = client.messages.asked
-    q = RepairQuestion.model_validate_json(str(asked['content']))
+    q = RepairQuestion.model_validate_json(ask_text(asked))
     assert [f.event_id for f in q.festivals if f.shown] == [2, 3, 5]
     assert [f.event_id for f in q.festivals] == [1, 2, 3, 4, 5, 6]  # each still there, with its failure and tickets
     assert [f.failure for f in q.festivals] == [f.log[-1] for f in on_site]
@@ -898,10 +1300,10 @@ def test_a_question_shows_the_pages_of_the_three_festivals_that_failed_last(
 
 def test_the_check_refuses_for_a_festival_whose_page_was_not_shown(five_on_site: Reader) -> None:
     _ = snapshot({'elsewhere': [TICKET]}, opened=True, event_id=4)
-    client = Client(reply(as_json(moved())), reply(as_json(moved())))
+    client = Client(*[reply(as_draft(moved(), *map(sees, (2, 3, 5))))] * tickets_repair.CALLS)
     with pytest.raises(SystemExit, match='goandance: refused'):
         tickets_repair.cmd_ask(five_on_site, 'goandance', (), client)
-    assert '"event_id": 4' in str(client.messages.asked[1][-1]['content'])
+    assert '"event_id": 4' in told(client, 1)
     [entry] = tickets_store.repairs('goandance')
     assert isinstance(entry.outcome, Refused)
     assert [(r.refusal, r.event_id) for r in entry.outcome.reasons if isinstance(r, NotRead)] == [
@@ -909,16 +1311,16 @@ def test_the_check_refuses_for_a_festival_whose_page_was_not_shown(five_on_site:
     ]
 
 
-MOST_IN = 670_000  # the tokens in that, with 16,000 out, cost claude-opus-5-5's $3.00
+MOST_IN = 536_000  # the tokens in that, written to the prompt cache and with 16,000 out, cost claude-opus-5-5's $3.00
 
 
 def test_a_request_past_its_limit_is_not_made_and_records_nothing(asked_site: Reader) -> None:
     client = Client()
-    client.messages.count = MOST_IN + 12_500
+    client.messages.count = MOST_IN + 10_000
     with pytest.raises(SystemExit) as stopped:
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert stopped.value.code == (
-        'goandance: asking claude-opus-5-5 would cost about $3.05 (682,500 tokens in, 16,000 allowed out) for its '
+        'goandance: asking claude-opus-5-5 would cost about $3.05 (546,000 tokens in, 16,000 allowed out) for its '
         'first request, more than the $3.00 it may; nothing asked or recorded; draft its recipe: '
         'mise run tickets -- recipe draft goandance'
     )
@@ -938,20 +1340,20 @@ def test_a_request_whose_tokens_are_not_counted_is_not_made(asked_site: Reader) 
 def test_a_request_at_its_limit_is_made_as_it_was_counted(
     asked_site: Reader, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    client = Client(reply(as_json(moved())))
+    client = Client(reply(as_draft(moved())))
     client.messages.count = MOST_IN
     tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     [counted], [messages], [request] = client.messages.counted, client.messages.asked, client.messages.requests
     assert counted == {'messages': messages} | {k: v for k, v in request.items() if k != 'max_tokens'}
     assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.PROPOSED]
     assert (
-        'goandance: asking claude-opus-5-5, about $3.00 (670,000 tokens in, 16,000 allowed out) a request'
-        in capsys.readouterr().out
+        'goandance: asking claude-opus-5-5, about $3.00 (536,000 tokens in, 16,000 allowed out) for the first '
+        'of 3 requests at most' in capsys.readouterr().out
     )
 
 
 def test_the_command_asks_through_claudes_client(asked_site: Reader, monkeypatch: pytest.MonkeyPatch) -> None:
-    client = Client(reply(as_json(moved())))
+    client = Client(reply(as_draft(moved())))
     monkeypatch.setattr(tickets.anthropic, 'Anthropic', lambda: client)
     a = tickets.parser().parse_args(['recipe', 'ask', 'goandance'], namespace=tickets.Args())
     assert not tickets.reads_pages(a)

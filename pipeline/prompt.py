@@ -5,23 +5,23 @@ A Prompt is what is fixed in a request: the system text, the record the answer m
 message's shape: the record of its question and the framing it is set in; the question itself is the festival's own
 (message()). Its text sets down the system text, the answer record's schema, which the checker holds the answer to, the
 schema as sent, the question record's schema and the framing; its hash is the first records.DIGITS hex digits of that
-text's SHA-256. The request has Claude's structured outputs hold the reply to the schema as sent (enforced); an answer
-record past what they take of one (past_limits) can't be: its schema as checked is told in the system text instead
-(instructions), its text sets down no schema as sent, and the checker alone holds the answer to it. So editing a
-template, a state's criterion (pipeline/states.py) or a record, a constraint only the checker enforces included, or the
-way a question is framed, changes the hash of every prompt it is in. Two things fixed in a request are no part of it.
-The model: an answer records it as where it comes from, not as what it answered. And the reply's token ceiling
-(extract/ask.py, MAX_TOKENS): it shapes no answer that ends, since a reply that reaches it is cut short and no answer at
-all (call_cause truncated); raising it would only ask everything again for nothing.
+text's SHA-256. The request has Claude's structured outputs hold the reply to the schema as sent; an answer record past
+what they take of one (past_limits) is given as the input of a tool instead (Tool), whose schema is the one checked: its
+text sets down the tool's name and description in place of a schema as sent, and the checker alone holds the input to
+it. So editing a template, a state's criterion (pipeline/states.py) or a record, a constraint only the checker enforces
+included, or the way a question is framed, changes the hash of every prompt it is in. Two things fixed in a request are
+no part of it. The model: an answer records it as where it comes from, not as what it answered. And the reply's token
+ceiling (extract/ask.py, MAX_TOKENS): it shapes no answer that ends, since a reply that reaches it is cut short and no
+answer at all (call_cause truncated); raising it would only ask everything again for nothing.
 
 The current prompts are current(name): the three extraction passes' (pipeline/extract/prompts/<template>.md, answered as
 a records.Batch of its entries; PASSES), the first read's (the prices prompt, then
 pipeline/tickets/prompts/first-read.md, answered as records.FirstReadAnswer, the part of a first read a model writes), a
 merge's review's (pipeline/extract/prompts/merge-review.md) and a recipe's repair's
-(pipeline/tickets/prompts/recipe-repair.md, answered as records.RepairAnswer, by a model through mise run tickets --
-recipe ask, or by an agent through recipe draft; pipeline/tickets_repair.py; its schema told, not enforced). An answer,
-a first read or a repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one
-archives its prompt first (archive(), whose Archived saving an answer takes), so every hash a file names has its text in
+(pipeline/tickets/prompts/recipe-repair.md, answered as records.RecipeDraft, by a model through its tool, mise run
+tickets -- recipe ask, or by an agent through recipe fill; pipeline/tickets_repair.py). An answer, a first read or a
+repair records the hash it answered, and is current while is_current(name, hash). Whatever writes one archives its
+prompt first (archive(), whose Archived saving an answer takes), so every hash a file names has its text in
 pipeline/prompts/asked/<hash>.md, which asked() reads back only while it still has that hash.
 """
 
@@ -50,6 +50,7 @@ type Schema = dict[str, Json]
 
 ASKED = 'pipeline/prompts/asked'  # every prompt an answer or a read followed, by its hash
 CHECKED, SENT = '\n\n======== schema as checked ========\n\n', '\n\n======== schema as sent ========\n\n'
+TOOL = '\n\n======== tool ========\n\n'
 ASKED_AS, FRAMED = '\n\n======== question as asked ========\n\n', '\n\n======== message ========\n\n'
 QUESTION = '{question}'  # where a framing sets its question's JSON
 EXTRACT_DIR, TICKETS_DIR = ROOT / 'pipeline' / 'extract', ROOT / 'pipeline' / 'tickets'
@@ -159,18 +160,28 @@ class Archived:
 
 
 @dataclass(frozen=True)
+class Tool:
+    """The tool a model gives its answer by, as the tool's input: its name, and what it is told of it."""
+
+    name: str
+    description: str
+
+
+@dataclass(frozen=True)
 class Prompt:
     system: str
     record: type[Record]  # what the answer is
     question: type[Record]  # what the message asks about
     framing: str  # the message, its question's JSON at QUESTION
-    enforced: bool = True  # whether structured outputs hold the reply to its schema, or the system text tells it
+    tool: Tool | None = (
+        None  # what a model calls with its answer; None: structured outputs hold its reply to the schema
+    )
 
     def __post_init__(self) -> None:
         if self.framing.count(QUESTION) != 1:
             raise ValueError(f'a framing sets its question once, at {QUESTION}: {self.framing!r}')
-        if self.enforced and (past := past_limits(self.sent_schema)):
-            raise ValueError(f'{self.record.__name__}: a schema structured outputs refuse, to tell instead: {past}')
+        if self.tool is None and (past := past_limits(self.sent_schema)):
+            raise ValueError(f'{self.record.__name__}: a schema structured outputs refuse, for a tool instead: {past}')
 
     @cached_property
     def schema(self) -> Schema:
@@ -181,18 +192,13 @@ class Prompt:
         return api_schema(self.schema)
 
     @cached_property
-    def instructions(self) -> str:
-        """The system text as the request has it: with the answer's schema, when nothing else tells the model it."""
-        return self.system if self.enforced else self.system + CHECKED + dumped(self.schema)
-
-    @cached_property
     def text(self) -> str:
         asked_as = dumped(schema_of(self.question))
         return (
             self.system
             + CHECKED
             + dumped(self.schema)
-            + (SENT + dumped(self.sent_schema) if self.enforced else '')
+            + (f'{TOOL}{t.name}: {t.description}' if (t := self.tool) else SENT + dumped(self.sent_schema))
             + ASKED_AS
             + asked_as
             + FRAMED
@@ -269,6 +275,13 @@ def template(path: Path) -> str:
     return states.fill(path.read_text(encoding='utf-8'), path.name)
 
 
+FILL = Tool(
+    'fill_recipe',
+    "Give the site's recipe, whole: how each field of a ticket is read, or that the page shows none, the recipe's "
+    'other settings, and what you see on each festival shown; or that no recipe can read the site. Every field is '
+    'given: an omitted one is an error. The recipe reads the pages as they were fetched, and the result says each '
+    'error found: then call it again with the whole corrected draft. A draft with no error ends the task.',
+)
 FRAMING = f'Batch input:\n{QUESTION}'  # an extraction pass's message
 
 
@@ -281,7 +294,7 @@ def current(name: Name) -> Prompt:
         return Prompt(system, records.FirstReadAnswer, records.ReadQuestion, QUESTION)
     if name == 'recipe_repair':
         repair = template(TICKETS_DIR / 'prompts' / 'recipe-repair.md')
-        return Prompt(repair, records.RepairAnswer, records.RepairQuestion, QUESTION, enforced=False)
+        return Prompt(repair, records.RecipeDraft, records.RepairQuestion, QUESTION, FILL)
     if name == 'merge_review':
         merge = template(EXTRACT_DIR / 'prompts' / 'merge-review.md')
         return Prompt(merge, records.MergeAnswer, records.MergeQuestion, f'Pair:\n{QUESTION}')

@@ -77,8 +77,13 @@ FOLDERS: list[tuple[str, str, tuple[type, ...]]] = [
     (f'{tickets_store.SITES}/<site>.json', "a ticket site's recipe", (records.PageRecipe, records.ApiRecipe)),
     (
         f'{tickets_store.DRAFTS}/recipe-<site>.json',
-        "a site's recipe, or that none can read it, an agent is making, beside the prompt it follows",
-        (records.RepairAnswer,),
+        "a site's recipe, or that none can read it, as drafted and passed by its check, until it is proposed",
+        (records.RecipeDraft,),
+    ),
+    (
+        f'{tickets_store.DRAFTS}/recipe-<site>.given.json',
+        'the last draft a model gave of it, passed or not, until one is proposed',
+        (records.RecipeDraft,),
     ),
     (
         f'{tickets_store.DRAFTS}/recipe-<site>.asked.json',

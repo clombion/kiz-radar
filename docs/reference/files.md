@@ -41,7 +41,8 @@ one.
 | `pipeline/tickets/partial/<id>.json` | `ModelReads` | the models' reads already paid for, until they settle |
 | `pipeline/tickets/log/<id>.jsonl` | `Read`, `Failed` | each read of a festival's ticket page, or its failure, appended to |
 | `pipeline/tickets/sites/<site>.json` | `PageRecipe`, `ApiRecipe` | a ticket site's recipe |
-| `pipeline/tickets/drafts/recipe-<site>.json` | `RepairAnswer` | a site's recipe, or that none can read it, an agent is making, beside the prompt it follows |
+| `pipeline/tickets/drafts/recipe-<site>.json` | `RecipeDraft` | a site's recipe, or that none can read it, as drafted and passed by its check, until it is proposed |
+| `pipeline/tickets/drafts/recipe-<site>.given.json` | `RecipeDraft` | the last draft a model gave of it, passed or not, until one is proposed |
 | `pipeline/tickets/drafts/recipe-<site>.asked.json` | `Drafted` | what a site's draft answers: the hosts of its pages, and the repair prompt, archived |
 | `pipeline/tickets/repairs/<site>.jsonl` | `RepairEntry` | each repair of a site's recipe, or recipe written for a new site, and its outcome, appended to |
 | `pipeline/tickets/proposed/<site>.json` | `PageRecipe`, `ApiRecipe` | a recipe a repair proposed, until a person accepts or refuses it |

@@ -1,40 +1,46 @@
 """Repairing a ticket site's recipe, or writing one for a new site (pipeline/tickets.py, recipe), by an agent or a
 model and a person, so that the recipe that reads the site's pages is one a check passed and a person accepted:
 
-    mise run tickets -- recipe draft SITE [--host H]  # the question, and a draft answer to fill (tickets/drafts/)
-    mise run tickets -- recipe ask SITE [--host H]  # the same question, asked of a model, and its answer proposed
-    mise run tickets -- recipe snapshot SITE  # read the site's pages by the draft, keeping each as its snapshot
-    mise run tickets -- recipe check SITE     # what propose would record, writing nothing
+    mise run tickets -- recipe draft SITE [--host H]  # the question (tickets/drafts/)
+    mise run tickets -- recipe snapshot SITE < DRAFT  # read the site's pages by a draft, keeping each as its snapshot
+    mise run tickets -- recipe fill SITE < DRAFT      # check a draft, and keep it as the site's when it passes
+    mise run tickets -- recipe ask SITE [--host H]    # the same question, asked of a model, and its draft proposed
     mise run tickets -- recipe propose SITE   # record the draft's check: proposed, refused or unreadable
     mise run tickets -- recipe accept SITE    # read the site's pages by the proposal, and write it if they pass
                                               # and who accepts may (may_accept)
     mise run tickets -- recipe refuse SITE    # reject the proposal
 
-The draft (tickets/drafts/recipe-SITE.json, not committed) is a records.RepairAnswer: a recipe for the site, prefilled
-with the one its pages no longer fit, or that no recipe can read it, why (an unreadable state) and words of its page
-that show it. Beside it, recipe-SITE.prompt.md is the repair prompt (pipeline/tickets/prompts/recipe-repair.md) and its
-question: the site's recipe, and for each festival on the site, its latest failed read and its faults (layout_fault) and
-the tickets of its latest read with rows; and, for SHOWN of them at most, those that failed last, its page as its
-snapshot holds it, without its scripts. The check reads every festival's snapshot, shown or not. recipe-SITE.asked.json
-is what it asked (records.Drafted): the hosts of the site's pages, and the prompt, archived.
+A draft is a records.RecipeDraft, JSON on the command's standard input or a model's tool input: how each field of a
+ticket is read or that the page shows none, the recipe's other settings, and the tickets its drafter sees on the pages
+(sees); or that no recipe can read the site, why (an unreadable state) and words of its page that show it. Every field
+is given: a left out one is an error naming it. drafted_recipe makes the site's recipe of it, so no drafter writes a
+recipe's file.
 
-ask puts that question to MODEL (extract/ask.py, structured), whose answer is the site's draft, checked and recorded as
-propose does, by the model; a refused one is asked for once more with the check's refusals. It reads no page, and
-accepts nothing. A call that gives no answer (pipeline/calls.py: the month's budget spent, say) records nothing, for it
-made no candidate; its requests are in the ledger (pipeline/spend.py). A site none of whose snapshots holds a page
-opened in a browser is not asked about: its question would show the model none of its pages. Nor is one whose first
-request would cost more than MOST_USD, by its tokens as Claude's API counts them and OUTPUT_TOKENS of answer.
+draft writes recipe-SITE.prompt.md, the repair prompt (pipeline/tickets/prompts/recipe-repair.md, with the draft's
+schema) and its question: the site's recipe, and for each festival on the site, its latest failed read and its faults
+(layout_fault) and the tickets of its latest read with rows; and, for SHOWN of them at most, those that failed last,
+its page as its snapshot holds it, without its scripts. recipe-SITE.asked.json is what it asked (records.Drafted): the
+hosts of the site's pages, and the prompt, archived. fill writes recipe-SITE.json, the draft, once it passes.
 
-The check (check) reads each festival's snapshot again by the draft (tickets_reading.Kept: no network), through the
-same reading as a live read, and refuses the draft, for each reason a repair_refusal state, or lists what it changes,
-each a repair_change state, against the recipe it repairs and each festival's latest read with rows. A read says
-something of the draft only when its page answered (JUDGES): a page its snapshot does not hold (the draft reads
-another address than the snapshot's read did), or that refused or did not answer, stops the check with nothing
-recorded, until recipe snapshot reads each festival on the site by the draft and keeps them. A read that broke its
-recipe keeps its snapshot (tickets read, the monthly run).
+ask puts that question to MODEL (extract/ask.py, called), which gives its draft by calling a tool, checked as fill
+checks one; the errors go back to it as the call's result, for CALLS requests at most, and the check of its last draft
+is recorded as propose does. Each draft it gives is kept as recipe-SITE.given.json until one is proposed. A site with no
+snapshot of a page opened in a browser is not asked about: its question would show the model none of its pages. Nor is
+one whose first request would cost more than MOST_USD, by its tokens as Claude's API counts them and OUTPUT_TOKENS of
+answer.
+
+The check (judged) reads each festival's snapshot again by the draft's recipe (tickets_reading.Kept: no network),
+through the same reading as a live read, shown to its drafter or not, and refuses the draft, for each reason a
+repair_refusal state, one of them each ticket it reads otherwise than its drafter states it; or lists what it changes,
+each a repair_change state, against the recipe it repairs and each festival's latest read with rows. It catches a
+recipe that disagrees with its drafter, not a drafter who misreads the page. A read says something of the draft only
+when its page answered (JUDGES): a page its snapshot does not hold (the draft reads another address than the snapshot's
+read did), or that refused or did not answer, stops the check with nothing recorded, until recipe snapshot reads each
+festival on the site by the draft and keeps them. A read that broke its recipe keeps its snapshot (tickets read, the
+monthly run).
 
 propose records the check's outcome (a repair state) in the site's repairs (tickets/repairs/SITE.jsonl, each line a
-records.RepairEntry): refused, the draft stays to be fixed, and a repair that waits for a person still waits; proposed,
+records.RepairEntry): refused, a repair that waits for a person still waits; proposed,
 its recipe waits in tickets/proposed/SITE.json; unreadable, its answer waits in the repair. Either stands in place of
 the repair before it (tickets_store.standing). While one waits, the site's festivals that wait for its recipe, or its
 fix, wait for recipe_review instead (tickets_state.reviewed). accept reads each festival on the site live by the
@@ -46,7 +52,7 @@ or rejected. Only write() writes the repairs and the proposals, and what the sit
 accept makes an accepted repair, and only when may_accept lets who accepts it: the admin any repair, an agent or a
 model only one whose live reads change nothing; else it records nothing, and the proposal waits for the admin.
 
-check, propose and accept print each festival the candidate was checked on side by side (compared): its title, id and
+fill, propose and accept print each festival the candidate was checked on side by side (compared): its title, id and
 ticket page, where its snapshot keeps its page's text, what the candidate changes of it, and the tickets of its latest
 read with rows beside the candidate's.
 """
@@ -54,11 +60,12 @@ read with rows beside the candidate's.
 import json
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import islice, zip_longest
 from pathlib import Path
-from typing import NamedTuple, NoReturn
+from types import MappingProxyType
+from typing import Literal, NamedTuple, NoReturn
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -73,13 +80,16 @@ from pipeline.read_page import Archive, Browsers
 from pipeline.records import (
     JSON,
     Accepted,
+    ApiDraft,
     ApiRecipe,
     ByPerson,
     Change,
     Checked,
     ClosedPage,
+    Disagrees,
     Drafted,
     Failed,
+    FestivalsMisstated,
     HostsDropped,
     Invalid,
     KeysAllNew,
@@ -89,8 +99,10 @@ from pipeline.records import (
     NamesChanged,
     NewSite,
     NewTickets,
+    NoRecipe,
     NotRead,
     OtherSite,
+    PageDraft,
     PageRecipe,
     PricesChanged,
     PriceUnquoted,
@@ -98,24 +110,26 @@ from pipeline.records import (
     QuestionTicket,
     QuoteAbsent,
     Read,
+    RecipeDraft,
     RecordError,
     Refusal,
     Refused,
     Rejected,
-    RepairAnswer,
     RepairEntry,
     RepairFestival,
     RepairPage,
     RepairQuestion,
     ResellerChanged,
     Row,
+    SeenFestival,
+    SeenTicket,
     SoldOutDropped,
     SymbolsChanged,
     TicketsGone,
     Unread,
-    UnreadableAnswer,
     VisibleChanged,
     WaitChanged,
+    drafted_recipe,
     dumped_recipe,
     errors,
     now,
@@ -145,11 +159,11 @@ from pipeline.tickets_store import (
 type Recipe = PageRecipe | ApiRecipe
 MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask asks
 SHOWN = 3  # the most festivals whose pages a repair's question shows
+CALLS = 3  # the most requests recipe ask makes: the first, and one for each draft's errors
 MOST_USD = 3.0  # the most recipe ask's first request may cost, as estimated (estimate)
 # the tokens the estimate allows an answer and its thinking: a recipe is under 2,000, and ask.MAX_TOKENS, which a reply
 # may take, would be $1.28 of the $3 for an answer that never comes near it
 OUTPUT_TOKENS = 16_000
-FENCED = re.compile(r'(?s)\s*```(?:json)?\n(.*?)```\s*')  # a reply's JSON in a code fence
 # what of a page's HTML a repair's question leaves out: its scripts, but the JSON they hold, its styles and comments
 UNASKED = re.compile(
     r'(?is)<script\b(?![^>]*\btype\s*=\s*["\']?application/(?:ld\+)?json)[^>]*>.*?</script\s*>'
@@ -176,6 +190,10 @@ def draft_path(site: str) -> Path:
 
 def asked_path(site: str) -> Path:
     return data(DRAFTS) / f'recipe-{site}.asked.json'
+
+
+def given_path(site: str) -> Path:
+    return data(DRAFTS) / f'recipe-{site}.given.json'
 
 
 def prompt_path(site: str) -> Path:
@@ -399,6 +417,92 @@ def read_changes(event_id: int, entry: Read, before: Read | None) -> list[Change
     return out
 
 
+def to_state(fs: Sequence[Festival]) -> tuple[int, ...]:
+    """The festivals whose tickets a draft states: those its question shows; where it shows none (a site read with
+    plain requests), the SHOWN first ones whose snapshot its drafter reads."""
+    return tuple(to_show(fs)) or tuple([f.id for f in fs if snapshot(f.id)][:SHOWN])
+
+
+def misstated(sees: Sequence[SeenFestival], fs: Sequence[Festival], read: Collection[int]) -> list[Refusal]:
+    """Whether a draft states the tickets of each festival it is to (to_state), and of none with no page kept."""
+    stated = {f.event_id for f in sees}
+    missing = tuple(i for i in to_state(fs) if i not in stated)
+    unread = tuple(sorted(stated - set(read)))
+    if not missing and not unread:
+        return []
+    return [FestivalsMisstated(refusal=RepairRefusal.FESTIVALS_MISSTATED, missing=missing, unread=unread)]
+
+
+type Said = dict[Literal['ticket', 'name', 'price', 'fee', 'pays'], str | None]
+
+
+def stated_as(t: SeenTicket) -> Said:
+    """What a drafter states of a ticket, as disagreements() compares it."""
+    return {
+        'name': collapsed(t.name),
+        'price': collapsed(t.price),
+        'fee': None if t.fee == 'not_shown' else f'{t.fee:.2f}',
+        'pays': f'{t.pays.amount:.2f} {t.pays.currency}',
+    }
+
+
+def read_as(r: Row) -> Said:
+    """What a recipe reads of a ticket, as disagreements() compares it."""
+    return {
+        'name': r.name,
+        'price': r.price,
+        'fee': None if r.fee is None else f'{r.fee:.2f}',
+        'pays': f'{r.amount:.2f} {r.currency}',
+    }
+
+
+def alongside(seen: Sequence[SeenTicket], rows: Sequence[Row]) -> list[tuple[SeenTicket | None, Row | None]]:
+    """Each ticket stated beside the row that is it: the first left with its name, whatever its case (a style may write
+    a name in capitals), then those left of each side in the page's order, one side running out first."""
+    left = list(rows)
+    out: list[tuple[SeenTicket | None, Row | None]] = []
+    unnamed: list[SeenTicket] = []
+    for t in seen:
+        if row := next((r for r in left if r.name.casefold() == collapsed(t.name).casefold()), None):
+            left.remove(row)
+            out.append((t, row))
+        else:
+            unnamed.append(t)
+    return out + list(zip_longest(unnamed, left))
+
+
+def disagreements(seen: SeenFestival, entry: Read) -> list[Refusal]:
+    """Each ticket of a festival that a candidate reads otherwise than its drafter states it: the ticket, when only one
+    of the two has it, else each field that differs."""
+
+    def differs(ticket: str, expected: Said, read: Said) -> list[Refusal]:
+        return [
+            Disagrees(
+                refusal=RepairRefusal.DISAGREES,
+                event_id=seen.event_id,
+                ticket=ticket,
+                field=k,
+                expected=expected[k],
+                read=read[k],
+            )
+            for k in expected
+            if (expected[k] or '').casefold() != (read[k] or '').casefold()
+        ]
+
+    out: list[Refusal] = []
+    for t, r in alongside(seen.tickets, entry.rows):
+        match t, r:
+            case SeenTicket(), Row():
+                out += differs(t.name, stated_as(t), read_as(r))
+            case SeenTicket(), None:
+                out += differs(t.name, {'ticket': collapsed(t.name)}, {'ticket': None})
+            case _, Row():
+                out += differs(r.name, {'ticket': None}, {'ticket': r.name})
+            case _:
+                pass
+    return out
+
+
 def check(candidate: Recipe, s: Subject, fs: Sequence[Festival], reads: Mapping[int, LogEntry]) -> Verdict:
     """The check of a candidate recipe on the reads made by it of the site's festivals' pages, by festival, each one
     that JUDGES it (answered())."""
@@ -425,7 +529,7 @@ def kept_texts(folder: Path) -> list[str]:
     return texts + [html_text(p.read_text(encoding='utf-8')) for p in sorted(folder.glob('fetched-*.html'))]
 
 
-def unreadable_verdict(answer: UnreadableAnswer, fs: Sequence[Festival]) -> Verdict:
+def unreadable_verdict(answer: NoRecipe, fs: Sequence[Festival]) -> Verdict:
     """The check of an answer that no recipe can read the site: its quote is on a page of a festival's snapshot."""
     latest = [(f.id, kept) for f in fs if (kept := snapshot(f.id))]
     checked = tuple(Checked(event_id=i, at=snap.at) for i, (snap, _) in latest)
@@ -501,93 +605,122 @@ def asking(site: str, hosts: Sequence[str], fs: Sequence[Festival]) -> Asking:
     """The site's repair to ask for, when it has no draft yet and a festival to come on it."""
     s = subject(site, hosts)
     if (path := draft_path(site)).exists():
-        sys.exit(f'{shown(path)} exists; delete it to start the draft again')
+        sys.exit(f'{shown(path)} exists; propose it, or delete it to start the draft again')
     asked = question(s, fs)
     if not asked.festivals:
         sys.exit(f'{site}: no festival to come has its ticket page on {", ".join(s.hosts)}')
     return Asking(s, asked, prompts.current('recipe_repair'))
 
 
-def save_draft(a: Asking, answer: str) -> None:
-    """Write the site's draft answer, beside its question and the prompt (recipe-SITE.prompt.md) and what it asked
-    (recipe-SITE.asked.json: the hosts, and the prompt, archived)."""
+def save_question(a: Asking) -> Drafted:
+    """Write the site's question, with the prompt that asks it (recipe-SITE.prompt.md), and what it asked
+    (recipe-SITE.asked.json: the hosts, and the prompt, archived), which it gives."""
     site, prompt = a.subject.site, a.prompt
+    asked = Drafted(site=site, hosts=a.subject.hosts, prompt=prompt.archive().hash)
     files.write(
         prompt_path(site), prompt.text + '\n======== the message ========\n\n' + prompt.message(a.question) + '\n'
     )
-    files.write(asked_path(site), Drafted(site=site, hosts=a.subject.hosts, prompt=prompt.archive().hash).dumped())
-    files.write(draft_path(site), answer)
+    files.write(asked_path(site), asked.dumped())
+    return asked
 
 
-def draft_of(site: str) -> Drafted:
+def asked_of(site: str) -> Drafted:
     """The question the site's draft answers."""
-    path = asked_path(site)
-    if not path.exists() or not draft_path(site).exists():
-        sys.exit(f'{site}: no draft; run: mise run tickets -- recipe draft {site}')
+    if not (path := asked_path(site)).exists():
+        sys.exit(f'{site}: no question to draft from; run: mise run tickets -- recipe draft {site}')
     return Drafted.model_validate_json(path.read_bytes())
 
 
-def drafted(site: str) -> RepairAnswer | Refused:
-    """The site's draft answer, or its refusal (invalid) when its record refuses it."""
-    path = draft_path(site)
-    if not path.exists():
-        sys.exit(f'{shown(path)}: no draft; run: mise run tickets -- recipe draft {site}')
+class Given(NamedTuple):
+    """A draft that is a recipe, and the recipe it makes."""
+
+    draft: PageDraft | ApiDraft
+    recipe: Recipe
+
+
+class Unfit(NamedTuple):
+    """A draft its record refuses: its refusal (invalid), and each error in words."""
+
+    refused: Refused
+    errors: tuple[str, ...]
+
+
+def given(text: str | bytes) -> Given | NoRecipe | Unfit:
+    """What a draft's JSON gives: a recipe, or that none can read the site; or why its record, or the recipe's it
+    makes, refuses it."""
     try:
-        return RepairAnswer.model_validate_json(path.read_bytes())
+        match RecipeDraft.model_validate_json(text).draft:
+            case NoRecipe() as none:
+                return none
+            case draft:
+                return Given(draft, drafted_recipe(draft))
     except ValidationError as e:
         found = tuple(RecordError(loc=tuple(x['loc']), type=x['type']) for x in e.errors())
-        return Refused(
-            repair=Repair.REFUSED, candidate=None, reasons=(Invalid(refusal=RepairRefusal.INVALID, errors=found),)
+        return Unfit(
+            Refused(
+                repair=Repair.REFUSED, candidate=None, reasons=(Invalid(refusal=RepairRefusal.INVALID, errors=found),)
+            ),
+            tuple(errors(e, 'draft')),
         )
 
 
 class Outcome(NamedTuple):
-    """A draft's checked outcome, the reads it was checked on, the recipe that waits when it is proposed, and the
-    reads by it of the festivals' snapshots, by festival (none for an answer that no recipe can read the site)."""
+    """A draft's checked outcome: of which site, the reads it was checked on, the recipe that waits when it is
+    proposed, the reads by it of the festivals' snapshots, by festival (none for an answer that no recipe can read the
+    site), and what its record says of an invalid one."""
 
+    subject: Subject
     outcome: Proposed | Refused | Unread
     checked: tuple[Checked, ...]
-    recipe: Recipe | None
-    reads: Mapping[int, LogEntry]
+    recipe: Recipe | None = None
+    reads: Mapping[int, LogEntry] = MappingProxyType({})
+    errors: tuple[str, ...] = ()
 
 
-def checked_draft(s: Subject, fs: Sequence[Festival], browsers: Browsers) -> Outcome | Unanswered:
-    """The check of the site's draft on the snapshots of its festivals' pages; the festivals whose snapshots cannot
-    answer it, when some cannot."""
-    match drafted(s.site):
-        case Refused() as refused:
-            return Outcome(refused, (), None, {})
-        case RepairAnswer(answer=answer):
-            pass
-    if isinstance(answer, UnreadableAnswer):
-        v = unreadable_verdict(answer, on_site(fs, s.hosts))
-        if v.refusals:
-            return Outcome(Refused(repair=Repair.REFUSED, candidate=None, reasons=v.refusals), v.checked, None, {})
-        return Outcome(Unread(repair=Repair.UNREADABLE, reason=answer.reason, quote=answer.quote), v.checked, None, {})
-    reads, unanswered = replayed(answer, on_site(fs, s.hosts), browsers)
+def judged(asked: Drafted, text: str | bytes, fs: Sequence[Festival], browsers: Browsers) -> Outcome | Unanswered:
+    """The check of a draft, as the JSON its drafter gave, on the snapshots of its site's festivals' pages, whoever
+    drafted it (fill, ask, propose); the festivals whose snapshots cannot answer it, when some cannot."""
+    match given(text):
+        case Unfit(refused, found):
+            return Outcome(subject(asked.site, asked.hosts), refused, (), errors=found)
+        case NoRecipe() as answer:
+            s = subject(asked.site, asked.hosts)
+            v = unreadable_verdict(answer, on_site(fs, s.hosts))
+            if v.refusals:
+                return Outcome(s, Refused(repair=Repair.REFUSED, candidate=None, reasons=v.refusals), v.checked)
+            return Outcome(s, Unread(repair=Repair.UNREADABLE, reason=answer.reason, quote=answer.quote), v.checked)
+        case Given() as g:
+            return judged_recipe(g, subject_of(asked, g.recipe), fs, browsers)
+
+
+def judged_recipe(g: Given, s: Subject, fs: Sequence[Festival], browsers: Browsers) -> Outcome | Unanswered:
+    """The check of a drafted recipe: what it reads, held to the recipe it repairs (check) and to what its drafter sees
+    (misstated, disagreements)."""
+    draft, recipe = g
+    here = on_site(fs, s.hosts)
+    reads, unanswered = replayed(recipe, here, browsers)
     if unanswered.why:
         return unanswered
     if not reads:
-        sys.exit(f'{s.site}: no snapshot of its pages; run: mise run tickets -- recipe snapshot {s.site}')
-    v = check(answer, s, fs, reads)
-    version = recipe_version(answer)
-    if v.refusals:
-        return Outcome(Refused(repair=Repair.REFUSED, candidate=version, reasons=v.refusals), v.checked, None, reads)
-    return Outcome(Proposed(repair=Repair.PROPOSED, candidate=version, changes=v.changes), v.checked, answer, reads)
+        return Unanswered({f.id: 'no snapshot of its page' for f in here})
+    v = check(recipe, s, fs, reads)
+    refusals = (
+        *v.refusals,
+        *misstated(draft.sees, here, reads),
+        *(x for seen in draft.sees if isinstance(e := reads.get(seen.event_id), Read) for x in disagreements(seen, e)),
+    )
+    version = recipe_version(recipe)
+    if refusals:
+        return Outcome(s, Refused(repair=Repair.REFUSED, candidate=version, reasons=refusals), v.checked, None, reads)
+    return Outcome(s, Proposed(repair=Repair.PROPOSED, candidate=version, changes=v.changes), v.checked, recipe, reads)
+
+
+def subject_of(asked: Drafted, recipe: Recipe) -> Subject:
+    """The site a draft's recipe repairs: the hosts it was asked for, and any more the recipe names."""
+    return subject(asked.site, (*asked.hosts, *recipe.hosts))
 
 
 # ---- a model's draft
-
-
-def refused_lines(refused: Refused, text: str) -> list[str]:
-    """What a model is told of its refused answer: each refusal, and what its record says of an invalid one."""
-    try:
-        _ = RepairAnswer.model_validate_json(text)
-    except ValidationError as e:
-        found = errors(e, 'schema')
-    else:
-        found = []
-    return [*(said('repair_refusal', x.refusal, x) for x in refused.reasons), *found]
 
 
 def request_of(a: Asking) -> ask.Request:
@@ -599,7 +732,7 @@ def request_of(a: Asking) -> ask.Request:
 
 class Estimate(NamedTuple):
     """What a repair's first request would cost: its tokens in, as Claude's API counts them, and in dollars, with
-    OUTPUT_TOKENS of answer."""
+    OUTPUT_TOKENS of answer; its tokens in are written to the prompt cache, for the requests after it to read."""
 
     tokens: int
     usd: float
@@ -613,28 +746,28 @@ def estimate(client: ask.Client, request: ask.Request) -> Estimate | Declined:
         case Declined() as d:
             return d
         case tokens:
-            return Estimate(tokens, spend.usd(request.model, spend.Used(tokens, OUTPUT_TOKENS)))
+            return Estimate(tokens, spend.usd(request.model, spend.Used(0, OUTPUT_TOKENS, written=tokens)))
 
 
 def model_draft(
     client: ask.Client, a: Asking, fs: Sequence[Festival], browsers: Browsers
 ) -> Outcome | Unanswered | Declined:
-    """The check of MODEL's answer to the repair, each answer it gives saved as the site's draft; a refused one is
-    asked for once more, with its refusals. Or why it gave none."""
-    site = a.subject.site
+    """The check of the first draft of MODEL's that passes, or of its last one after CALLS requests, each it gives kept
+    (recipe-SITE.given.json) with the question it answers (save_question); a refused one's errors, and what it read, go
+    back to it. Or why it gave none."""
     refused: list[Outcome] = []
 
-    def check(reply: str) -> Outcome | Unanswered | list[str]:
-        text = m[1] if (m := FENCED.fullmatch(reply)) else reply
-        save_draft(a, text)
-        got = checked_draft(drafted_subject(site), fs, browsers)
+    def run(text: str) -> Outcome | Unanswered | list[str]:
+        asked = save_question(a)
+        files.write(given_path(asked.site), text + '\n')
+        got = judged(asked, text, fs, browsers)
         if isinstance(got, Unanswered) or not isinstance(got.outcome, Refused):
             return got
         refused.append(got)
-        return refused_lines(got.outcome, text)
+        return [*findings(got), 'Call the tool again with the whole corrected draft.']
 
-    match ask.structured(client, request_of(a), check):
-        case Declined(cause=CallCause.CHECKER):
+    match ask.called(client, request_of(a), run, CALLS):
+        case Declined(cause=CallCause.CHECKER) if refused:
             return refused[-1]
         case got:
             return got
@@ -716,6 +849,7 @@ def may_accept(by: Maker, changes: Sequence[Change]) -> bool:
 
 WIDTH = 46  # the width of a column of tickets
 DRAFT = "the draft, on the snapshot's page"
+FILL = 'mise run tickets -- recipe fill'
 LIVE = 'the proposal, read live'
 
 
@@ -819,6 +953,27 @@ def printed(o: Proposed | Accepted | Refused | Rejected | Unread) -> list[str]:
             return [f'passes, {f"with {n} change{'s' * (n > 1)}, each below:" if n else "changing nothing"}', *own]
 
 
+def read_lines(reads: Mapping[int, LogEntry]) -> list[str]:
+    """Each ticket a candidate read of each festival, its price, fee and what a buyer pays apart, or what it read
+    instead."""
+    out: list[str] = []
+    for event_id, entry in reads.items():
+        if isinstance(entry, Read) and entry.rows:
+            out += [
+                f'{event_id}: read {r.name!r}: price {r.price!r}, fee {read_as(r)["fee"] or "none"}, a buyer pays '
+                f'{read_as(r)["pays"]}{", sold out" if r.sold_out else ""}'
+                for r in entry.rows
+            ]
+        else:
+            out += [f'{event_id}: read {x}' for x in tickets_of(entry)]
+    return out
+
+
+def findings(o: Outcome) -> list[str]:
+    """What a check says of a draft to whoever drafted it: each ticket read, then each error, or that it passes."""
+    return [*read_lines(o.reads), *printed(o.outcome), *o.errors]
+
+
 def told(site: str, o: Proposed | Accepted | Refused | Rejected | Unread, side_by_side: list[str]) -> None:
     """Print an outcome, then each festival it was checked on side by side."""
     print('\n'.join([*(f'{site}: {x}' for x in printed(o)), *side_by_side]))
@@ -844,31 +999,13 @@ def maker(by: str) -> Maker:
 
 
 def cmd_draft(db: sqlite_db.Reader, site: str, hosts: Sequence[str]) -> None:
-    """The site's question, and a draft answer to fill, prefilled with its recipe (save_draft)."""
+    """The site's question, to draft its recipe from (save_question)."""
     a = asking(site, hosts, festivals(db, today()))
-    s = a.subject
-    skeleton = {
-        'site': site,
-        'hosts': list(s.hosts),
-        'reseller': None,
-        'widget': None,
-        'visible': False,
-        'wait': 8,
-        'open': None,
-        'closed': None,
-        'row': '',
-        'api': None,
-        'fields': dict.fromkeys(
-            ('key', 'name', 'price', 'amount', 'currency', 'fee', 'alt_price', 'alt_amount', 'alt_currency', 'sold_out')
-        ),
-    }
-    recipe = json.loads(dumped_recipe(s.current.recipe)) | {'hosts': list(s.hosts)} if s.current else skeleton
-    save_draft(a, json.dumps({'answer': recipe}, ensure_ascii=False, indent=2) + '\n')
+    _ = save_question(a)
     unseen = [f.event_id for f in a.question.festivals if not opened(f.event_id)]
     unshown = [f.event_id for f in a.question.festivals if f.shown is None and f.event_id not in unseen]
     print(
-        f'Fill {shown(draft_path(site))} following {shown(prompt_path(site))}: a recipe for {site}, or that '
-        'none can read it'
+        f'Draft {site}, as {shown(prompt_path(site))} asks: a recipe, or that none can read it'
         + (
             f'; it shows the pages of {SHOWN} festivals, and the check also reads those of '
             f'{", ".join(map(str, unshown))}, in {shown(data(SNAPSHOTS))}/<id>/'
@@ -877,23 +1014,40 @@ def cmd_draft(db: sqlite_db.Reader, site: str, hosts: Sequence[str]) -> None:
         )
         + (
             f'; {", ".join(map(str, unseen))} have no snapshot of a page opened in a browser: once the draft is a '
-            f'recipe, run: mise run tickets -- recipe snapshot {site}'
+            f'recipe, keep their pages: mise run tickets -- recipe snapshot {site} < DRAFT'
             if unseen
             else ''
         )
-        + f'; then: mise run tickets -- recipe check {site}'
+        + f'; then give it, as JSON on standard input: {FILL} {site} < DRAFT'
     )
 
 
-def cmd_snapshot(db: sqlite_db.Reader, site: str) -> None:
-    """Read each festival on the site live by the draft's recipe, keeping each page as its snapshot; nothing is
-    logged."""
-    match drafted(site):
-        case RepairAnswer(answer=PageRecipe() | ApiRecipe() as candidate):
-            pass
-        case _:
-            sys.exit(f'{shown(draft_path(site))}: no recipe to read by')
-    s = drafted_subject(site)
+def cmd_fill(db: sqlite_db.Reader, site: str, text: str) -> None:
+    """Check a draft of the site, given as JSON, and keep it as the site's when it passes, to be proposed; print each
+    ticket it reads, and each error, exiting 1 with nothing written when it has any."""
+    fs = festivals(db, today())
+    with Browsers() as browsers:
+        o = judged(asked_of(site), text, fs, browsers)
+    if isinstance(o, Unanswered):
+        unanswerable(site, o, 'DRAFT', f'recipe fill {site} < DRAFT')
+    print('\n'.join(f'{site}: {x}' for x in findings(o)))
+    if isinstance(o.outcome, Refused):
+        sys.exit(f'{site}: nothing written; correct the draft and fill it again')
+    print('\n'.join(compared(fs, o.reads, o.outcome, DRAFT)))
+    files.write(draft_path(site), RecipeDraft.model_validate_json(text).dumped())
+    print(f'{site}: kept as {shown(draft_path(site))}; then: mise run tickets -- recipe propose {site}')
+
+
+def cmd_snapshot(db: sqlite_db.Reader, site: str, text: str) -> None:
+    """Read each festival on the site live by a draft's recipe, given as JSON, keeping each page as its snapshot;
+    nothing is logged, and what the draft says its drafter sees is not compared."""
+    match given(text):
+        case Given(_, candidate):
+            s = subject_of(asked_of(site), candidate)
+        case Unfit(_, found):
+            sys.exit('\n'.join([*(f'{site}: {x}' for x in found), f'{site}: nothing read']))
+        case NoRecipe():
+            sys.exit(f'{site}: the draft is no recipe to read by')
     on = Site(candidate, recipe_version(candidate))
     with Browsers() as browsers:
         for f, page in pages(festivals(db, today()), s.hosts):
@@ -907,44 +1061,29 @@ def cmd_snapshot(db: sqlite_db.Reader, site: str) -> None:
             print(f'{f.id}: {entry.status} ({said}), kept in {shown(kept)}')
 
 
-def drafted_subject(site: str) -> Subject:
-    """The site its draft repairs: the hosts it was drafted for, and any more its recipe names."""
-    match drafted(site):
-        case RepairAnswer(answer=PageRecipe() | ApiRecipe() as r):
-            named = r.hosts
-        case _:
-            named = ()
-    return subject(site, (*draft_of(site).hosts, *named))
-
-
-def unanswerable(site: str, unanswered: Unanswered, then: str) -> NoReturn:
+def unanswerable(site: str, unanswered: Unanswered, draft: str, then: str) -> NoReturn:
+    """Stop at pages kept that cannot answer a draft (the file, draft), saying how to keep them again, then what to
+    run."""
     sys.exit(
         unanswered.told(
             site,
-            f'read their pages by the draft, keeping them: mise run tickets -- recipe snapshot {site}; '
-            f'then: mise run tickets -- recipe {then}',
+            f'read their pages by the draft, keeping them: mise run tickets -- recipe snapshot {site} < {draft}; '
+            f'then: mise run tickets -- {then}',
         )
     )
 
 
-def cmd_check(db: sqlite_db.Reader, site: str) -> None:
-    """What propose would record of the site's draft, writing nothing."""
-    fs = festivals(db, today())
-    with Browsers() as browsers:
-        o = checked_draft(drafted_subject(site), fs, browsers)
-    if isinstance(o, Unanswered):
-        unanswerable(site, o, f'check {site}')
-    told(site, o.outcome, compared(fs, o.reads, o.outcome, DRAFT))
-    if isinstance(o.outcome, Refused):
-        sys.exit(1)
-
-
 def cmd_propose(db: sqlite_db.Reader, site: str, by: Maker) -> None:
     """Record the check of the site's draft (settle)."""
+    if not (path := draft_path(site)).exists():
+        sys.exit(f'{site}: no draft that passes; give one: {FILL} {site} < DRAFT')
+    asked = asked_of(site)
     fs = festivals(db, today())
     with Browsers() as browsers:
-        o = checked_draft(drafted_subject(site), fs, browsers)
-    settle(db, site, fs, o, by)
+        o = judged(asked, path.read_bytes(), fs, browsers)
+    if isinstance(o, Unanswered):
+        unanswerable(site, o, str(shown(path)), f'recipe propose {site} --by {by}')
+    settle(db, fs, o, asked.prompt, by)
 
 
 def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.Client) -> None:
@@ -966,32 +1105,37 @@ def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.C
                 f'may; nothing asked or recorded; draft its recipe: mise run tickets -- recipe draft {site}'
             )
         case cost:
-            print(f'{site}: asking {MODEL}, {cost} a request')
+            print(f'{site}: asking {MODEL}, {cost} for the first of {CALLS} requests at most')
     before = spend.month_usd()
+    given_path(site).unlink(missing_ok=True)
     with Browsers() as browsers:
         o = model_draft(client, a, fs, browsers)
     print(f'{site}: ${spend.month_usd() - before:.2f} spent asking {MODEL}')
-    if isinstance(o, Declined):
-        kept = f'; its first answer, refused, is in {shown(p)}' if (p := draft_path(site)).exists() else ''
-        sys.exit(f'{site}: {MODEL} gave no answer: {o.cause}: {o.why}; nothing recorded{kept}')
-    settle(db, site, fs, o, MODEL)
+    path = shown(given_path(site))
+    match o:
+        case Declined():
+            kept = f'; its last draft, refused, is {path}' if given_path(site).exists() else ''
+            sys.exit(f'{site}: {MODEL} gave no draft that passes: {o.cause}: {o.why}; nothing recorded{kept}')
+        case Unanswered():
+            unanswerable(site, o, str(path), f'recipe fill {site} < {path}, and recipe propose {site} --by {MODEL}')
+        case Outcome():
+            settle(db, fs, o, a.prompt.hash, MODEL)
 
 
-def settle(db: sqlite_db.Reader, site: str, fs: Sequence[Festival], o: Outcome | Unanswered, by: Maker) -> None:
-    """Record the check of the site's draft: refused (the draft stays, and a repair that waits still waits), proposed
-    or unreadable (the draft goes, and its proposal waits for a person, in place of any that did); nothing when its
-    snapshots could not answer it."""
-    if isinstance(o, Unanswered):
-        unanswerable(site, o, f'propose {site} --by {by}')
-    write(db, entry_of(drafted_subject(site), o.outcome, o.checked, by, draft_of(site).prompt), o.recipe)
-    told(site, o.outcome, compared(fs, o.reads, o.outcome, DRAFT))
+def settle(db: sqlite_db.Reader, fs: Sequence[Festival], o: Outcome, prompt: str, by: Maker) -> None:
+    """Record the check of a site's draft, which answered prompt: refused (a repair that waits still waits), or proposed
+    or unreadable (the draft goes, and its proposal waits for a person, in place of any that did)."""
+    site = o.subject.site
+    write(db, entry_of(o.subject, o.outcome, o.checked, by, prompt), o.recipe)
+    told(site, o.outcome, [*(f'{site}: {x}' for x in o.errors), *compared(fs, o.reads, o.outcome, DRAFT)])
     if isinstance(o.outcome, Refused):
         waits = (w := standing(site)) is not None and STANDING[w.outcome.repair].waits
+        last = f' (its last one is {shown(p)})' if (p := given_path(site)).exists() else ''
         sys.exit(
-            f'{site}: refused; fix {shown(draft_path(site))} and propose again'
+            f'{site}: refused; correct the draft{last} and fill it again: {FILL} {site} < DRAFT'
             + ('; the repair that waits for a person still waits' if waits else '')
         )
-    for path in (draft_path(site), asked_path(site), prompt_path(site)):
+    for path in (draft_path(site), asked_path(site), prompt_path(site), given_path(site)):
         path.unlink(missing_ok=True)
     print(f'then: mise run tickets -- recipe accept {site}, or recipe refuse {site}')
 

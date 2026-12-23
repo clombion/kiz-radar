@@ -17,10 +17,10 @@ import io
 import json
 import re
 import unicodedata as ud
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, ClassVar, Literal, NamedTuple, NewType, Self, cast, get_args, get_origin
+from typing import Annotated, ClassVar, Literal, NamedTuple, NewType, Self, TypeAliasType, cast, get_args, get_origin
 
 from pydantic import (
     AfterValidator,
@@ -217,6 +217,33 @@ class Record(BaseModel):
     def dumped(self) -> str:
         """The record as its file holds it: JSON, indented by one, non-ASCII as it is."""
         return self.model_dump_json(indent=1) + '\n'
+
+
+def records_in(annotation: object) -> Iterator[type[BaseModel]]:
+    """Every record a field's type names, and those their own fields name."""
+    if isinstance(annotation, TypeAliasType):
+        yield from records_in(cast('object', annotation.__value__))
+    elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        yield annotation
+        for info in annotation.model_fields.values():
+            yield from records_in(info.annotation)
+    else:
+        args: tuple[object, ...] = get_args(annotation)
+        for a in args:
+            yield from records_in(a)
+
+
+class Contract(Record):
+    """A record whose every field is given, and every field of the records it holds: an omitted one is an error that
+    names it, never a default. One that would have a default fails as its class is made, at import."""
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: object) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        for record in records_in(cls):
+            for name, info in record.model_fields.items():
+                if not info.is_required():
+                    raise TypeError(f'{cls.__name__}: {record.__name__}.{name} has a default, which hides its omission')
 
 
 def marked(annotation: object) -> bool:
@@ -737,7 +764,7 @@ def no_inline_flags(pattern: str | None) -> str | None:
     return pattern
 
 
-class Find(Record):
+class GivenFind(Record):
     """Where a row's value is: the first element matching css inside the row, or inside its enclosing element up (the
     row or that element itself when css is null), its attribute attr (its text when attr is null), and in that the
     first group of match (all of it when match is null). css and match may name the row's other fields as {field}
@@ -747,20 +774,25 @@ class Find(Record):
     attr: Text | None
     match: Text | None = Field(description='A JavaScript regular expression, run in the page.')
     page: bool = Field(
-        default=False,
         description='Read every match on the page (joined by line) instead of the first inside the row; for values a '
         'page keeps apart from its rows, such as its script data.',
     )
     up: Text | None = Field(
-        default=None,
         description="Read inside the row's nearest enclosing element matching this selector instead of the row: for "
         "values a row's group holds, such as the ticket type a price option belongs to.",
     )
     all: bool = Field(
-        default=False,
         description="Every match of css inside the row (or up), in page order, joined by ' · ', instead of the "
         'first: a name a page splits in two, such as a ticket type and its price option. No match then.',
     )
+
+
+class Find(GivenFind):
+    """A GivenFind as a recipe's file holds it: what it leaves out is the usual."""
+
+    page: bool = False
+    up: Text | None = None
+    all: bool = False
 
     @model_validator(mode='after')
     def sound(self) -> Self:
@@ -772,35 +804,50 @@ class Find(Record):
         return self
 
 
-class FromJson(Record):
+class GivenJson(Record):
     json_: Text = Field(
         validation_alias='json',
         serialization_alias='json',
         description='A dotted path into the ticket; * is any key, the first (an attribute each product names).',
     )
-    match: Text | None = None
+    match: Text | None
 
 
-class FromPage(Record):
+class GivenPage(Record):
     page: Text = Field(
         description="A pattern on the festival's page (its first group, its HTML entities read); {path} names the "
         "ticket's value at a dotted path, matched as it is written (a name starting with a letter, so {3} stays a "
         'count).'
     )
-    match: Text | None = None
+    match: Text | None
 
 
-class FromText(Record):
+class GivenText(Record):
     text: Text = Field(
         description='A template naming dotted paths in braces ("{price.price} € + {distributionFee} € fee").'
     )
+    match: Text | None
+
+
+class FromJson(GivenJson):
+    match: Text | None = None
+
+
+class FromPage(GivenPage):
+    match: Text | None = None
+
+
+class FromText(GivenText):
     match: Text | None = None
 
 
 type ApiFind = FromJson | FromPage | FromText  # with match, the first group of a pattern on the value
 
 
-class Fields[F: Record | ApiFind](Record):
+class Fields[F, Absent](Record):
+    """How each field of a ticket is read, or Absent, the word that the page shows none: null in a recipe's file,
+    'not_shown' in a draft (NotShown)."""
+
     key: F = Field(description="The ticket's id on the site, the same on every read.")
     name: F
     price: F = Field(description='The price as the page shows it.')
@@ -809,22 +856,25 @@ class Fields[F: Record | ApiFind](Record):
         description='A currency code, or a symbol pipeline/currencies.py reads: one that names one currency (€), or '
         "one that names several ($, kr) as the recipe's symbols settle it."
     )
-    fee: F | None = Field(
-        description='A booking fee the site adds to the price ("+ €1.00 fee"), when it shows one apart; the amount '
-        'logged is the price plus this fee. Null when the price shown is what a buyer pays.'
+    fee: F | Absent = Field(
+        description='A booking fee the site adds to the price ("+ €1.00 fee"), when it shows one apart: its number '
+        'alone (2.80, no currency), as the amount logged is the price plus this fee. None shown when the price is what '
+        'a buyer pays.'
     )
-    alt_price: F | None = Field(
-        description='The words that give the second price, as the page shows them; with alt_amount and '
-        'alt_currency, or null with them.'
+    alt_price: F | Absent = Field(
+        description='The words that give the second price, as the page shows them; shown with alt_amount and '
+        'alt_currency, or none of them.'
     )
-    alt_amount: F | None = Field(description='The same price in a second currency, when the site shows one.')
-    alt_currency: F | None
-    sold_out: F | None = Field(
-        description='Sold out when this field finds anything; null for a site that hides sold-out tickets, where a '
-        'page with no ticket rows lists nothing (empty) rather than breaking its recipe.'
+    alt_amount: F | Absent = Field(
+        description='The same price in a second currency, when the site shows one: its number alone.'
+    )
+    alt_currency: F | Absent
+    sold_out: F | Absent = Field(
+        description='Sold out when this field finds anything; none shown for a site that hides sold-out tickets, where '
+        'a page with no ticket rows lists nothing (empty) rather than breaking its recipe.'
     )
 
-    def named(self) -> tuple[tuple[str, F | None], ...]:
+    def named(self) -> tuple[tuple[str, F | Absent], ...]:
         """Each field by its name, in order."""
         return (
             ('key', self.key),
@@ -859,12 +909,16 @@ class Api(Record):
     items: Text
 
 
-class Symbol(Record):
+class GivenSymbol(Record):
     """What a currency symbol that names several currencies (pipeline/currencies.py: $, kr, ¥) means on a site's
-    pages: on every host of its recipe, or on these."""
+    pages: on every host of its recipe (hosts null), or on these."""
 
     shown: Text
     means: Currency
+    hosts: tuple[str, ...] | None
+
+
+class Symbol(GivenSymbol):
     hosts: tuple[str, ...] | None = None
 
     @model_validator(mode='after')
@@ -881,7 +935,15 @@ class Symbol(Record):
 SiteName = Annotated[str, Field(pattern=r'^[a-z0-9-]+$')]  # a ticket site's name, its recipe's file's
 
 
-class Site(Record):
+SYMBOLS = (
+    'What each currency symbol of several currencies the site shows ($ say) means there, none when it shows no such '
+    'symbol; a row showing one the recipe does not settle for its host is refused.'
+)
+
+
+class SiteSettings(Record):
+    """What a recipe says of its site, whichever way it reads its tickets."""
+
     site: SiteName
     hosts: Annotated[
         tuple[str, ...], Field(min_length=1, description='Hosts of the pages festivals link to that this recipe reads.')
@@ -897,17 +959,16 @@ class Site(Record):
         description='A CSS selector whose every match is clicked before reading, to open sections shown collapsed.'
     )
     closed: Text | None = Field(
-        default=None,
         description="A regular expression (Python's) matched on the text of a page that shows no ticket rows, its "
         'whitespace collapsed: the page it matches says its sales are closed or suspended, a closed read rather than a '
         'broken recipe. Matched on the page the widget is looked for in when there is none, and on the page read when '
         'it shows no rows. Null when the site shows no such page.',
     )
-    symbols: tuple[Symbol, ...] = Field(
-        default=(),
-        description='What each currency symbol of several currencies the site shows ($ say) means there; a row '
-        'showing one the recipe does not settle for its host is refused.',
-    )
+
+
+class Site(SiteSettings):
+    closed: Text | None = None
+    symbols: tuple[Symbol, ...] = Field(default=(), description=SYMBOLS)
 
     @model_validator(mode='after')
     def settled_once(self) -> Self:
@@ -937,7 +998,7 @@ class PageRecipe(Site):
 
     row: Text
     api: None
-    fields: Fields[Find]
+    fields: Fields[Find, None]
 
     @model_validator(mode='after')
     def sold_out_by_its_value(self) -> Self:
@@ -964,7 +1025,7 @@ class ApiRecipe(Site):
 
     row: None
     api: Api | Embedded
-    fields: Fields[ApiFind]
+    fields: Fields[ApiFind, None]
 
     @model_validator(mode='after')
     def sold_out_by_its_whole_value(self) -> Self:
@@ -1034,31 +1095,112 @@ def recipe_version(recipe: PageRecipe | ApiRecipe) -> str:
     return f'{recipe.site}@{digest(dumped_recipe(recipe), SHORT)}'
 
 
-class UnreadableAnswer(Record):
+class Money(Record):
+    amount: Annotated[float, Field(ge=0)]
+    currency: Currency
+
+
+type NotShown = Literal['not_shown']  # a drafter's word that the page shows no such thing
+
+
+def find_kind(value: object) -> str | None:
+    """Which way of reading a ticket's value a drafted API field's JSON, or the field, is: by the key it has."""
+    match value:
+        case GivenJson() | {'json': object()}:
+            return 'json'
+        case GivenPage() | {'page': object()}:
+            return 'page'
+        case GivenText() | {'text': object()}:
+            return 'text'
+        case _:
+            return None
+
+
+type GivenApiFind = Annotated[
+    Annotated[GivenJson, Tag('json')] | Annotated[GivenPage, Tag('page')] | Annotated[GivenText, Tag('text')],
+    Discriminator(
+        find_kind, custom_error_type='find_kind', custom_error_message='a value is read by its json, page or text'
+    ),
+]
+
+
+class SeenTicket(Record):
+    """A ticket as the drafter sees it on the page, not as the recipe reads it: what the recipe is held to."""
+
+    name: Text = Field(description='Its name, as the name field is to read it.')
+    price: Text = Field(description='Its price as the page shows it, as the price field is to read it.')
+    fee: Positive | NotShown = Field(
+        description="The fee the page says is added to the price, as a number; 'not_shown' when the page shows none "
+        'beside the price: look near the price, where a page also writes the total with its fee.'
+    )
+    pays: Money = Field(description='What a buyer pays in all, the fee included.')
+
+
+class SeenFestival(Record):
+    """The tickets the drafter sees on a festival's page, every one, in the page's order; none when it lists none."""
+
+    event_id: int
+    tickets: tuple[SeenTicket, ...]
+
+
+class RecipeSettings(SiteSettings):
+    """What a drafted recipe says whichever way it reads its tickets, and what its drafter sees on the pages."""
+
+    symbols: tuple[GivenSymbol, ...] = Field(description=SYMBOLS)
+    sees: tuple[SeenFestival, ...] = Field(
+        description='What the drafter sees on the page of each festival shown, once each; the recipe is refused when '
+        'it reads a ticket otherwise.'
+    )
+
+    @model_validator(mode='after')
+    def seen_once(self) -> Self:
+        ids = [f.event_id for f in self.sees]
+        if twice := sorted({i for i in ids if ids.count(i) > 1}):
+            raise ValueError(f'sees: {", ".join(map(str, twice))} twice')
+        return self
+
+
+class PageDraft(RecipeSettings):
+    """A recipe for a site whose page holds its tickets: row matches each one."""
+
+    kind: Literal['page']
+    row: Text
+    fields: Fields[GivenFind, NotShown]
+
+
+class ApiDraft(RecipeSettings):
+    """A recipe for a site whose tickets come as JSON, from its API or embedded in its page."""
+
+    kind: Literal['api']
+    api: Api | Embedded
+    fields: Fields[GivenApiFind, NotShown]
+
+
+class NoRecipe(Record):
     """That no recipe can read the site, why, and the words of its page that show it."""
 
+    kind: Literal['unreadable']
     reason: Unreadable
     quote: Quote
 
 
-def answer_kind(value: object) -> str:
-    """Which answer a repair answer's JSON, or its value, is: unreadable, or a recipe of its kind."""
-    match value:
-        case UnreadableAnswer() | {'reason': str()}:
-            return 'unreadable'
-        case _:
-            return recipe_kind(value)
+class RecipeDraft(Contract):
+    """What whoever drafts a site's recipe gives, an agent (tickets recipe fill) or a model (its tool): the recipe,
+    and what they see on the pages, or that no recipe can read the site. Every field is given: how each value of a
+    ticket is read, or that the page shows none."""
+
+    draft: Annotated[PageDraft | ApiDraft | NoRecipe, Discriminator('kind')]
 
 
-class RepairAnswer(Record):
-    """The answer to a recipe's repair: a recipe for the site, or that none can read it."""
-
-    answer: Annotated[
-        Annotated[PageRecipe, Tag('page')]
-        | Annotated[ApiRecipe, Tag('api')]
-        | Annotated[UnreadableAnswer, Tag('unreadable')],
-        Discriminator(answer_kind),
-    ]
+def drafted_recipe(draft: PageDraft | ApiDraft) -> PageRecipe | ApiRecipe:
+    """The recipe a draft makes, as a recipe's file says it (what is the usual left out); ValidationError when its
+    record refuses it."""
+    said: dict[str, object] = draft.model_dump(mode='json', by_alias=True, exclude={'kind', 'sees', 'fields'})
+    shown = {
+        k: f.model_dump(mode='json', by_alias=True) if isinstance(f, Record) else None for k, f in draft.fields.named()
+    }
+    whole = RECIPE.validate_json(json.dumps({'row': None, 'api': None} | said | {'fields': shown}))
+    return RECIPE.validate_json(whole.model_dump_json(by_alias=True, exclude_defaults=True))
 
 
 class RepairPage(Record):
@@ -1097,11 +1239,6 @@ class Drafted(Record):
     site: SiteName
     hosts: Annotated[tuple[str, ...], Field(min_length=1)]
     prompt: Hash
-
-
-class Money(Record):
-    amount: Annotated[float, Field(ge=0)]
-    currency: Currency
 
 
 class PricesChanged(Record):
@@ -1223,6 +1360,24 @@ class SymbolsChanged(Record):
     refusal: Literal[RepairRefusal.SYMBOLS_CHANGED]
 
 
+class FestivalsMisstated(Record):
+    refusal: Literal[RepairRefusal.FESTIVALS_MISSTATED]
+    missing: tuple[int, ...] = Field(description='The festivals shown whose tickets the drafter does not state.')
+    unread: tuple[int, ...] = Field(description='The festivals stated that have no page kept to read.')
+
+
+class Disagrees(Record):
+    """A ticket the draft's recipe reads otherwise than its drafter states it: the field, or the ticket itself, None
+    where it is not read, or not stated."""
+
+    refusal: Literal[RepairRefusal.DISAGREES]
+    event_id: int
+    ticket: Text
+    field: Literal['ticket', 'name', 'price', 'fee', 'pays']
+    expected: Text | None
+    read: Text | None
+
+
 class QuoteAbsent(Record):
     refusal: Literal[RepairRefusal.QUOTE_ABSENT]
 
@@ -1239,6 +1394,8 @@ type Refusal = Annotated[
     | PriceUnquoted
     | SoldOutDropped
     | SymbolsChanged
+    | FestivalsMisstated
+    | Disagrees
     | QuoteAbsent
     | ByPerson,
     Discriminator('refusal'),

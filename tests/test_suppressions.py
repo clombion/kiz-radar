@@ -41,6 +41,7 @@ SUPPRESSION = re.compile(r'#\s*(?:noqa|ruff\s*:|pyright\s*:|type\s*:\s*ignore)[^
 ALLOWED = Counter(
     {
         ('pipeline/build_site_db.py', 'S608'): 1,
+        ('pipeline/extract/ask.py', 'PLR0913'): 2,
         ('pipeline/extract/check_output.py', 'S105'): 1,
         ('pipeline/db.py', 'S608'): 2,
         ('pipeline/export.py', 'S608'): 2,

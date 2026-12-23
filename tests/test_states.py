@@ -268,6 +268,11 @@ LITERALS = {
     frozenset(
         {'agent', 'admin'}
     ),  # who makes a repair's candidate besides a model, or accepts or refuses it, records.Maker
+    frozenset({'page'}),  # what a drafted site's answer is, by its kind, records.RecipeDraft
+    frozenset({'api'}),
+    frozenset({'unreadable'}),
+    frozenset({'not_shown'}),  # a drafter's word that the page shows no such thing, records.NotShown
+    frozenset({'ticket', 'name', 'price', 'fee', 'pays'}),  # what a drafter states of a ticket, records.Disagrees
     frozenset({'fee', 'alt_amount'}),  # a row's numbers that may be absent, records.NotANumber
     # a ticket row's fields, records.RowField, and its two currencies, records.SymbolUnsettled
     frozenset(Row.model_fields),

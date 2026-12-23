@@ -78,7 +78,7 @@ from pipeline.records import (
 )
 from tests import jsons
 from tests.exports import EXPORT, committed, festival, shaped
-from tests.fakes import Client, Cut, Memory, message, status_error
+from tests.fakes import Client, Cut, Memory, calling, message, status_error
 
 
 @pytest.fixture(autouse=True)
@@ -624,19 +624,29 @@ def test_schema_sent_without_constraints_structured_outputs_reject(name: prompt.
         assert word not in text
 
 
-def test_a_schema_past_structured_outputs_limits_is_told_not_enforced() -> None:
-    """The repair's answer, a recipe, has more unions than they take: its prompt says its schema in the system text."""
+def test_a_schema_past_structured_outputs_limits_is_a_tools_input() -> None:
+    """A recipe's draft has more unions than they take: a tool takes it, its input's schema the one checked."""
     p = prompt.current('recipe_repair')
     with pytest.raises(ValueError, match='a schema structured outputs refuse'):
-        _ = dataclasses.replace(p, enforced=True)
-    assert not p.enforced
-    assert p.instructions == p.system + prompt.CHECKED + prompt.dumped(p.schema)
-    assert p.text.startswith(p.instructions + prompt.ASKED_AS)
-    client = Client('{}')
+        _ = dataclasses.replace(p, tool=None)
+    assert p.tool is not None
+    assert p.text.startswith(
+        p.system + prompt.CHECKED + prompt.dumped(p.schema) + f'{prompt.TOOL}{p.tool.name}: {p.tool.description}'
+    )
+    client = Client(calling(p.tool.name, {}))
     request = ask.Request(ask.MODEL, p, 'a question', 'a repair', 'recipe_repair')
-    assert isinstance(ask.structured(client, request, lambda _: ('answered',)), tuple)
-    assert client.messages.requests[0]['system'] == p.instructions
-    assert client.messages.requests[0]['output_config'] is omit
+    assert ask.called(client, request, lambda text: (text,), 1) == ('{}',)
+    [sent] = client.messages.requests
+    assert (sent['system'], sent['output_config']) == (p.system, omit)
+    assert sent['tools'] == [{'name': p.tool.name, 'description': p.tool.description, 'input_schema': dict(p.schema)}]
+    assert sent['tool_choice'] == {'type': 'auto', 'disable_parallel_tool_use': True}
+
+
+def test_a_request_that_no_tool_answers_names_none() -> None:
+    client = Client(prices_answer('Full pass 80€ until 31.01'))
+    _ = ask.ask(client, JOB)
+    [sent] = client.messages.requests
+    assert (sent['tools'], sent['tool_choice']) == (omit, omit)
 
 
 def test_the_schema_sent_holds_every_state_its_producer_makes() -> None:

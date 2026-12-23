@@ -379,6 +379,13 @@ ROWS: tuple[State, ...] = (
         'it settles currency symbols otherwise than the recipe it repairs, where no read failed on one',
         KEPT,
     ),
+    S(
+        'repair_refusal',
+        'festivals_misstated',
+        'its drafter does not state the tickets of each festival shown, or states those of one with no page kept',
+        KEPT,
+    ),
+    S('repair_refusal', 'disagrees', 'it reads a ticket otherwise than its drafter says the page shows it', KEPT),
     S('repair_refusal', 'quote_absent', "an unreadable answer's words are on none of the site's pages", KEPT),
     S('repair_refusal', 'person', 'a person refused it', KEPT),
     S('repair_change', 'prices_changed', "a ticket's amount or currency differs from its latest read", KEPT),
