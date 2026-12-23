@@ -254,11 +254,10 @@ repair that waits for the admin still waits. `ask` reads no page from the web, w
   then to `recipe fill SITE`, then run `mise run tickets -- recipe propose SITE --by claude-opus-5-5`.
 
 **One `ask` costs $3.00 at most** (`MOST_USD` of `pipeline/tickets_repair.py`). A reply takes 16,000 tokens at most, the
-draft and its thinking ($0.32); one that needs more is cut short, and is no draft. Before the first request, Claude's
-API counts its tokens, which is free, and `ask` prints the most it could cost: every token written to Claude's prompt
-cache, at 1.25 times its price, and a whole reply. Past $3 (536,000 tokens), it stops with nothing asked or recorded:
-the recipe is then drafted by an agent. Before each later request it adds the most that one could cost, counted the same
-way, to what was spent so far, and past $3 it stops at the draft it has.
+draft and its thinking ($0.32); one that needs more is cut short, and is no draft. Before each request, Claude's API
+counts its tokens, which is free, and the most it could cost (every token written to Claude's prompt cache, at 1.25
+times its price, and a whole reply) is added to what was spent so far. Past $3, `ask` stops at the draft it has; when it
+has none (a first request of over 536,000 tokens), nothing is asked or recorded, and the recipe is drafted by an agent.
 
 The cost is mostly the pages', three at most, and the later requests, within five minutes of the one before, read them
 back from the cache at a twentieth of their price: 240,000 tokens cost about $1.25 in one request and about $1.50 in

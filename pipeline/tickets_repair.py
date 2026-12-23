@@ -27,8 +27,8 @@ ask puts that question to MODEL (extract/ask.py, called), which gives its draft 
 checks one; the errors go back to it as the call's result, for CALLS requests at most, and the check of its last draft
 is recorded as propose does; when it was paid for and gave none that could be checked, a no_verdict repair is. Each
 draft it gives is kept as recipe-SITE.given.json until one is proposed. No request is made that could take what asking
-costs past MOST_USD: the first by its tokens as Claude's API counts them, each written to its cache, and OUTPUT_TOKENS
-of answer, a reply's ceiling, those after it by what was spent and the same of theirs. A site with no snapshot of a page
+costs past MOST_USD, by its tokens as Claude's API counts them, each written to its cache, and OUTPUT_TOKENS of answer,
+a reply's ceiling. A site with no snapshot of a page
 opened in a browser is not asked about: its question would show the model none of its pages. Nor is one with a repair
 that waits for a person, nor, but with --again, one whose recipe, as it stands, MODEL was asked to repair by the same
 prompt (not_again).
@@ -799,6 +799,7 @@ def request_of(a: Asking) -> ask.Request:
         f'{a.subject.site} recipe_repair',
         'recipe_repair',
         most_out=OUTPUT_TOKENS,
+        cap=ask.Cap(MOST_USD),
     )
 
 
@@ -836,7 +837,7 @@ def model_draft(client: ask.Client, a: Asking, fs: Sequence[Festival]) -> Outcom
         refused.append(got)
         return [*findings(got), 'Call the tool again with the whole corrected draft.']
 
-    match ask.called(client, request_of(a), run, CALLS, MOST_USD):
+    match ask.called(client, request_of(a), run, CALLS):
         case Declined() as d if refused:
             print(f'{a.subject.site}: no more drafts asked for: {d.cause}: {d.why}')
             return refused[-1]
@@ -1173,19 +1174,7 @@ def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.C
             f'{site}: none of its snapshots holds a page opened in a browser, to show the model; draft its recipe: '
             f'{COMMAND} draft {site}'
         )
-    match ask.estimate(client, request_of(a)):
-        case Declined() as d:
-            sys.exit(f'{site}: the tokens of its question were not counted: {d.cause}: {d.why}; nothing recorded')
-        case cost if cost.usd > MOST_USD:
-            sys.exit(
-                f"{site}: {MODEL}'s first request could cost {cost}, more than the ${MOST_USD:.2f} asking it may; "
-                f'nothing asked or recorded; draft its recipe: {COMMAND} draft {site}'
-            )
-        case cost:
-            print(
-                f'{site}: asking {MODEL}: its first request costs {cost}; {CALLS} requests at most, '
-                f'${MOST_USD:.2f} at most in all'
-            )
+    print(f'{site}: asking {MODEL}: {CALLS} requests at most, ${MOST_USD:.2f} at most in all')
     started = now()
     given_path(site).unlink(missing_ok=True)
     try:

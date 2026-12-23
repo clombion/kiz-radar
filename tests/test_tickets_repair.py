@@ -1529,7 +1529,7 @@ def test_no_request_is_made_that_could_take_the_asking_past_its_limit(
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert len(client.messages.asked) == asked
     assert all(r['max_tokens'] == 16_000 for r in client.messages.requests)
-    assert ('no more drafts asked for: budget: $1.51 spent, and another' in capsys.readouterr().out) == (asked == 1)
+    assert ('no more drafts asked for: budget: $1.51 spent, and a request' in capsys.readouterr().out) == (asked == 1)
     assert sum(r.usd for r in Spent.read()) <= tickets_repair.MOST_USD
     assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.REFUSED]
 
@@ -1669,9 +1669,8 @@ def test_a_request_past_its_limit_is_not_made_and_records_nothing(asked_site: Re
     with pytest.raises(SystemExit) as stopped:
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     assert stopped.value.code == (
-        "goandance: claude-opus-5-5's first request could cost $3.05 at most (546,000 tokens in, 16,000 out), more "
-        'than the $3.00 asking it may; nothing asked or recorded; draft its recipe: '
-        'mise run tickets -- recipe draft goandance'
+        'goandance: claude-opus-5-5 gave no draft to check: budget: $0.00 spent, and a request to claude-opus-5-5 '
+        'could cost $3.05 at most (546,000 tokens in, 16,000 out): past $3.00 in all; nothing recorded'
     )
     nothing_asked(client)
     assert Spent.read() == []
@@ -1680,25 +1679,19 @@ def test_a_request_past_its_limit_is_not_made_and_records_nothing(asked_site: Re
 def test_a_request_whose_tokens_are_not_counted_is_not_made(asked_site: Reader) -> None:
     client = Client()
     client.messages.count = status_error(401)
-    with pytest.raises(SystemExit, match=r'not counted: structural: API error 401 .*; nothing recorded$'):
+    with pytest.raises(SystemExit, match=r'structural: API error 401 .*; nothing recorded$'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     nothing_asked(client)
     assert Spent.read() == []
 
 
-def test_a_request_at_its_limit_is_made_as_it_was_counted(
-    asked_site: Reader, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_request_at_its_limit_is_made_as_it_was_counted(asked_site: Reader) -> None:
     client = Client(reply(as_draft(moved())))
     client.messages.count = MOST_IN
     tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
     [counted], [messages], [request] = client.messages.counted, client.messages.asked, client.messages.requests
     assert counted == {'messages': messages} | {k: v for k, v in request.items() if k != 'max_tokens'}
     assert [e.outcome.repair for e in tickets_store.repairs('goandance')] == [Repair.PROPOSED]
-    assert (
-        'goandance: asking claude-opus-5-5: its first request costs $3.00 at most (536,000 tokens in, 16,000 out); '
-        '3 requests at most, $3.00 at most in all' in capsys.readouterr().out
-    )
 
 
 def test_the_command_asks_through_claudes_client(asked_site: Reader, monkeypatch: pytest.MonkeyPatch) -> None:

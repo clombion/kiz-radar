@@ -163,10 +163,19 @@ class Client(Protocol):
     def messages(self) -> Streams: ...
 
 
+@dataclass
+class Cap:
+    """The most the requests that share it may cost in all, in dollars, whatever each asks and of which model, and what
+    they have cost so far. No request is made that could take that past the most (allowed)."""
+
+    most: float
+    spent: float = 0.0
+
+
 @dataclass(frozen=True)
 class Request:
     """A question to Claude: the model, the prompt, the message, how its lines are labelled, the step of the ledger it
-    is spent under, and the most tokens a reply to it may take."""
+    is spent under, the most tokens a reply to it may take, and the cap it shares, if any."""
 
     model: Model
     prompt: Prompt
@@ -174,6 +183,7 @@ class Request:
     label: str
     step: prompts.Name
     most_out: int = MAX_TOKENS
+    cap: Cap | None = None
 
 
 def fixed(request: Request) -> Fixed:
@@ -220,14 +230,34 @@ class Estimate(NamedTuple):
         return f'${self.usd:.2f} at most ({self.tokens:,} tokens in, {self.out:,} out)'
 
 
-def estimate(client: Client, request: Request, messages: list[MessageParam] | None = None) -> Estimate | Declined:
-    """The most a question's request of these messages can cost, its first by default; or why it was not counted."""
+def estimate(client: Client, request: Request, messages: list[MessageParam]) -> Estimate | Declined:
+    """The most a question's request of these messages can cost; or why it was not counted."""
     try:
-        tokens = client.messages.count_tokens(messages=messages or first(request), **fixed(request)).input_tokens
+        tokens = client.messages.count_tokens(messages=messages, **fixed(request)).input_tokens
     except SDK_ERRORS as e:
         return sdk_declined(e)
     out = request.most_out
     return Estimate(tokens, out, spend.usd(request.model, spend.Used(0, out, written=tokens)))
+
+
+def allowed(client: Client, request: Request, messages: list[MessageParam]) -> Declined | None:
+    """Why a request may not be made: the month's budget is spent, or what the requests that share its cap have cost
+    and the most it can (estimate) pass the cap, or that was not counted; None when it may."""
+    if why := spend.spent():
+        return Declined(CallCause.BUDGET, why)
+    if (cap := request.cap) is None:
+        return None
+    match estimate(client, request, messages):
+        case Declined() as d:
+            return d
+        case cost if cap.spent + cost.usd > cap.most:
+            return Declined(
+                CallCause.BUDGET,
+                f'${cap.spent:.2f} spent, and a request to {request.model} could cost {cost}: past ${cap.most:.2f} in '
+                'all',
+            )
+        case _:
+            return None
 
 
 def billed(stream: Stream) -> Usage | None:
@@ -249,15 +279,17 @@ def used(usage: Usage) -> spend.Used:
 
 
 def charged(request: Request, usage: Usage) -> None:
-    """Add a request to the ledger."""
-    _ = spend.record(request.step, request.model, used(usage))
+    """Add a request to the ledger, and to its cap."""
+    cost = spend.record(request.step, request.model, used(usage))
+    if request.cap:
+        request.cap.spent += cost
 
 
 def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> Message | Declined:
     """One request's reply, in the ledger under its step whatever became of it; or why there is none, as for one that
-    stopped short."""
-    if why := spend.spent():
-        return Declined(CallCause.BUDGET, why)
+    is not allowed, or that stopped short."""
+    if refused := allowed(client, request, messages):
+        return refused
     try:
         with client.messages.stream(max_tokens=request.most_out, messages=messages, **fixed(request)) as stream:
             try:
@@ -277,8 +309,8 @@ def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> 
 def structured[R: Record](client: Client, request: Request, check: Callable[[str], R | list[str]]) -> R | Declined:
     """Claude's answer to the prompt and the message, as the prompt's record, once check() finds no problems in it;
     or why there is none (pipeline/calls.py): it failed the checker twice (on a failure Claude gets the checker's lines
-    and answers once more), it stopped short, the call failed, or the month's budget is spent, which is checked before
-    each request. Every request goes in the ledger under its step."""
+    and answers once more), it stopped short, the call failed, or a request is not allowed, which is checked before
+    each. Every request goes in the ledger under its step."""
     messages = first(request)
     found: list[str] = []
     for attempt in (1, 2):
@@ -306,24 +338,19 @@ def structured[R: Record](client: Client, request: Request, check: Callable[[str
 
 
 def called[R: tuple[object, ...]](
-    client: Client, request: Request, run: Callable[[str], R | list[str]], most: int, most_usd: float
+    client: Client, request: Request, run: Callable[[str], R | list[str]], most: int
 ) -> R | Declined:
     """What run() makes of the input Claude calls the prompt's tool with, as JSON, once it finds no errors in it; or why
     there is nothing (pipeline/calls.py). Its errors go back as the call's result, and a reply that calls nothing is
     told to call the tool; each is a request, most of them at most in all, and the last one's errors are a failed check.
-    Nor is a later request made when what the question has cost and the most the request can (estimate) pass most_usd.
-    A reply that stopped short, a failed call or the month's budget spent, checked before each request, ends it too.
+    A reply that stopped short, a failed call or a request that is not allowed, checked before each, ends it too.
     Claude's replies go back as they came, thinking included, so nothing before a request changes. Every request goes in
     the ledger under its step."""
     messages = first(request)
     found: list[str] = []
-    cost = 0.0
     for n in range(1, most + 1):
-        if n > 1 and (over := past(client, request, messages, cost, most_usd)):
-            return over
         if isinstance(reply := reply_to(client, request, messages), Declined):
             return reply
-        cost += spend.usd(request.model, used(reply.usage))
         call = next((b for b in reply.content if isinstance(b, ToolUseBlock)), None)
         match run(json.dumps(call.input, ensure_ascii=False)) if call else ['no tool was called: give the draft by it']:
             case list() as found:
@@ -342,21 +369,6 @@ def called[R: tuple[object, ...]](
             }
         )
     return Declined(CallCause.CHECKER, ' | '.join(found))
-
-
-def past(
-    client: Client, request: Request, messages: list[MessageParam], cost: float, most_usd: float
-) -> Declined | None:
-    """When what the question has cost and the most its next request can pass most_usd, or it was not counted: why."""
-    match estimate(client, request, messages):
-        case Declined() as d:
-            return d
-        case e if cost + e.usd > most_usd:
-            return Declined(
-                CallCause.BUDGET, f'${cost:.2f} spent, and another request could cost {e}: past ${most_usd:.2f} in all'
-            )
-        case _:
-            return None
 
 
 def own_problems[E: Entry](answer: Batch[E], styles: Sequence[Style]) -> list[str]:
