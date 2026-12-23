@@ -86,7 +86,8 @@ its question: the site's recipe, and for each festival on the site its latest fa
 tickets of its latest read with rows. Three festivals at most, those with a page kept that failed last, also have that
 page as its snapshot holds it, without its scripts (but those holding JSON), styles and comments: the snapshot's folder
 has it whole. The others' `shown` is null, and `draft` names those whose page is kept: the check reads them all the
-same. `recipe-SITE.asked.json` keeps the hosts the draft is for and the prompt, archived.
+same. `recipe-SITE.asked.json` keeps the hosts the draft is for, the festivals whose pages it shows and the prompt,
+archived.
 
 ```bash
 mise run tickets -- recipe fill SITE < DRAFT   # check a draft, and keep it when it passes
@@ -111,14 +112,21 @@ which flags would not hold, and it is the same document a model gives its tool. 
     "row": ".ticket",
     "fields": {
       "key": { "css": null, "attr": "data-id", "match": null, "page": false, "up": null, "all": false },
-      "fee": { "css": ".fee", "attr": null, "match": "\\(([\\d.,]+)", "page": false, "up": null, "all": false },
+      "fee": { "css": ".fee", "attr": null, "match": "\\+ £([\\d.,]+)", "page": false, "up": null, "all": false },
       "sold_out": "not_shown"
     },
     "sees": [
       {
         "event_id": 7,
         "tickets": [
-          { "name": "Full pass", "price": "80,00 €", "fee": 2.8, "pays": { "amount": 82.8, "currency": "EUR" } }
+          {
+            "name": "Full pass",
+            "price": "£45.00",
+            "fee": 3.15,
+            "pays": { "amount": 48.15, "currency": "GBP" },
+            "second": "not_shown",
+            "sold_out": false
+          }
         ]
       }
     ]
@@ -128,14 +136,16 @@ which flags would not hold, and it is the same document a model gives its tool. 
 
 An API's has `kind` `api` and an `api` in place of `row`; when no recipe can read the site, the draft is
 `{"kind": "unreadable", "reason": ..., "quote": ...}`, the reason an `unreadable` state and the quote words of its page
-that show it. `fill` prints each ticket the draft reads, with its price, its fee and what a buyer pays, then each error,
-and exits 1 with nothing written; a draft with none is kept as `recipe-SITE.json`, with what its drafter sees, for
-`propose` to check again.
+that show it. `fill` prints each ticket the draft reads, with its price, its fee, what a buyer pays, its second price
+and whether it is sold out, then each error, and exits 1 with nothing written; a draft with none is kept as
+`recipe-SITE.json`, with what its drafter sees, for `propose` to check again.
 
 `sees` states the tickets of each festival whose page the question shows (for a site read with plain requests, of the
-first three with a snapshot): taken from the page, not from what the recipe reads. **It catches a recipe that disagrees
-with its drafter, not a drafter who misreads the page:** one who takes a price for what a buyer pays, and drafts a
-recipe that does too, passes. The side-by-side below is what shows that to the person who accepts.
+first three with a snapshot; when no page was kept before the draft, of those `recipe snapshot` keeps, which it names):
+each ticket's name, price, fee, what a buyer pays, second price and whether it is sold out, taken from the page, not
+from what the recipe reads. **It catches a recipe that disagrees with its drafter, not a drafter who misreads the
+page:** one who takes a price for what a buyer pays, and drafts a recipe that does too, passes. The side-by-side below
+is what shows that to the person who accepts.
 
 A new site has no snapshot, and a draft that reads an address its snapshot never fetched (a widget's page the snapshot
 never opened, another API address) needs a new one: `mise run tickets -- recipe snapshot SITE < DRAFT` reads each
@@ -143,20 +153,37 @@ festival on the site live by the draft and keeps each page, logging nothing. It 
 be `[]` until the pages are there to look at. `fill` and `propose` say so, and record nothing, when a snapshot can't
 answer the draft, or holds a page that refused or didn't answer: that says nothing of the draft.
 
+A pattern can backtrack without end, in Python or in the page. Each read by a draft or a proposal runs in a process of
+its own, killed with its browser past a minute and the recipe's `wait` (three minutes and its `wait` when it is live):
+the draft is then refused, `too_long`, or the proposal rejected.
+
 ```bash
 mise run tickets -- recipe propose SITE   # record the check of the draft kept
 ```
 
 The check reads each festival's snapshot by the draft, with no network: a page recipe in a browser whose every request
 the HAR archive answers or aborts, an API recipe from the files fetched. It refuses the draft for each `repair_refusal`:
-another site, a host or the sold-out field dropped, its currency symbols settled otherwise where no read failed on one,
-a page that gives no rows (`not_read`, with the read's faults), an amount its price doesn't show, a festival shown whose
-tickets the draft doesn't state (`festivals_misstated`), or a ticket read otherwise than it states (`disagrees`: the
-ticket, the field, what was expected and what was read; names and prices compared whatever their case); an unreadable
-answer whose words are on no page. Otherwise it passes, and lists what the draft changes, each a `repair_change`:
-prices, names, tickets gone or new, none of the tickets the latest read with rows saw (`keys_all_new`: a new set of
-tickets, or the wrong part of the page, which the names tell), a page read as closed, `visible`, `wait`, `reseller`, or
-a new site.
+another site, a host or the sold-out field dropped, a host added that another recipe or a site claim has
+(`hosts_taken`), its currency symbols settled otherwise where no read failed on one, a `closed` pattern that matches the
+text of a page that gave rows (`closed_matches`), a page that gives no rows (`not_read`, with the read's faults), an
+amount its price doesn't show, a festival shown whose tickets the draft doesn't state (`festivals_misstated`), or a
+ticket read otherwise than it states (`disagrees`: the ticket, the field, what was expected and what was read; names and
+prices compared whatever their case); an unreadable answer whose words are on no page.
+
+Otherwise it passes, and lists what the draft changes, each a `repair_change`. It changes nothing only when every field
+of every ticket is as the festival's latest read that did not fail had it, and every setting as the recipe's, but where
+its rows and fields are:
+
+- `ticket_changed`: the fields that differ, as they were and as they are read;
+- `tickets_gone`, `new_tickets`, or `keys_all_new` when it reads none of the tickets that read saw: a new set of
+  tickets, or the wrong part of the page, which the names tell;
+- `lists_none`: a page that listed tickets reads as closed or as listing none;
+- `money_unread`: the amounts of money in a ticket's text that are not its price, its fee, what a buyer pays or its
+  second price. A fee the draft neither reads nor states shows here, and so does an organiser's own words ("Full pass
+  99€", sold at 100.28 €, or "incl. $9.89 Fee"): it is for the person who accepts to read. An API's tickets have no text
+  to look in;
+- `setting_changed`: the setting, as it was and as it is: a host added, `wait`, `closed`, the widget…;
+- `new_site`.
 
 `fill`, `propose` and `accept` print each festival the draft was read on side by side, to decide on:
 

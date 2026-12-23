@@ -106,10 +106,13 @@ class RepairRefusal(StrEnum):
     INVALID = 'invalid'
     OTHER_SITE = 'other_site'
     HOSTS_DROPPED = 'hosts_dropped'
+    HOSTS_TAKEN = 'hosts_taken'
+    TOO_LONG = 'too_long'
     NOT_READ = 'not_read'
     PRICE_UNQUOTED = 'price_unquoted'
     SOLD_OUT_DROPPED = 'sold_out_dropped'
     SYMBOLS_CHANGED = 'symbols_changed'
+    CLOSED_MATCHES = 'closed_matches'
     FESTIVALS_MISSTATED = 'festivals_misstated'
     DISAGREES = 'disagrees'
     QUOTE_ABSENT = 'quote_absent'
@@ -120,15 +123,13 @@ class RepairRefusal(StrEnum):
 class RepairChange(StrEnum):
     """the repair_change states"""
 
-    PRICES_CHANGED = 'prices_changed'
-    NAMES_CHANGED = 'names_changed'
+    TICKET_CHANGED = 'ticket_changed'
+    MONEY_UNREAD = 'money_unread'
     TICKETS_GONE = 'tickets_gone'
     NEW_TICKETS = 'new_tickets'
     KEYS_ALL_NEW = 'keys_all_new'
-    CLOSED_PAGE = 'closed_page'
-    VISIBLE_CHANGED = 'visible_changed'
-    WAIT_CHANGED = 'wait_changed'
-    RESELLER_CHANGED = 'reseller_changed'
+    LISTS_NONE = 'lists_none'
+    SETTING_CHANGED = 'setting_changed'
     NEW_SITE = 'new_site'
 
 

@@ -11,8 +11,8 @@ Every data point and every state it can be in; why the world is closed is in [St
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
 | **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `not_a_number`, `duplicate_key`, `address_elsewhere` | tickets_reading |
 | **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable` | tickets_repair |
-| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `festivals_misstated`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
-| **repair_change**, each change a candidate recipe makes that the person accepting it sees | `prices_changed`, `names_changed`, `tickets_gone`, `new_tickets`, `keys_all_new`, `closed_page`, `visible_changed`, `wait_changed`, `reseller_changed`, `new_site` | tickets_repair.check |
+| **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `hosts_taken`, `too_long`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `closed_matches`, `festivals_misstated`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
+| **repair_change**, each change a candidate recipe makes that the person accepting it sees | `ticket_changed`, `money_unread`, `tickets_gone`, `new_tickets`, `keys_all_new`, `lists_none`, `setting_changed`, `new_site` | tickets_repair.check |
 | **unreadable**, a ticket site no recipe can read, by why | `human_check`, `visitor_currency`, `price_images`, `no_ticket_ids` | the repair answer |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
 | **sales**, a festival with no full link to its ticket page, as an agent found it (tickets/pages.csv) | `shop`, `not_yet`, `offline`, `closed`, `none_found` | tickets.py page --state |
@@ -88,23 +88,24 @@ Every data point and every state it can be in; why the world is closed is in [St
 | repair_refusal · `invalid` | kept | — | — | its record refuses the candidate recipe |
 | repair_refusal · `other_site` | kept | — | — | it names another site than the recipe it repairs |
 | repair_refusal · `hosts_dropped` | kept | — | — | it leaves out a host of the recipe it repairs |
+| repair_refusal · `hosts_taken` | kept | — | — | it adds a host that another site's recipe, or a site claim, has |
+| repair_refusal · `too_long` | kept | — | — | reading a page by it took longer than a read may, and was stopped |
 | repair_refusal · `not_read` | kept | — | — | a page of the site, which answered, gives no rows by it, and is neither a page that lists none nor a closed one |
 | repair_refusal · `price_unquoted` | kept | — | — | a row's amount is no number its price shows |
 | repair_refusal · `sold_out_dropped` | kept | — | — | it drops the sold-out field of the recipe it repairs |
 | repair_refusal · `symbols_changed` | kept | — | — | it settles currency symbols otherwise than the recipe it repairs, where no read failed on one |
+| repair_refusal · `closed_matches` | kept | — | — | its closed pattern matches the text of a page that has tickets |
 | repair_refusal · `festivals_misstated` | kept | — | — | its drafter does not state the tickets of each festival shown, or states those of one with no page kept |
 | repair_refusal · `disagrees` | kept | — | — | it reads a ticket otherwise than its drafter says the page shows it |
 | repair_refusal · `quote_absent` | kept | — | — | an unreadable answer's words are on none of the site's pages |
 | repair_refusal · `person` | kept | — | — | a person refused it |
-| repair_change · `prices_changed` | kept | — | — | a ticket's amount or currency differs from its latest read |
-| repair_change · `names_changed` | kept | — | — | a ticket's name differs from its latest read |
+| repair_change · `ticket_changed` | kept | — | — | a ticket reads otherwise than in its latest read |
+| repair_change · `money_unread` | kept | — | — | a ticket's text shows amounts of money that are not its price, its fee, what a buyer pays or its second price |
 | repair_change · `tickets_gone` | kept | — | — | tickets of its latest read are not on the page |
 | repair_change · `new_tickets` | kept | — | — | the page has tickets its latest read has not |
-| repair_change · `keys_all_new` | kept | — | — | the candidate reads none of the tickets the latest read with rows saw: a new set of tickets, or the wrong part of the page — the person judges from the names |
-| repair_change · `closed_page` | kept | — | — | the page reads as closed |
-| repair_change · `visible_changed` | kept | — | — | it reads the site in a visible browser, or no longer does |
-| repair_change · `wait_changed` | kept | — | — | it lets the page settle for another time |
-| repair_change · `reseller_changed` | kept | — | — | it names another reseller, or none |
+| repair_change · `keys_all_new` | kept | — | — | the candidate reads none of the tickets the latest read saw: a new set of tickets, or the wrong part of the page — the person judges from the names |
+| repair_change · `lists_none` | kept | — | — | the page reads as closed or as listing no tickets, as it did not before |
+| repair_change · `setting_changed` | kept | — | — | a setting of the recipe, other than where its rows and fields are, differs from the recipe it repairs |
 | repair_change · `new_site` | kept | — | — | the site has no recipe yet, so no read to compare with |
 | unreadable · `human_check` | kept | — | — | its pages answer with a check that a visitor is human, which is not to be bypassed |
 | unreadable · `visitor_currency` | kept | — | — | its prices are shown in the visitor's currency, which changes between loads |

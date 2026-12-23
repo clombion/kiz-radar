@@ -370,6 +370,8 @@ ROWS: tuple[State, ...] = (
     S('repair_refusal', 'invalid', 'its record refuses the candidate recipe', KEPT),
     S('repair_refusal', 'other_site', 'it names another site than the recipe it repairs', KEPT),
     S('repair_refusal', 'hosts_dropped', 'it leaves out a host of the recipe it repairs', KEPT),
+    S('repair_refusal', 'hosts_taken', "it adds a host that another site's recipe, or a site claim, has", KEPT),
+    S('repair_refusal', 'too_long', 'reading a page by it took longer than a read may, and was stopped', KEPT),
     S(
         'repair_refusal',
         'not_read',
@@ -387,6 +389,12 @@ ROWS: tuple[State, ...] = (
     ),
     S(
         'repair_refusal',
+        'closed_matches',
+        'its closed pattern matches the text of a page that has tickets',
+        KEPT,
+    ),
+    S(
+        'repair_refusal',
         'festivals_misstated',
         'its drafter does not state the tickets of each festival shown, or states those of one with no page kept',
         KEPT,
@@ -394,21 +402,29 @@ ROWS: tuple[State, ...] = (
     S('repair_refusal', 'disagrees', 'it reads a ticket otherwise than its drafter says the page shows it', KEPT),
     S('repair_refusal', 'quote_absent', "an unreadable answer's words are on none of the site's pages", KEPT),
     S('repair_refusal', 'person', 'a person refused it', KEPT),
-    S('repair_change', 'prices_changed', "a ticket's amount or currency differs from its latest read", KEPT),
-    S('repair_change', 'names_changed', "a ticket's name differs from its latest read", KEPT),
+    S('repair_change', 'ticket_changed', 'a ticket reads otherwise than in its latest read', KEPT),
+    S(
+        'repair_change',
+        'money_unread',
+        "a ticket's text shows amounts of money that are not its price, its fee, what a buyer pays or its second price",
+        KEPT,
+    ),
     S('repair_change', 'tickets_gone', 'tickets of its latest read are not on the page', KEPT),
     S('repair_change', 'new_tickets', 'the page has tickets its latest read has not', KEPT),
     S(
         'repair_change',
         'keys_all_new',
-        'the candidate reads none of the tickets the latest read with rows saw: a new set of tickets, or the wrong '
+        'the candidate reads none of the tickets the latest read saw: a new set of tickets, or the wrong '
         'part of the page — the person judges from the names',
         KEPT,
     ),
-    S('repair_change', 'closed_page', 'the page reads as closed', KEPT),
-    S('repair_change', 'visible_changed', 'it reads the site in a visible browser, or no longer does', KEPT),
-    S('repair_change', 'wait_changed', 'it lets the page settle for another time', KEPT),
-    S('repair_change', 'reseller_changed', 'it names another reseller, or none', KEPT),
+    S('repair_change', 'lists_none', 'the page reads as closed or as listing no tickets, as it did not before', KEPT),
+    S(
+        'repair_change',
+        'setting_changed',
+        'a setting of the recipe, other than where its rows and fields are, differs from the recipe it repairs',
+        KEPT,
+    ),
     S('repair_change', 'new_site', 'the site has no recipe yet, so no read to compare with', KEPT),
     S(
         'unreadable',

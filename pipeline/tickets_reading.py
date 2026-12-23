@@ -69,6 +69,7 @@ TAG = re.compile(r'<[^>]+>')
 
 type Shown = tuple[int | None, str, list[dict[str, str | None]], str]  # read_page.rows(): status, title, rows, text
 ROW_FIELDS: frozenset[str] = frozenset(Row.model_fields)
+WHOLE = ''  # where read_page.rows() gives a row's whole text, beside its recipe's fields
 
 
 class FailedAt(TypedDict):
@@ -90,7 +91,11 @@ class Fetch(NamedTuple):
 
 class Source(Protocol):
     """Where a read takes a page from: get() fetches an address with a plain request, rows() reads a page in a
-    browser by a recipe (read_page.rows). Each raises read_page's UnreachableError when nothing answered."""
+    browser by a recipe (read_page.rows), leaving the whole text of each in texts. Each raises read_page's
+    UnreachableError when nothing answered."""
+
+    @property
+    def texts(self) -> list[str]: ...
 
     def get(self, url: str) -> Fetch: ...
 
@@ -107,6 +112,7 @@ class Live:
     fetched: list[Fetched] = field(default_factory=list[Fetched])
     address: str | None = None
     visible: bool = False
+    texts: list[str] = field(default_factory=list[str])
 
     def get(self, url: str) -> Fetch:
         from curl_cffi import requests
@@ -126,7 +132,7 @@ class Live:
 
     def rows(self, url: str, recipe: PageRecipe, *, visible: bool | None) -> Shown:
         self.address, self.visible = url, recipe.visible if visible is None else visible
-        return browsed(url, recipe, self.browsers, visible=visible, archive=self.archive)
+        return noted(browsed(url, recipe, self.browsers, visible=visible, archive=self.archive), self)
 
     def kept(self, event_id: int, entry: LogEntry) -> Path:
         """Keep what it fetched for a read as the festival's snapshot of it (tickets_store.keep); where it is."""
@@ -172,6 +178,7 @@ class Kept:
     snapshot: Snapshot
     folder: Path
     browsers: 'Browsers'
+    texts: list[str] = field(default_factory=list[str])
 
     def get(self, url: str) -> Fetch:
         f = next((f for f in self.snapshot.fetched if f.url == url), None)
@@ -185,7 +192,13 @@ class Kept:
         archive = Archive(self.folder, replay=True)
         if url != self.snapshot.address or not archive.har.exists():
             raise NotKeptError(url)
-        return browsed(url, recipe, self.browsers, visible=visible, archive=archive)
+        return noted(browsed(url, recipe, self.browsers, visible=visible, archive=archive), self)
+
+
+def noted(shown: Shown, source: Source) -> Shown:
+    """What a browser read, the whole text of each row left in its source."""
+    source.texts[:] = [r.get(WHOLE) or '' for r in shown[2]]
+    return shown
 
 
 def browsed(
@@ -437,9 +450,9 @@ def attempt(
 
     started = Attempt(at or now(), page, site.version)
     recipe = site.recipe
-    if isinstance(recipe, ApiRecipe):
-        return api_attempt(started, recipe, source)
     try:
+        if isinstance(recipe, ApiRecipe):
+            return api_attempt(started, recipe, source)
         return page_attempt(started, recipe, source, visible=visible)
     except re.PatternError as e:
         return started.broken(
@@ -560,6 +573,8 @@ def told(fault: Fault) -> str:
             return f'{fault.fault}: row {fault.row} ({fault.name}): {fault.field} {fault.shown!r}'
         case DuplicateKey():
             return f'{fault.fault}: {fault.key}'
+        case AddressElsewhere():
+            return f'{fault.fault}: {fault.url}'
         case _:
             return f'{fault.fault}: {states.state("layout_fault", fault.fault).criterion}'
 

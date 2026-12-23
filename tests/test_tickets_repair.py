@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal, cast
 
 import pytest
@@ -15,6 +16,7 @@ from pydantic import BaseModel, create_model
 
 from pipeline import (
     audit,
+    bounded,
     claims,
     data,
     prompt,
@@ -23,10 +25,10 @@ from pipeline import (
     tickets,
     tickets_reading,
     tickets_repair,
+    tickets_replay,
     tickets_state,
     tickets_store,
 )
-from pipeline.calls import Declined
 from pipeline.claims import SiteClaim
 from pipeline.db import Reader
 from pipeline.enums import FirstRead as FirstReadState
@@ -36,6 +38,7 @@ from pipeline.records import (
     JSON,
     RECIPE,
     Accepted,
+    Api,
     ApiRecipe,
     ByPerson,
     Change,
@@ -51,6 +54,7 @@ from pipeline.records import (
     Json,
     LogEntry,
     Maker,
+    MoneyUnread,
     NoRecipe,
     NoTickets,
     NotRead,
@@ -63,22 +67,37 @@ from pipeline.records import (
     Record,
     Refusal,
     Refused,
+    Rejected,
     RepairQuestion,
     Row,
+    SettingChanged,
     Snapshot,
     Spent,
     StatusRow,
     SymbolUnsettled,
-    WaitChanged,
+    TicketChanged,
+    TooLong,
     dumped_recipe,
     recipe_version,
 )
 from pipeline.tickets_reading import Kept, Shown, attempt
 from pipeline.tickets_repair import Subject
+from pipeline.tickets_replay import Look
 from pipeline.tickets_state import Festival, KnownPage
 from pipeline.tickets_store import Site
 from tests.exports import committed
-from tests.fakes import AT, INPUT_TOKENS, OUTPUT_TOKENS, Client, Cut, Memory, calling, message, status_error
+from tests.fakes import (
+    AT,
+    INPUT_TOKENS,
+    OUTPUT_TOKENS,
+    SITE_CLAIMS,
+    Client,
+    Cut,
+    Memory,
+    calling,
+    message,
+    status_error,
+)
 
 PAGE = 'https://www.goandance.com/en/events/1-fest'
 UUID = '0f0f0f0f-0000-4000-8000-000000000001'
@@ -92,6 +111,24 @@ PROMPT = '0' * 16  # the repair prompt a draft follows, as its question names it
 @pytest.fixture(autouse=True)
 def recipes() -> None:
     committed(tickets_store.SITES)
+
+
+RUN = bounded.run  # in a new process
+
+
+def not_none[T](x: T | None) -> T:
+    assert x is not None
+    return x
+
+
+def here[*Ts, R](fn: Callable[[*Ts], R], *args: *Ts, seconds: int) -> R:
+    """bounded.run in the test's own process, whose data folder and fakes a new one would not have."""
+    return fn(*args)
+
+
+@pytest.fixture(autouse=True)
+def in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bounded, 'run', here)
 
 
 def site() -> Site:
@@ -203,7 +240,7 @@ def snapshot(api: object = None, text: str = HTML, *, opened: bool = False, even
 def seen(**change: object) -> dict[str, object]:
     """Festival 7's one ticket, as a drafter who reads its page right states it (row())."""
     ticket = {'name': 'Full pass', 'price': '50 + 2 fee', 'fee': 2, 'pays': {'amount': 52, 'currency': 'EUR'}}
-    return ticket | change
+    return ticket | {'second': 'not_shown', 'sold_out': False} | change
 
 
 def sees(event_id: int = 7, *tickets: object) -> dict[str, object]:
@@ -236,7 +273,7 @@ def ask_of(site: str = 'goandance', hosts: tuple[str, ...] = ()) -> None:
     """The site's question, asked of the hosts of its recipe by default."""
     path = tickets_repair.asked_path(site)
     path.parent.mkdir(parents=True, exist_ok=True)
-    asked = Drafted(site=site, hosts=hosts or recipe().hosts, prompt=PROMPT)
+    asked = Drafted(site=site, hosts=hosts or recipe().hosts, shown=(7,), prompt=PROMPT)
     _ = path.write_text(asked.dumped(), encoding='utf-8')
 
 
@@ -290,17 +327,15 @@ def replayed_live(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """accept's live reads, made from festival 7's snapshot instead of the web; the festivals read."""
     read_ids: list[int] = []
 
-    def snapshotted(
-        event_id: int, page: str, on: Site, browsers: Browsers, *, visible: bool | None = None
-    ) -> tuple[LogEntry, None]:
+    def live(recipe: Recipe, event_id: int, page: str, keep: tickets_replay.Keep) -> tickets_replay.Look:
         read_ids.append(event_id)
         found = tickets_store.snapshot(event_id)
         assert found is not None
-        got = attempt(page, on, Kept(*found, browsers))
-        assert not isinstance(got, Declined)
-        return got, None
+        look = tickets_replay.replay(recipe, *found)
+        assert isinstance(look, tickets_replay.Look)
+        return look
 
-    monkeypatch.setattr(tickets_repair, 'snapshotted', snapshotted)
+    monkeypatch.setattr(tickets_replay, 'live', live)
     return read_ids
 
 
@@ -437,7 +472,7 @@ def verdict(
 ) -> tickets_repair.Verdict:
     """The check of a candidate on festival 7's read by it (by default, the tickets of its latest read with rows),
     its log as given."""
-    return tickets_repair.check(candidate, subject(), [fest(*log)], {7: live or read(row(), at=AT)})
+    return tickets_repair.check(candidate, subject(), [fest(*log)], {7: Look(live or read(row(), at=AT))})
 
 
 def dollars() -> ApiRecipe:
@@ -449,6 +484,10 @@ def dollars() -> ApiRecipe:
 
 def fields(**change: object) -> ApiRecipe:
     return moved().model_copy(update={'fields': moved().fields.model_copy(update=change)})
+
+
+def with_host(host: str) -> ApiRecipe:
+    return moved().model_copy(update={'hosts': (*recipe().hosts, host)})
 
 
 REFUSAL_CASES: list[tuple[Callable[[], set[RepairRefusal]], set[RepairRefusal]]] = [
@@ -470,6 +509,17 @@ REFUSAL_CASES: list[tuple[Callable[[], set[RepairRefusal]], set[RepairRefusal]]]
         lambda: {r.refusal for r in verdict(dollars()).refusals},
         {RepairRefusal.SYMBOLS_CHANGED},
     ),
+    (lambda: {r.refusal for r in verdict(with_host('www.eventbrite.com')).refusals}, {RepairRefusal.HOSTS_TAKEN}),
+    (lambda: {r.refusal for r in verdict(with_host(SITE_CLAIMS[0].host)).refusals}, {RepairRefusal.HOSTS_TAKEN}),
+    (
+        lambda: {
+            r.refusal
+            for r in tickets_repair.check(
+                moved(), subject(), [fest(read(row()))], {7: Look(read(row(), at=AT), closed='on sale')}
+            ).refusals
+        },
+        {RepairRefusal.CLOSED_MATCHES},
+    ),
 ]
 
 
@@ -482,8 +532,8 @@ def test_the_check_refuses_a_candidate_for_each_of_its_reasons(
 
 def checked(given: object, *fs: Festival) -> tickets_repair.Outcome:
     """The check of a draft of goandance's, on the snapshots of these festivals (7, its read broken, by default)."""
-    asked = Drafted(site='goandance', hosts=recipe().hosts, prompt=PROMPT)
-    got = tickets_repair.judged(asked, text_of(given), fs or [fest(read(row()), broken())], Browsers())
+    asked = Drafted(site='goandance', hosts=recipe().hosts, shown=(7,), prompt=PROMPT)
+    got = tickets_repair.judged(asked, text_of(given), fs or [fest(read(row()), broken())])
     assert isinstance(got, tickets_repair.Outcome)
     return got
 
@@ -641,6 +691,8 @@ def disagreements(*stated: object) -> list[tuple[str, str, str | None, str | Non
             [('Full pass', 'pays', '50.00 USD', '52.00 EUR')],
         ),
         ([seen(), seen(name='Party')], [('Party', 'ticket', 'Party', None)]),
+        ([seen(sold_out=True)], [('Full pass', 'sold_out', 'yes', 'no')]),
+        ([seen(second={'amount': 60, 'currency': 'USD'})], [('Full pass', 'second', '60.00 USD', None)]),
     ],
 )
 def test_the_check_refuses_a_ticket_read_otherwise_than_its_drafter_states_it(
@@ -667,6 +719,7 @@ def test_every_repair_refusal_is_reached() -> None:
     reached = {r for _, expected in REFUSAL_CASES for r in expected}
     assert reached | {
         RepairRefusal.INVALID,
+        RepairRefusal.TOO_LONG,
         RepairRefusal.FESTIVALS_MISSTATED,
         RepairRefusal.DISAGREES,
         RepairRefusal.QUOTE_ABSENT,
@@ -706,13 +759,15 @@ def worldtickets(on_site: list[Festival], monkeypatch: pytest.MonkeyPatch) -> li
             m = re.search(f.match, shown) if f and f.match and shown is not None else None
             return (m[1] if m else None) if f and f.match else shown
 
-        return 200, 'Open Summer Festival', [{k: found(t, f) for k, f in r.fields.named()} for t in TEXTS], ''
+        read_ = [{k: found(t, f) for k, f in r.fields.named()} | {'': '\n'.join(t.values())} for t in TEXTS]
+        return 200, 'Open Summer Festival', read_, ''
 
     monkeypatch.setattr(tickets_reading, 'browsed', browsed)
     folder = data('') / 'kept'
     folder.mkdir()
     _ = (folder / 'fetched-0.html').write_text(f'<a href="{articles}">Entradas</a>', encoding='utf-8')
     _ = (folder / 'page.har').write_text('{}', encoding='utf-8')
+    _ = (folder / 'page.txt').write_text('\n'.join(x for t in TEXTS for x in t.values()), encoding='utf-8')
     kept = Snapshot(
         event_id=7,
         at=AT,
@@ -736,7 +791,7 @@ def worldtickets_draft(fee_match: str, *, fee_stated: bool = True) -> dict[str, 
 
     def ticket(name: str, price: str, base: float, fee: float) -> dict[str, object]:
         pays = {'amount': base + fee if fee_stated else base, 'currency': 'EUR'}
-        return {'name': name, 'price': price, 'fee': fee if fee_stated else 'not_shown', 'pays': pays}
+        return seen(name=name, price=price, fee=fee if fee_stated else 'not_shown', pays=pays)
 
     return as_draft(
         r.model_copy(update={'fields': r.fields.model_copy(update={'fee': fee})}),
@@ -782,6 +837,106 @@ def test_a_fee_its_drafter_states_and_its_recipe_ignores_is_refused(
     assert '"ticket": "FULL PASS", "field": "pays", "expected": "82.80 EUR", "read": "80.00 EUR"' in out
 
 
+def as_read(fee: float | None) -> Read:
+    """Festival 7's latest read, of the page's two tickets, their prices as it shows them, with this fee each."""
+    on = tickets_store.sites()['worldtickets']
+    rows = [
+        row(t['[data-ticket]'], t['div.text-lg.font-bold'], base + (fee or 0) * n, t['div.text-xl.font-semibold'])
+        for n, (t, base) in enumerate(zip(TEXTS, (80.0, 160.0), strict=True), 1)
+    ]
+    got = [r.model_copy(update={'fee': fee and fee * n}) for n, r in enumerate(rows, 1)]
+    return read(*got, version=on.version).model_copy(update={'page': WORLDTICKETS})
+
+
+def changed(fs: list[Festival], given: Mapping[str, Json], fee: float | None) -> list[Change]:
+    """What a draft of worldtickets' that passes changes, after a latest read with this fee."""
+    fs[0] = dataclasses.replace(fs[0], log=(as_read(fee), broken()))
+    o = tickets_repair.judged(tickets_repair.asked_of('worldtickets'), text_of(given), fs)
+    assert isinstance(o, tickets_repair.Outcome)
+    assert isinstance(o.outcome, Proposed), tickets_repair.findings(o)
+    return list(o.outcome.changes)
+
+
+def no_fee() -> dict[str, Json]:
+    """A draft that neither reads the fee nor states it, though the page shows it."""
+    given = worldtickets_draft(ALONE, fee_stated=False)
+    fields = given['fields']
+    assert isinstance(fields, dict)
+    fields['fee'] = 'not_shown'
+    return given
+
+
+def test_the_fee_read_as_the_latest_read_had_it_changes_nothing(worldtickets: list[Festival]) -> None:
+    assert changed(worldtickets, worldtickets_draft(ALONE), 2.8) == []
+
+
+def test_a_fee_neither_read_nor_stated_is_a_change_naming_the_money(worldtickets: list[Festival]) -> None:
+    """The latest read had lost it too, so nothing else differs."""
+    found = changed(worldtickets, no_fee(), None)
+    assert [(c.name, c.amounts) for c in found if isinstance(c, MoneyUnread)] == [
+        ('FULL PASS', ('82,80', '2,80')),
+        ('FULL PASS VIP', ('165,60', '5,60')),
+    ]
+    assert len(found) == 2
+
+
+def setting(**change: Json) -> dict[str, Json]:
+    given = worldtickets_draft(ALONE)
+    given.update(change)
+    return given
+
+
+@pytest.mark.parametrize(
+    ('given', 'setting_'),
+    [
+        (lambda: setting(open='a[href]'), 'open'),
+        (lambda: setting(wait=60), 'wait'),
+        (lambda: setting(closed='Venta cerrada'), 'closed'),
+        (lambda: setting(visible=True), 'visible'),
+        (lambda: setting(reseller='Someone'), 'reseller'),
+        (lambda: setting(hosts=['worldtickets.es', 'www.worldtickets.es', 'shop.worldtickets.es']), 'hosts'),
+        (lambda: setting(widget={'in': 'html', 'pattern': 'https://[^"]+/articles', 'address': '{0}'}), 'widget'),
+    ],
+)
+def test_each_setting_that_differs_is_a_change(
+    worldtickets: list[Festival], given: Callable[[], dict[str, Json]], setting_: str
+) -> None:
+    [found] = changed(worldtickets, given(), 2.8)
+    assert isinstance(found, SettingChanged)
+    assert found.setting == setting_
+
+
+@pytest.mark.parametrize('name', [n for n in Row.model_fields if n != 'key'])
+def test_each_field_of_a_row_that_differs_is_a_change(name: str) -> None:
+    """Whatever fields a row has: one that is added is compared with no more said."""
+    old = row().model_copy(update={'alt_price': '60 $', 'alt_amount': 60.0, 'alt_currency': 'USD'})
+    value = cast('str | float | bool', getattr(old, name))
+    other = True if isinstance(value, bool) else 'other' if isinstance(value, str) else 1.0
+    [found] = tickets_repair.read_changes(7, read(old.model_copy(update={name: other}), at=AT), read(old))
+    assert isinstance(found, TicketChanged)
+    assert [(f.field, f.before, f.after) for f in found.fields] == [(name, value, other)]
+
+
+def test_a_closed_pattern_a_page_with_tickets_matches_is_refused(worldtickets: list[Festival]) -> None:
+    o = tickets_repair.judged(tickets_repair.asked_of('worldtickets'), text_of(setting(closed='.')), worldtickets)
+    assert isinstance(o, tickets_repair.Outcome)
+    assert [r.refusal for r in refusals(o)] == [RepairRefusal.CLOSED_MATCHES]
+
+
+@pytest.mark.parametrize(
+    'address', ['https://example.com/?leak={0}', 'https://worldtickets.es@example.com/', '{1}.example.com/']
+)
+def test_an_address_built_elsewhere_is_no_read_and_the_draft_is_told(
+    worldtickets: list[Festival], address: str
+) -> None:
+    given = setting(widget={'in': 'html', 'pattern': '(https://worldtickets[.]es)/.*/articles', 'address': address})
+    o = tickets_repair.judged(tickets_repair.asked_of('worldtickets'), text_of(given), worldtickets)
+    assert isinstance(o, tickets_repair.Outcome)
+    [refused] = refusals(o)
+    assert isinstance(refused, NotRead)
+    assert [f.fault for f in refused.faults] == [LayoutFault.ADDRESS_ELSEWHERE]
+
+
 def test_every_recipe_builds_its_addresses_on_its_hosts() -> None:
     """Each address a logged read built is one its site's recipe, as it is now, may read."""
     committed(tickets_store.LOG)
@@ -797,6 +952,112 @@ def test_every_recipe_builds_its_addresses_on_its_hosts() -> None:
         assert tickets_reading.built(url, known[name].recipe) == url
 
 
+def test_a_pattern_that_never_ends_is_stopped_and_told_to_the_drafter(
+    asked_site: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a process of its own, killed at its time: a page with no event id, on which the closed pattern backtracks."""
+    _ = snapshot(text=HTML + 'word ' * 40, opened=True)
+    monkeypatch.setattr(bounded, 'run', RUN)
+    monkeypatch.setattr(tickets_replay, 'REPLAY_S', 4)
+    api = recipe().api
+    assert isinstance(api, Api)
+    endless = moved().model_copy(update={'api': api.model_copy(update={'id': 'none'}), 'closed': r'(\w+\s?)+#'})
+    monkeypatch.setattr(tickets_repair, 'CALLS', 2)
+    client = Client(*[reply(as_draft(endless))] * 2)
+    with pytest.raises(SystemExit, match='goandance: refused'):
+        tickets_repair.cmd_ask(asked_site, 'goandance', (), client)
+    assert 'too_long (reading a page by it took longer than a read may, and was stopped)' in told(client, 1)
+    [entry] = tickets_store.repairs('goandance')
+    assert isinstance(entry.outcome, Refused)
+    assert entry.outcome.reasons == (TooLong(refusal=RepairRefusal.TOO_LONG, event_id=7, seconds=recipe().wait + 4),)
+
+
+def on_the_web(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Festival 7's page and its API's answer, as plain requests get them."""
+
+    def get(url: str, **_: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status_code=200, text={PAGE: HTML + ' On sale', API: json.dumps({'tickets': [TICKET]})}[url]
+        )
+
+    monkeypatch.setattr('curl_cffi.requests.get', get)
+
+
+def test_a_live_read_is_kept_always_or_once_it_breaks_its_recipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    on_the_web(monkeypatch)
+    left = tickets_replay.live(moved(), 7, PAGE, 'broken')
+    assert isinstance(left, Look)
+    assert (left.entry.status, left.kept, tickets_store.snapshot(7)) == (Status.READ, None, None)
+    broke = tickets_replay.live(recipe(), 7, PAGE, 'broken')
+    assert isinstance(broke, Look)
+    assert broke.entry.status == Status.LAYOUT_BROKEN
+    assert broke.kept is not None
+    kept = tickets_replay.live(moved(), 7, PAGE, 'always')
+    assert isinstance(kept, Look)
+    assert kept.kept is not None
+    assert (kept.kept / 'fetched-1.html').exists()
+
+
+@pytest.mark.parametrize(('closed', 'words'), [('On sale', 'On sale'), ('stockLeft', None), ('Suspended', None)])
+def test_a_closed_pattern_is_held_to_the_page_not_to_its_apis_answer(
+    monkeypatch: pytest.MonkeyPatch, closed: str, words: str | None
+) -> None:
+    on_the_web(monkeypatch)
+    look = tickets_replay.live(moved().model_copy(update={'closed': closed}), 7, PAGE, 'always')
+    assert isinstance(look, Look)
+    assert look.closed == words
+    again = tickets_replay.replay(moved().model_copy(update={'closed': closed}), *not_none(tickets_store.snapshot(7)))
+    assert isinstance(again, Look)
+    assert again.closed == words
+
+
+def test_a_live_read_that_never_ends_rejects_the_proposal(proposed: Reader, monkeypatch: pytest.MonkeyPatch) -> None:
+    def live(*_: object) -> tickets_replay.TimedOut:
+        return tickets_replay.TimedOut(190)
+
+    monkeypatch.setattr(tickets_replay, 'live', live)
+    with pytest.raises(SystemExit, match='its live reads reject the proposal'):
+        tickets_repair.cmd_accept(proposed, 'goandance', 'admin')
+    rejected = tickets_store.repairs('goandance')[-1].outcome
+    assert isinstance(rejected, Rejected)
+    assert rejected.reasons == (TooLong(refusal=RepairRefusal.TOO_LONG, event_id=7, seconds=190),)
+
+
+def test_a_pattern_that_is_none_is_a_fault_of_its_recipe() -> None:
+    _ = snapshot()
+    api = recipe().api
+    assert isinstance(api, Api)
+    [refused] = refusals(checked(as_draft(moved().model_copy(update={'api': api.model_copy(update={'id': '('})}))))
+    assert isinstance(refused, NotRead)
+    assert [f.fault for f in refused.faults] == [LayoutFault.SELECTOR_ERROR]
+
+
+def test_the_festivals_a_draft_states_are_those_its_question_showed(on_site: list[Festival], memory: Memory) -> None:
+    """Not those a later question would show: 8's page is kept after the draft was asked for."""
+    _ = snapshot(opened=True)
+    tickets_repair.cmd_draft(memory(), 'goandance', ())
+    assert tickets_repair.asked_of('goandance').shown == (7,)
+    on_site.append(dataclasses.replace(on_site[0], id=8))
+    _ = snapshot(opened=True, event_id=8)
+    tickets_repair.cmd_fill(memory(), 'goandance', text_of(as_draft(moved())))
+    assert tickets_repair.draft_path('goandance').exists()
+
+
+def test_a_draft_shown_no_page_states_the_first_of_those_its_snapshot_keeps(
+    on_site: list[Festival], memory: Memory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tickets_repair.cmd_draft(memory(), 'goandance', ())
+    assert tickets_repair.asked_of('goandance').shown == ()
+
+    def live(recipe: Recipe, event_id: int, page: str, keep: tickets_replay.Keep) -> Look:
+        assert keep == 'always'
+        return Look(read(row(), at=AT), kept=snapshot())
+
+    monkeypatch.setattr(tickets_replay, 'live', live)
+    tickets_repair.cmd_snapshot(memory(), 'goandance', text_of(as_draft(moved())))
+    assert tickets_repair.asked_of('goandance').shown == (7,)
+
+
 def test_symbols_may_change_where_a_read_failed_on_one() -> None:
     unsettled = broken().model_copy(
         update={
@@ -809,25 +1070,34 @@ def test_symbols_may_change_where_a_read_failed_on_one() -> None:
     assert verdict(candidate, log=(read(row()), unsettled)).refusals == ()
 
 
+LATER = BEFORE + dt.timedelta(days=1)
+
+
+def closed(notice: str) -> Read:
+    return Read.model_validate(read(at=AT).model_dump() | {'status': Status.CLOSED, 'notice': notice})
+
+
 CHANGE_CASES: list[tuple[Callable[[], tickets_repair.Verdict], set[RepairChange]]] = [
-    (lambda: verdict(moved(), read(row(amount=62.0, price='60 + 2 fee'), at=AT)), {RepairChange.PRICES_CHANGED}),
-    (lambda: verdict(moved(), read(row(name='Fullpass'), at=AT)), {RepairChange.NAMES_CHANGED}),
+    (lambda: verdict(moved(), read(row(amount=62.0, price='60 + 2 fee'), at=AT)), {RepairChange.TICKET_CHANGED}),
     (lambda: verdict(moved(), read(row(), at=AT), log=(read(row(), row('b')), broken())), {RepairChange.TICKETS_GONE}),
     (lambda: verdict(moved(), read(row(), row('b'), at=AT)), {RepairChange.NEW_TICKETS}),
+    (lambda: verdict(moved(), log=(broken(),)), {RepairChange.NEW_TICKETS}),
+    (lambda: verdict(moved(), log=(read(row()), read(at=LATER), broken())), {RepairChange.NEW_TICKETS}),
     (lambda: verdict(moved(), read(row('z'), at=AT)), {RepairChange.KEYS_ALL_NEW}),
-    (
-        lambda: verdict(
-            moved(),
-            Read.model_validate(read(at=AT).model_dump() | {'status': Status.CLOSED, 'notice': 'Sales closed'}),
-        ),
-        {RepairChange.CLOSED_PAGE},
-    ),
-    (lambda: verdict(moved().model_copy(update={'visible': True})), {RepairChange.VISIBLE_CHANGED}),
-    (lambda: verdict(moved().model_copy(update={'wait': 5})), {RepairChange.WAIT_CHANGED}),
-    (lambda: verdict(moved().model_copy(update={'reseller': 'go&dance'})), {RepairChange.RESELLER_CHANGED}),
+    (lambda: verdict(moved(), closed('Sales closed')), {RepairChange.LISTS_NONE}),
+    (lambda: verdict(moved(), read(at=AT)), {RepairChange.LISTS_NONE}),
+    (lambda: verdict(moved(), read(at=AT), log=(broken(),)), {RepairChange.LISTS_NONE}),
+    (lambda: verdict(moved(), read(at=AT), log=(read(row()), read(at=LATER), broken())), set()),
+    (lambda: verdict(moved().model_copy(update={'wait': 5})), {RepairChange.SETTING_CHANGED}),
     (
         lambda: tickets_repair.check(
-            moved(), Subject('goandance', None, recipe().hosts), [fest(broken())], {7: read(row(), at=AT)}
+            moved(), subject(), [fest(read(row()), broken())], {7: Look(read(row(), at=AT), ('50 € + 2 €, 9 €',))}
+        ),
+        {RepairChange.MONEY_UNREAD},
+    ),
+    (
+        lambda: tickets_repair.check(
+            moved(), Subject('goandance', None, recipe().hosts), [fest(broken())], {7: Look(read(row(), at=AT))}
         ),
         {RepairChange.NEW_SITE},
     ),
@@ -897,12 +1167,11 @@ def test_a_page_that_does_not_answer_at_accept_records_nothing(
     db = proposed
     before = site()
 
-    def down(
-        event_id: int, page: str, on: Site, browsers: Browsers, *, visible: bool | None = None
-    ) -> tuple[LogEntry, None]:
-        return Failed(at=AT, page=page, recipe=on.version, url=page, http=http, status=failed, why='no answer'), None
+    def down(recipe: Recipe, event_id: int, page: str, keep: tickets_replay.Keep) -> Look:
+        version = recipe_version(recipe)
+        return Look(Failed(at=AT, page=page, recipe=version, url=page, http=http, status=failed, why='no answer'))
 
-    monkeypatch.setattr(tickets_repair, 'snapshotted', down)
+    monkeypatch.setattr(tickets_replay, 'live', down)
     with pytest.raises(SystemExit, match='the proposal still waits'):
         tickets_repair.cmd_accept(db, 'goandance', 'admin')
     assert tickets_store.repairs('goandance')[-1].outcome.repair == Repair.PROPOSED
@@ -992,7 +1261,9 @@ def test_a_repair_is_made_by_an_agent_the_admin_or_a_model() -> None:
 
 @pytest.mark.parametrize('by', ['agent', 'admin', *Model])
 @pytest.mark.parametrize(
-    'changes', [(), (WaitChanged(change=RepairChange.WAIT_CHANGED, wait=5),)], ids=['no change', 'a change']
+    'changes',
+    [(), (SettingChanged(change=RepairChange.SETTING_CHANGED, setting='wait', before=1, after=5),)],
+    ids=['no change', 'a change'],
 )
 def test_the_admin_accepts_any_repair_an_agent_or_a_model_only_one_that_changes_nothing(
     by: Maker, changes: tuple[Change, ...]
@@ -1053,7 +1324,7 @@ def test_accept_shows_each_festival_side_by_side(
         f'  ticket page: {PAGE}',
         f'  snapshot: {kept} (no page.txt: its pages were fetched, not opened)',
         (
-            '  keys_all_new (the candidate reads none of the tickets the latest read with rows saw: a new set of '
+            '  keys_all_new (the candidate reads none of the tickets the latest read saw: a new set of '
             'tickets, or the wrong part of the page — the person judges from the names): {"event_id": 7, '
             '"gone": ["a"], "keys": ["z"]}'
         ),

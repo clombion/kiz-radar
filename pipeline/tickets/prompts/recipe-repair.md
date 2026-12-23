@@ -27,11 +27,12 @@ so. A setting the site has no use for is null, and `symbols` is empty when no sy
 ## What you see
 
 In `sees`, state what the page of each festival with a `shown` shows, before you write how to read it: every ticket the
-recipe is to read, with its name, its price, its fee, or `"not_shown"`, and what a buyer pays, in all. Take them from
-the page's text, not from the recipe nor from the festival's `tickets`, which an earlier recipe may have read wrong. A
-page often writes a fee apart from the price: "£45.00", then "+ £3.15 booking fee", is a price of £45.00, a fee of 3.15
-and a buyer who pays 48.15. When no festival has a `shown`, state those of the pages kept in the festivals' snapshots.
-The recipe is refused when it reads a ticket otherwise than you state it.
+recipe is to read, with its name, its price, its fee, or `"not_shown"`, what a buyer pays, in all, its second price, or
+`"not_shown"`, and whether it is sold out. Take them from the page's text, not from the recipe nor from the festival's
+`tickets`, which an earlier recipe may have read wrong. A page often writes a fee apart from the price: "£45.00", then
+"+ £3.15 booking fee", is a price of £45.00, a fee of 3.15 and a buyer who pays 48.15. When no festival has a `shown`,
+state those of the pages kept in the festivals' snapshots. The recipe is refused when it reads a ticket otherwise than
+you state it.
 
 ## A recipe
 
@@ -59,7 +60,8 @@ Keep what the recipe says that still holds:
 - its `visible`, `wait` and `reseller`, unless the page shows they no longer hold.
 
 A page that shows no ticket rows and says its sales are closed or suspended is no broken recipe: give the recipe a
-`closed` pattern (a Python regular expression) matching those words on the page's text, its whitespace collapsed.
+`closed` pattern (a Python regular expression) matching those words on the page's text, its whitespace collapsed, and
+nothing on a page that has tickets.
 
 The recipe is checked by reading every festival's page as it was fetched: each must give rows, or read as closed, or,
 on a site that hides its sold-out tickets, list nothing. Every row needs its key, name, price, amount and currency,

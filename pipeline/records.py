@@ -1157,6 +1157,10 @@ class SeenTicket(Record):
         'beside the price: look near the price, where a page also writes the total with its fee.'
     )
     pays: Money = Field(description='What a buyer pays in all, the fee included.')
+    second: Money | NotShown = Field(
+        description="The same price in a second currency; 'not_shown' when the page shows none."
+    )
+    sold_out: bool = Field(description='Whether the page shows it as sold out.')
 
 
 class SeenFestival(Record):
@@ -1256,28 +1260,36 @@ class RepairQuestion(Record):
 
 
 class Drafted(Record):
-    """A draft's question: the site, the hosts of its pages, and the repair prompt it follows, archived
-    (tickets/drafts/recipe-<site>.asked.json)."""
+    """A draft's question: the site, the hosts of its pages, the festivals whose pages its drafter was shown, whose
+    tickets it states, and the repair prompt it follows, archived (tickets/drafts/recipe-<site>.asked.json)."""
 
     site: SiteName
     hosts: Annotated[tuple[str, ...], Field(min_length=1)]
+    shown: tuple[int, ...]
     prompt: Hash
 
 
-class PricesChanged(Record):
-    change: Literal[RepairChange.PRICES_CHANGED]
-    event_id: int
-    key: Text
-    before: Money
-    after: Money
+class FieldChanged(Record):
+    """A field of a ticket that differs from the latest read's."""
+
+    field: RowField
+    before: str | float | bool | None
+    after: str | float | bool | None
 
 
-class NamesChanged(Record):
-    change: Literal[RepairChange.NAMES_CHANGED]
+class TicketChanged(Record):
+    change: Literal[RepairChange.TICKET_CHANGED]
     event_id: int
     key: Text
-    before: Text
-    after: Text
+    fields: Annotated[tuple[FieldChanged, ...], Field(min_length=1)]
+
+
+class MoneyUnread(Record):
+    change: Literal[RepairChange.MONEY_UNREAD]
+    event_id: int
+    key: Text
+    name: Text
+    amounts: Annotated[tuple[Text, ...], Field(min_length=1, description='Each amount, as the page writes it.')]
 
 
 class TicketsGone(Record):
@@ -1295,29 +1307,22 @@ class NewTickets(Record):
 class KeysAllNew(Record):
     change: Literal[RepairChange.KEYS_ALL_NEW]
     event_id: int
-    gone: Annotated[tuple[Text, ...], Field(min_length=1, description='The keys of its latest read with rows.')]
+    gone: Annotated[tuple[Text, ...], Field(min_length=1, description='The keys of its latest read.')]
     keys: Annotated[tuple[Text, ...], Field(min_length=1, description='The keys the candidate reads.')]
 
 
-class ClosedPage(Record):
-    change: Literal[RepairChange.CLOSED_PAGE]
+class ListsNone(Record):
+    change: Literal[RepairChange.LISTS_NONE]
     event_id: int
-    notice: Text
+    status: Literal[Status.EMPTY, Status.CLOSED]
+    notice: Text | None = Field(description="A closed page's words that say so.")
 
 
-class VisibleChanged(Record):
-    change: Literal[RepairChange.VISIBLE_CHANGED]
-    visible: bool
-
-
-class WaitChanged(Record):
-    change: Literal[RepairChange.WAIT_CHANGED]
-    wait: int
-
-
-class ResellerChanged(Record):
-    change: Literal[RepairChange.RESELLER_CHANGED]
-    reseller: Text | None
+class SettingChanged(Record):
+    change: Literal[RepairChange.SETTING_CHANGED]
+    setting: Text
+    before: Json
+    after: Json
 
 
 class NewSite(Record):
@@ -1325,16 +1330,7 @@ class NewSite(Record):
 
 
 type Change = Annotated[
-    PricesChanged
-    | NamesChanged
-    | TicketsGone
-    | NewTickets
-    | KeysAllNew
-    | ClosedPage
-    | VisibleChanged
-    | WaitChanged
-    | ResellerChanged
-    | NewSite,
+    TicketChanged | MoneyUnread | TicketsGone | NewTickets | KeysAllNew | ListsNone | SettingChanged | NewSite,
     Discriminator('change'),
 ]
 
@@ -1359,6 +1355,23 @@ class OtherSite(Record):
 class HostsDropped(Record):
     refusal: Literal[RepairRefusal.HOSTS_DROPPED]
     hosts: Annotated[tuple[str, ...], Field(min_length=1)]
+
+
+class HostsTaken(Record):
+    refusal: Literal[RepairRefusal.HOSTS_TAKEN]
+    hosts: Annotated[tuple[str, ...], Field(min_length=1)]
+
+
+class TooLong(Record):
+    refusal: Literal[RepairRefusal.TOO_LONG]
+    event_id: int
+    seconds: int = Field(description='The time the read had.')
+
+
+class ClosedMatches(Record):
+    refusal: Literal[RepairRefusal.CLOSED_MATCHES]
+    event_id: int
+    words: str = Field(description='What its closed pattern matches there.')
 
 
 class NotRead(Record):
@@ -1396,7 +1409,7 @@ class Disagrees(Record):
     refusal: Literal[RepairRefusal.DISAGREES]
     event_id: int
     ticket: Text
-    field: Literal['ticket', 'name', 'price', 'fee', 'pays']
+    field: Literal['ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out']
     expected: Text | None
     read: Text | None
 
@@ -1413,10 +1426,13 @@ type Refusal = Annotated[
     Invalid
     | OtherSite
     | HostsDropped
+    | HostsTaken
+    | TooLong
     | NotRead
     | PriceUnquoted
     | SoldOutDropped
     | SymbolsChanged
+    | ClosedMatches
     | FestivalsMisstated
     | Disagrees
     | QuoteAbsent

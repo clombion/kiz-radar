@@ -91,6 +91,24 @@ def priced_in(quote: str, currency: str) -> list[str] | None:
     return [m[0] for run in found for m in re.finditer(AMOUNT, run)]
 
 
+# a currency's marker just before an amount and just after one, on its line; and one alone on its line
+BEFORE = re.compile(rf'(?<![^\W\d_])({EVERY_MARKER})[^\S\n]*\Z', re.IGNORECASE)
+AFTER = re.compile(rf'[^\S\n]*({EVERY_MARKER})(?![^\W\d_])', re.IGNORECASE)
+ALONE = re.compile(rf'\s*\n\s*({EVERY_MARKER})\s*(?:\n\s*|\Z)', re.IGNORECASE)
+AND = 'e'  # a marker of euros (60e) that is also "and", as in "5 e 6", so that alone it tells no money
+
+
+def money_in(text: str) -> list[str]:
+    """Each amount the text writes beside a currency's marker, whichever, as it is written, once each."""
+    shown = ALONE.sub(r' \1 ', unicodedata.normalize('NFKC', text))
+    found: dict[str, None] = {}
+    for m in re.finditer(AMOUNT, shown):
+        beside = BEFORE.search(shown, max(0, m.start() - 12), m.start()), AFTER.match(shown, m.end())
+        if any(b and b[1].lower() != AND for b in beside):
+            found[m[0]] = None
+    return list(found)
+
+
 def readings(amount: str) -> set[float]:
     """What one written amount may be: every separator a thousands one ('1.800' is 1800), or the last a decimal point
     (1.8); and after a space, the last group alone, as a space may part a number from the price ('March 31 155€')."""

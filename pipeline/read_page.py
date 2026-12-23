@@ -181,10 +181,10 @@ def rows(
     url: str, recipe: PageRecipe, browsers: Browsers, *, visible: bool | None = None, archive: Archive | None = None
 ) -> tuple[int | None, str, list[dict[str, str | None]], str]:
     """(HTTP status, title, the page's ticket rows, its text when it shows none, else '') read by a site recipe
-    (pipeline/records.py, PageRecipe): each row maps the recipe's fields to the string found, or None; the text is what
-    the recipe's closed pattern is matched on. archive keeps the page as it is read, or reads it again from where it
-    was kept (Archive). RecipeError is the recipe's failing on the page that loaded; UnreachableError and
-    NoBrowserError as opened() raises them."""
+    (pipeline/records.py, PageRecipe): each row maps the recipe's fields to the string found, or None, and '' to the
+    row's whole text; the page's text is what the recipe's closed pattern is matched on. archive keeps the page as it is
+    read, or reads it again from where it was kept (Archive). RecipeError is the recipe's failing on the page that
+    loaded; UnreachableError and NoBrowserError as opened() raises them."""
     from patchright.sync_api import Error
 
     shown = recipe.visible if visible is None else visible
@@ -196,9 +196,8 @@ def rows(
             if archive and not archive.replay:
                 files.write(archive.html, page.content())
                 files.write(archive.text, text)
-            found = cast(
-                'object', page.evaluate(ROWS_JS, [recipe.row, recipe.fields.model_dump(mode='json', by_alias=True)])
-            )
+            fields = recipe.fields.model_dump(mode='json', by_alias=True) | {'': {'css': None}}
+            found = cast('object', page.evaluate(ROWS_JS, [recipe.row, fields]))
             raw = RAW.validate_python(found)
         except Error as e:
             raise RecipeError(why(e)) from e

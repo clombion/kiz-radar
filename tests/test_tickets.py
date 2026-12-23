@@ -466,6 +466,7 @@ class Pages:
     fetched: dict[str, tickets_reading.Fetch] = dataclasses.field(default_factory=dict[str, tickets_reading.Fetch])
     raw: Sequence[dict[str, str | None]] = ()
     error: Exception | None = None
+    texts: list[str] = dataclasses.field(default_factory=list[str])
 
     def get(self, url: str) -> tickets_reading.Fetch:
         if url not in self.fetched:

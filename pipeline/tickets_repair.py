@@ -20,7 +20,8 @@ draft writes recipe-SITE.prompt.md, the repair prompt (pipeline/tickets/prompts/
 schema) and its question: the site's recipe, and for each festival on the site, its latest failed read and its faults
 (layout_fault) and the tickets of its latest read with rows; and, for SHOWN of them at most, those that failed last,
 its page as its snapshot holds it, without its scripts. recipe-SITE.asked.json is what it asked (records.Drafted): the
-hosts of the site's pages, and the prompt, archived. fill writes recipe-SITE.json, the draft, once it passes.
+hosts of the site's pages, the festivals whose tickets the draft states, as the question shows their pages, and the
+prompt, archived. fill writes recipe-SITE.json, the draft, once it passes.
 
 ask puts that question to MODEL (extract/ask.py, called), which gives its draft by calling a tool, checked as fill
 checks one; the errors go back to it as the call's result, for CALLS requests at most, and the check of its last draft
@@ -30,27 +31,29 @@ one whose first request would cost more than MOST_USD, by its tokens as Claude's
 answer.
 
 The check (judged) reads each festival's snapshot again by the draft's recipe (tickets_reading.Kept: no network),
-through the same reading as a live read, shown to its drafter or not, and refuses the draft, for each reason a
-repair_refusal state, one of them each ticket it reads otherwise than its drafter states it; or lists what it changes,
-each a repair_change state, against the recipe it repairs and each festival's latest read with rows. It catches a
-recipe that disagrees with its drafter, not a drafter who misreads the page. A read says something of the draft only
-when its page answered (JUDGES): a page its snapshot does not hold (the draft reads another address than the snapshot's
-read did), or that refused or did not answer, stops the check with nothing recorded, until recipe snapshot reads each
-festival on the site by the draft and keeps them. A read that broke its recipe keeps its snapshot (tickets read, the
-monthly run).
+through the same reading as a live read, in a process of its own that is killed when it takes too long
+(tickets_replay.py), shown to its drafter or not, and refuses the draft, for each reason a repair_refusal state, one of
+them each ticket it reads otherwise than its drafter states it; or lists what it changes, each a repair_change state:
+every setting that differs from the recipe it repairs but where its rows and fields are, every field of a ticket that
+differs from the festival's latest read, and the amounts of money in a ticket's text that none of its fields explains.
+It catches a recipe that disagrees with its drafter, not a drafter who misreads the page. A read says something of the
+draft only when its page answered (JUDGES): a page its snapshot does not hold (the draft reads another address than the
+snapshot's read did), or that refused or did not answer, stops the check with nothing recorded, until recipe snapshot
+reads each festival on the site by the draft and keeps them. A read that broke its recipe keeps its snapshot (tickets
+read, the monthly run).
 
 propose records the check's outcome (a repair state) in the site's repairs (tickets/repairs/SITE.jsonl, each line a
-records.RepairEntry): refused, a repair that waits for a person still waits; proposed,
-its recipe waits in tickets/proposed/SITE.json; unreadable, its answer waits in the repair. Either stands in place of
-the repair before it (tickets_store.standing). While one waits, the site's festivals that wait for its recipe, or its
-fix, wait for recipe_review instead (tickets_state.reviewed). accept reads each festival on the site live by the
-proposal, one read each, and checks those reads the same way: when they pass, it writes the proposal as the site's
-recipe (tickets/sites/SITE.json, the version its reads name), logs the reads and records the repair accepted; else it
-records it rejected, logging nothing. A page that did not answer, or no festival left to read, records nothing. An
-unreadable answer is settled by a site claim for the site's hosts (pipeline/claims.py), which accept says how to write,
-or rejected. Only write() writes the repairs and the proposals, and what the site's festivals wait for with them; only
-accept makes an accepted repair, and only when may_accept lets who accepts it: the admin any repair, an agent or a
-model only one whose live reads change nothing; else it records nothing, and the proposal waits for the admin.
+records.RepairEntry): refused, a repair that waits for a person still waits; proposed, its recipe waits in
+tickets/proposed/SITE.json; unreadable, its answer waits in the repair. Either stands in place of the repair before it
+(tickets_store.standing). While one waits, the site's festivals that wait for its recipe, or its fix, wait for
+recipe_review instead (tickets_state.reviewed). accept reads each festival on the site live by the proposal, one read
+each, and checks those reads the same way: when they pass, it writes the proposal as the site's recipe
+(tickets/sites/SITE.json, the version its reads name), logs the reads and records the repair accepted; else it records
+it rejected, logging nothing. A page that did not answer, or no festival left to read, records nothing. An unreadable
+answer is settled by a site claim for the site's hosts (pipeline/claims.py), which accept says how to write, or
+rejected. Only write() writes the repairs and the proposals, and what the site's festivals wait for with them; only
+accept makes an accepted repair, and only when may_accept lets who accepts it: the admin any repair, an agent or a model
+only one whose live reads change nothing; else it records nothing, and the proposal waits for the admin.
 
 fill, propose and accept print each festival the candidate was checked on side by side (compared): its title, id and
 ticket page, where its snapshot keeps its page's text, what the candidate changes of it, and the tickets of its latest
@@ -60,7 +63,7 @@ read with rows beside the candidate's.
 import json
 import re
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import islice, zip_longest
 from pathlib import Path
@@ -69,47 +72,49 @@ from typing import Literal, NamedTuple, NoReturn
 
 from pydantic import TypeAdapter, ValidationError
 
-from pipeline import data, files, spend, states
+from pipeline import claims, data, files, spend, states, tickets_replay
 from pipeline import db as sqlite_db
 from pipeline import prompt as prompts
 from pipeline.calls import Declined
 from pipeline.enums import CallCause, LayoutFault, Model, Point, Repair, RepairChange, RepairRefusal, Status
 from pipeline.extract import ask
-from pipeline.extract.prices import numbers_in
-from pipeline.read_page import Archive, Browsers
+from pipeline.extract.prices import money_in, numbers_in, readings
+from pipeline.read_page import Archive
 from pipeline.records import (
     JSON,
     Accepted,
     ApiDraft,
-    ApiRecipe,
     ByPerson,
     Change,
     Checked,
-    ClosedPage,
+    ClosedMatches,
     Disagrees,
     Drafted,
     Failed,
     FestivalsMisstated,
+    FieldChanged,
     HostsDropped,
+    HostsTaken,
     Invalid,
+    Json,
     KeysAllNew,
+    ListsNone,
     LogEntry,
     Maker,
     Money,
-    NamesChanged,
+    MoneyUnread,
     NewSite,
     NewTickets,
     NoRecipe,
     NotRead,
     OtherSite,
     PageDraft,
-    PageRecipe,
-    PricesChanged,
     PriceUnquoted,
     Proposed,
     QuestionTicket,
     QuoteAbsent,
     Read,
+    Recipe,
     RecipeDraft,
     RecordError,
     Refusal,
@@ -119,16 +124,17 @@ from pipeline.records import (
     RepairFestival,
     RepairPage,
     RepairQuestion,
-    ResellerChanged,
     Row,
+    RowField,
     SeenFestival,
     SeenTicket,
+    SettingChanged,
     SoldOutDropped,
     SymbolsChanged,
+    TicketChanged,
     TicketsGone,
+    TooLong,
     Unread,
-    VisibleChanged,
-    WaitChanged,
     drafted_recipe,
     dumped_recipe,
     errors,
@@ -136,7 +142,8 @@ from pipeline.records import (
     recipe_version,
     today,
 )
-from pipeline.tickets_reading import FREE, Kept, NotKeptError, attempt, html_text, recording, snapshotted
+from pipeline.tickets_reading import FREE
+from pipeline.tickets_replay import Look, NotKept, TimedOut, kept_texts
 from pipeline.tickets_state import Festival, festivals, status
 from pipeline.tickets_store import (
     DRAFTS,
@@ -149,6 +156,7 @@ from pipeline.tickets_store import (
     append,
     append_repair,
     host,
+    latest_read,
     shown,
     sites,
     snapshot,
@@ -156,7 +164,7 @@ from pipeline.tickets_store import (
     version,
 )
 
-type Recipe = PageRecipe | ApiRecipe
+type Settled = Proposed | Accepted | Refused | Rejected | Unread  # an outcome that says something of a draft
 MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask asks
 SHOWN = 3  # the most festivals whose pages a repair's question shows
 CALLS = 3  # the most requests recipe ask makes: the first, and one for each draft's errors
@@ -169,6 +177,7 @@ UNASKED = re.compile(
     r'(?is)<script\b(?![^>]*\btype\s*=\s*["\']?application/(?:ld\+)?json)[^>]*>.*?</script\s*>'
     r'|<style\b.*?</style\s*>|<!--.*?-->'
 )
+FOUND_BY = frozenset({'row', 'api', 'fields'})  # what of a recipe says where a ticket and its fields are found
 # whether a read says anything of the recipe it was made by: a page that answered does, a refusal or no answer does not
 JUDGES = states.total(
     'page_read',
@@ -322,13 +331,18 @@ class Verdict(NamedTuple):
 
 
 def recipe_refusals(candidate: Recipe, s: Subject, fs: Sequence[Festival]) -> list[Refusal]:
-    """Why a candidate recipe is refused by what it says, whatever it reads: another site, a host or the sold-out field
-    of the recipe it repairs dropped, or its currency symbols settled otherwise where no read failed on one."""
+    """Why a candidate recipe is refused by what it says, whatever it reads: another site; a host of the recipe it
+    repairs dropped, or one added that another site's recipe or a site claim has; its sold-out field dropped; or its
+    currency symbols settled otherwise where no read failed on one."""
     out: list[Refusal] = []
     if candidate.site != s.site:
         out.append(OtherSite(refusal=RepairRefusal.OTHER_SITE, site=candidate.site))
     if dropped := tuple(h for h in s.hosts if h not in candidate.hosts):
         out.append(HostsDropped(refusal=RepairRefusal.HOSTS_DROPPED, hosts=dropped))
+    others = {h for name, other in sites().items() if name != s.site for h in other.recipe.hosts} | set(claims.sites())
+    had = s.current.recipe.hosts if s.current else ()
+    if taken := tuple(h for h in candidate.hosts if h not in had and h in others):
+        out.append(HostsTaken(refusal=RepairRefusal.HOSTS_TAKEN, hosts=taken))
     if s.current is None:
         return out
     old = s.current.recipe
@@ -345,19 +359,25 @@ def recipe_refusals(candidate: Recipe, s: Subject, fs: Sequence[Festival]) -> li
     return out
 
 
+SETTINGS: TypeAdapter[dict[str, Json]] = TypeAdapter(dict[str, Json])
+
+
+def settings(recipe: Recipe) -> dict[str, Json]:
+    """What a recipe says but where its tickets and their fields are found (FOUND_BY)."""
+    return SETTINGS.validate_python(recipe.model_dump(mode='json', by_alias=True, exclude=set(FOUND_BY)))
+
+
 def recipe_changes(candidate: Recipe, s: Subject) -> list[Change]:
-    """What a candidate changes of the recipe it repairs that its reads do not show: all of it, for a new site."""
+    """What a candidate changes of the recipe it repairs that its reads do not show: each setting (settings) that
+    differs; all of it, for a new site."""
     if s.current is None:
         return [NewSite(change=RepairChange.NEW_SITE)]
-    old = s.current.recipe
-    out: list[Change] = []
-    if candidate.visible != old.visible:
-        out.append(VisibleChanged(change=RepairChange.VISIBLE_CHANGED, visible=candidate.visible))
-    if candidate.wait != old.wait:
-        out.append(WaitChanged(change=RepairChange.WAIT_CHANGED, wait=candidate.wait))
-    if candidate.reseller != old.reseller:
-        out.append(ResellerChanged(change=RepairChange.RESELLER_CHANGED, reseller=candidate.reseller))
-    return out
+    old, new = settings(s.current.recipe), settings(candidate)
+    return [
+        SettingChanged(change=RepairChange.SETTING_CHANGED, setting=k, before=old[k], after=new[k])
+        for k in new
+        if old[k] != new[k]
+    ]
 
 
 def quoted(row: Row) -> bool:
@@ -369,12 +389,16 @@ def quoted(row: Row) -> bool:
     return any(round(a, 2) in shown for a in (row.amount, row.amount - (row.fee or 0)))
 
 
-def read_refusals(event_id: int, entry: LogEntry) -> list[Refusal]:
+def read_refusals(event_id: int, look: Look) -> list[Refusal]:
     """Why a festival's read by a candidate, one that JUDGES it, refuses it: no rows, nor a page that lists none or is
-    closed; or an amount its price does not show."""
+    closed; a closed pattern that a page with tickets matches; or an amount its price does not show."""
+    entry = look.entry
     if isinstance(entry, Failed):
         return [NotRead(refusal=RepairRefusal.NOT_READ, event_id=event_id, faults=entry.faults)]
-    return [
+    out: list[Refusal] = []
+    if look.closed is not None:
+        out.append(ClosedMatches(refusal=RepairRefusal.CLOSED_MATCHES, event_id=event_id, words=look.closed))
+    return out + [
         PriceUnquoted(
             refusal=RepairRefusal.PRICE_UNQUOTED, event_id=event_id, key=r.key, amount=r.amount, price=r.price
         )
@@ -384,32 +408,22 @@ def read_refusals(event_id: int, entry: LogEntry) -> list[Refusal]:
 
 
 def read_changes(event_id: int, entry: Read, before: Read | None) -> list[Change]:
-    """What a festival's read by a candidate shows otherwise than its latest read with rows: a closed page; none of
-    its tickets; or prices, names, tickets gone and new ones."""
-    if entry.status == Status.CLOSED:
-        return [ClosedPage(change=RepairChange.CLOSED_PAGE, event_id=event_id, notice=entry.notice or '')]
-    if before is None:
-        return []
-    old, new = {r.key: r for r in before.rows}, {r.key: r for r in entry.rows}
-    if new and not old.keys() & new.keys():
+    """What a festival's read by a candidate shows otherwise than its latest read: no tickets, where that one did not
+    say so in the same words; none of its tickets; or each ticket of which any field differs, tickets gone and new
+    ones."""
+    if not entry.rows:
+        if before and (before.status, before.notice) == (entry.status, entry.notice):
+            return []
+        status = Status.CLOSED if entry.status == Status.CLOSED else Status.EMPTY
+        return [ListsNone(change=RepairChange.LISTS_NONE, event_id=event_id, status=status, notice=entry.notice)]
+    old, new = {r.key: r for r in before.rows} if before else {}, {r.key: r for r in entry.rows}
+    if old and not old.keys() & new.keys():
         return [KeysAllNew(change=RepairChange.KEYS_ALL_NEW, event_id=event_id, gone=tuple(old), keys=tuple(new))]
-    out: list[Change] = []
-    for key in (k for k in new if k in old):
-        a, b = old[key], new[key]
-        if (a.amount, a.currency) != (b.amount, b.currency):
-            out.append(
-                PricesChanged(
-                    change=RepairChange.PRICES_CHANGED,
-                    event_id=event_id,
-                    key=key,
-                    before=Money(amount=a.amount, currency=a.currency),
-                    after=Money(amount=b.amount, currency=b.currency),
-                )
-            )
-        if a.name != b.name:
-            out.append(
-                NamesChanged(change=RepairChange.NAMES_CHANGED, event_id=event_id, key=key, before=a.name, after=b.name)
-            )
+    out: list[Change] = [
+        TicketChanged(change=RepairChange.TICKET_CHANGED, event_id=event_id, key=key, fields=fields)
+        for key in new
+        if key in old and (fields := differing(old[key], new[key]))
+    ]
     if gone := tuple(k for k in old if k not in new):
         out.append(TicketsGone(change=RepairChange.TICKETS_GONE, event_id=event_id, keys=gone))
     if added := tuple(k for k in new if k not in old):
@@ -417,23 +431,54 @@ def read_changes(event_id: int, entry: Read, before: Read | None) -> list[Change
     return out
 
 
-def to_state(fs: Sequence[Festival]) -> tuple[int, ...]:
-    """The festivals whose tickets a draft states: those its question shows; where it shows none (a site read with
-    plain requests), the SHOWN first ones whose snapshot its drafter reads."""
-    return tuple(to_show(fs)) or tuple([f.id for f in fs if snapshot(f.id)][:SHOWN])
+ROW: TypeAdapter[dict[RowField, str | float | bool | None]] = TypeAdapter(dict[RowField, str | float | bool | None])
 
 
-def misstated(sees: Sequence[SeenFestival], fs: Sequence[Festival], read: Collection[int]) -> list[Refusal]:
-    """Whether a draft states the tickets of each festival it is to (to_state), and of none with no page kept."""
+def differing(old: Row, new: Row) -> tuple[FieldChanged, ...]:
+    """Each field of a ticket's row, whichever it has, that differs between two reads."""
+    a, b = (ROW.validate_python(r.model_dump(mode='json')) for r in (old, new))
+    return tuple(FieldChanged(field=k, before=a[k], after=b[k]) for k in b if a[k] != b[k])
+
+
+def money_unread(event_id: int, look: Look) -> list[Change]:
+    """The amounts of money each row's text shows that its fields do not say: neither its price, its fee, the two
+    together, which a buyer pays, nor its second price; 0 is none. A fee neither read nor stated is one of them. (An
+    API's tickets have no text.)"""
+    out: list[Change] = []
+    if not isinstance(look.entry, Read) or not look.texts:
+        return out
+    for r, text in zip(look.entry.rows, look.texts, strict=True):  # a read keeps each row the page has, or is broken
+        fee = r.fee or 0
+        known = {round(x, 2) for x in (0.0, r.amount, r.amount - fee, fee, r.alt_amount or 0)}
+        if unread := tuple(m for m in money_in(text) if not known & readings(m)):
+            out.append(
+                MoneyUnread(change=RepairChange.MONEY_UNREAD, event_id=event_id, key=r.key, name=r.name, amounts=unread)
+            )
+    return out
+
+
+def first_kept(event_ids: Iterable[int]) -> tuple[int, ...]:
+    """The festivals whose tickets a draft states where its question shows no page (a site read with plain requests, or
+    a new one): the SHOWN first ones with a snapshot, which its drafter reads."""
+    return tuple(islice((i for i in event_ids if snapshot(i)), SHOWN))
+
+
+def misstated(sees: Sequence[SeenFestival], shown: Sequence[int], read: Collection[int]) -> list[Refusal]:
+    """Whether a draft states the tickets of each festival shown its drafter (Drafted.shown), and of no other with no
+    page kept."""
     stated = {f.event_id for f in sees}
-    missing = tuple(i for i in to_state(fs) if i not in stated)
-    unread = tuple(sorted(stated - set(read)))
+    missing = tuple(i for i in shown if i not in stated)
+    unread = tuple(sorted(stated - set(read) - set(shown)))
     if not missing and not unread:
         return []
     return [FestivalsMisstated(refusal=RepairRefusal.FESTIVALS_MISSTATED, missing=missing, unread=unread)]
 
 
-type Said = dict[Literal['ticket', 'name', 'price', 'fee', 'pays'], str | None]
+type Said = dict[Literal['ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out'], str | None]
+
+
+def money(m: Money) -> str:
+    return f'{m.amount:.2f} {m.currency}'
 
 
 def stated_as(t: SeenTicket) -> Said:
@@ -442,7 +487,9 @@ def stated_as(t: SeenTicket) -> Said:
         'name': collapsed(t.name),
         'price': collapsed(t.price),
         'fee': None if t.fee == 'not_shown' else f'{t.fee:.2f}',
-        'pays': f'{t.pays.amount:.2f} {t.pays.currency}',
+        'pays': money(t.pays),
+        'second': None if t.second == 'not_shown' else money(t.second),
+        'sold_out': 'yes' if t.sold_out else 'no',
     }
 
 
@@ -452,7 +499,11 @@ def read_as(r: Row) -> Said:
         'name': r.name,
         'price': r.price,
         'fee': None if r.fee is None else f'{r.fee:.2f}',
-        'pays': f'{r.amount:.2f} {r.currency}',
+        'pays': money(Money(amount=r.amount, currency=r.currency)),
+        'second': money(Money(amount=r.alt_amount, currency=r.alt_currency))
+        if r.alt_amount is not None and r.alt_currency is not None
+        else None,
+        'sold_out': 'yes' if r.sold_out else 'no',
     }
 
 
@@ -503,18 +554,18 @@ def disagreements(seen: SeenFestival, entry: Read) -> list[Refusal]:
     return out
 
 
-def check(candidate: Recipe, s: Subject, fs: Sequence[Festival], reads: Mapping[int, LogEntry]) -> Verdict:
+def check(candidate: Recipe, s: Subject, fs: Sequence[Festival], looks: Mapping[int, Look]) -> Verdict:
     """The check of a candidate recipe on the reads made by it of the site's festivals' pages, by festival, each one
-    that JUDGES it (answered())."""
+    that JUDGES it (answered()). A new site's reads have none to be compared with (new_site)."""
     by_id = {f.id: f for f in fs}
     refusals = recipe_refusals(candidate, s, fs)
     changes = recipe_changes(candidate, s)
-    for event_id, entry in reads.items():
-        before = with_rows(by_id[event_id].log)
-        refusals += read_refusals(event_id, entry)
-        if isinstance(entry, Read):
-            changes += read_changes(event_id, entry, before)
-    checked = tuple(Checked(event_id=i, at=e.at) for i, e in reads.items())
+    for event_id, look in looks.items():
+        refusals += read_refusals(event_id, look)
+        if isinstance(look.entry, Read) and s.current is not None:
+            changes += read_changes(event_id, look.entry, latest_read(by_id[event_id].log))
+        changes += money_unread(event_id, look)
+    checked = tuple(Checked(event_id=i, at=look.entry.at) for i, look in looks.items())
     return Verdict(checked, tuple(refusals), tuple(changes))
 
 
@@ -522,18 +573,15 @@ def collapsed(text: str) -> str:
     return ' '.join(text.split())
 
 
-def kept_texts(folder: Path) -> list[str]:
-    """The texts of a snapshot: its browser's page's, and each page it fetched, as a browser would show it."""
-    a = Archive(folder)
-    texts = [a.text.read_text(encoding='utf-8')] if a.text.exists() else []
-    return texts + [html_text(p.read_text(encoding='utf-8')) for p in sorted(folder.glob('fetched-*.html'))]
-
-
 def unreadable_verdict(answer: NoRecipe, fs: Sequence[Festival]) -> Verdict:
     """The check of an answer that no recipe can read the site: its quote is on a page of a festival's snapshot."""
     latest = [(f.id, kept) for f in fs if (kept := snapshot(f.id))]
     checked = tuple(Checked(event_id=i, at=snap.at) for i, (snap, _) in latest)
-    found = any(collapsed(answer.quote) in collapsed(t) for _, (_, folder) in latest for t in kept_texts(folder))
+    found = any(
+        collapsed(answer.quote) in collapsed(t)
+        for _, (snap, folder) in latest
+        for t in kept_texts(folder, snap.fetched)
+    )
     return Verdict(checked, () if found else (QuoteAbsent(refusal=RepairRefusal.QUOTE_ABSENT),), ())
 
 
@@ -547,47 +595,44 @@ class Unanswered(NamedTuple):
 
 
 class Answered(NamedTuple):
-    """The reads by a candidate of the site's festivals' pages that JUDGES it, by festival, and those whose pages
-    could not answer."""
+    """The looks at the site's festivals' pages by a candidate that JUDGE it, by festival; those whose pages could not
+    answer; and the festival a read by it had to be stopped on, after which none is read."""
 
-    reads: dict[int, LogEntry]
+    looks: dict[int, Look]
     unanswered: Unanswered
+    stopped: TooLong | None = None
+
+    @property
+    def reads(self) -> dict[int, LogEntry]:
+        return {i: look.entry for i, look in self.looks.items()}
 
 
-def answered(entries: Mapping[int, LogEntry | NotKeptError]) -> Answered:
-    """The reads that JUDGE their recipe, and why each other one does not: a refused or unreached page, or one its
-    snapshot does not hold."""
-    reads: dict[int, LogEntry] = {}
+def answered(seen: Iterable[tuple[int, Look | NotKept | Declined | TimedOut]]) -> Answered:
+    """The looks that JUDGE their recipe, and why each other one does not: a refused or unreached page, or one its
+    snapshot does not hold. No read can be made here when one is Declined, which stops the command."""
+    looks: dict[int, Look] = {}
     why: dict[int, str] = {}
-    for i, e in entries.items():
-        match e:
-            case NotKeptError():
-                why[i] = f'{e}: its snapshot does not hold what the draft reads'
-            case Failed() if not JUDGES[e.status]:
+    for i, look in seen:
+        match look:
+            case Declined():
+                sys.exit(f'{i}: {look.why}')
+            case TimedOut(seconds):
+                stopped = TooLong(refusal=RepairRefusal.TOO_LONG, event_id=i, seconds=seconds)
+                return Answered(looks, Unanswered(why), stopped)
+            case NotKept():
+                why[i] = f'{look.why}: its snapshot does not hold what the draft reads'
+            case Look(entry=Failed() as e) if not JUDGES[e.status]:
                 why[i] = f'{e.status}: {e.why}'
             case _:
-                reads[i] = e
-    return Answered(reads, Unanswered(why))
+                looks[i] = look
+    return Answered(looks, Unanswered(why))
 
 
-def replayed(candidate: Recipe, fs: Sequence[Festival], browsers: Browsers) -> Answered:
+def replayed(candidate: Recipe, fs: Sequence[Festival]) -> Answered:
     """Each festival's read by the candidate of its snapshot, made when the snapshot was; one with none is left
     out."""
-    site = Site(candidate, recipe_version(candidate))
-    out: dict[int, LogEntry | NotKeptError] = {}
-    for f in fs:
-        if not (kept := snapshot(f.id)):
-            continue
-        snap, folder = kept
-        try:
-            got = attempt(snap.page, site, Kept(snap, folder, browsers), at=snap.at)
-        except NotKeptError as e:
-            out[f.id] = e
-            continue
-        if isinstance(got, Declined):
-            sys.exit(f'{f.id}: {got.why}')
-        out[f.id] = got
-    return answered(out)
+    kept = ((f.id, found) for f in fs if (found := snapshot(f.id)))
+    return answered((i, tickets_replay.replay(candidate, *found)) for i, found in kept)
 
 
 # ---- the draft
@@ -614,9 +659,11 @@ def asking(site: str, hosts: Sequence[str], fs: Sequence[Festival]) -> Asking:
 
 def save_question(a: Asking) -> Drafted:
     """Write the site's question, with the prompt that asks it (recipe-SITE.prompt.md), and what it asked
-    (recipe-SITE.asked.json: the hosts, and the prompt, archived), which it gives."""
-    site, prompt = a.subject.site, a.prompt
-    asked = Drafted(site=site, hosts=a.subject.hosts, prompt=prompt.archive().hash)
+    (recipe-SITE.asked.json: the hosts, the festivals whose pages it shows, and the prompt, archived), which it
+    gives."""
+    site, prompt, of = a.subject.site, a.prompt, a.question.festivals
+    pages_shown = tuple(f.event_id for f in of if f.shown) or first_kept(f.event_id for f in of)
+    asked = Drafted(site=site, hosts=a.subject.hosts, shown=pages_shown, prompt=prompt.archive().hash)
     files.write(
         prompt_path(site), prompt.text + '\n======== the message ========\n\n' + prompt.message(a.question) + '\n'
     )
@@ -677,7 +724,7 @@ class Outcome(NamedTuple):
     errors: tuple[str, ...] = ()
 
 
-def judged(asked: Drafted, text: str | bytes, fs: Sequence[Festival], browsers: Browsers) -> Outcome | Unanswered:
+def judged(asked: Drafted, text: str | bytes, fs: Sequence[Festival]) -> Outcome | Unanswered:
     """The check of a draft, as the JSON its drafter gave, on the snapshots of its site's festivals' pages, whoever
     drafted it (fill, ask, propose); the festivals whose snapshots cannot answer it, when some cannot."""
     match given(text):
@@ -690,29 +737,42 @@ def judged(asked: Drafted, text: str | bytes, fs: Sequence[Festival], browsers: 
                 return Outcome(s, Refused(repair=Repair.REFUSED, candidate=None, reasons=v.refusals), v.checked)
             return Outcome(s, Unread(repair=Repair.UNREADABLE, reason=answer.reason, quote=answer.quote), v.checked)
         case Given() as g:
-            return judged_recipe(g, subject_of(asked, g.recipe), fs, browsers)
+            return judged_recipe(g, asked, fs)
 
 
-def judged_recipe(g: Given, s: Subject, fs: Sequence[Festival], browsers: Browsers) -> Outcome | Unanswered:
+def judged_recipe(g: Given, asked: Drafted, fs: Sequence[Festival]) -> Outcome | Unanswered:
     """The check of a drafted recipe: what it reads, held to the recipe it repairs (check) and to what its drafter sees
-    (misstated, disagreements)."""
+    (misstated, disagreements); refused at the first read that had to be stopped."""
     draft, recipe = g
+    s = subject_of(asked, recipe)
     here = on_site(fs, s.hosts)
-    reads, unanswered = replayed(recipe, here, browsers)
-    if unanswered.why:
+    seen = replayed(recipe, here)
+    looks, unanswered, stopped = seen
+    if not stopped and unanswered.why:
         return unanswered
-    if not reads:
+    if not stopped and not looks:
         return Unanswered({f.id: 'no snapshot of its page' for f in here})
-    v = check(recipe, s, fs, reads)
+    v = check(recipe, s, fs, looks)
     refusals = (
-        *v.refusals,
-        *misstated(draft.sees, here, reads),
-        *(x for seen in draft.sees if isinstance(e := reads.get(seen.event_id), Read) for x in disagreements(seen, e)),
+        (stopped,)
+        if stopped
+        else (
+            *v.refusals,
+            *misstated(draft.sees, asked.shown, looks),
+            *(
+                x
+                for f in draft.sees
+                if f.event_id in looks and isinstance(e := looks[f.event_id].entry, Read)
+                for x in disagreements(f, e)
+            ),
+        )
     )
     version = recipe_version(recipe)
     if refusals:
-        return Outcome(s, Refused(repair=Repair.REFUSED, candidate=version, reasons=refusals), v.checked, None, reads)
-    return Outcome(s, Proposed(repair=Repair.PROPOSED, candidate=version, changes=v.changes), v.checked, recipe, reads)
+        refused = Refused(repair=Repair.REFUSED, candidate=version, reasons=refusals)
+        return Outcome(s, refused, v.checked, None, seen.reads)
+    proposed = Proposed(repair=Repair.PROPOSED, candidate=version, changes=v.changes)
+    return Outcome(s, proposed, v.checked, recipe, seen.reads)
 
 
 def subject_of(asked: Drafted, recipe: Recipe) -> Subject:
@@ -749,9 +809,7 @@ def estimate(client: ask.Client, request: ask.Request) -> Estimate | Declined:
             return Estimate(tokens, spend.usd(request.model, spend.Used(0, OUTPUT_TOKENS, written=tokens)))
 
 
-def model_draft(
-    client: ask.Client, a: Asking, fs: Sequence[Festival], browsers: Browsers
-) -> Outcome | Unanswered | Declined:
+def model_draft(client: ask.Client, a: Asking, fs: Sequence[Festival]) -> Outcome | Unanswered | Declined:
     """The check of the first draft of MODEL's that passes, or of its last one after CALLS requests, each it gives kept
     (recipe-SITE.given.json) with the question it answers (save_question); a refused one's errors, and what it read, go
     back to it. Or why it gave none."""
@@ -760,7 +818,7 @@ def model_draft(
     def run(text: str) -> Outcome | Unanswered | list[str]:
         asked = save_question(a)
         files.write(given_path(asked.site), text + '\n')
-        got = judged(asked, text, fs, browsers)
+        got = judged(asked, text, fs)
         if isinstance(got, Unanswered) or not isinstance(got.outcome, Refused):
             return got
         refused.append(got)
@@ -778,7 +836,7 @@ def model_draft(
 
 def entry_of(
     s: Subject,
-    outcome: Proposed | Accepted | Refused | Rejected | Unread,
+    outcome: Settled,
     checked: Sequence[Checked],
     by: Maker,
     prompt: str,
@@ -849,7 +907,8 @@ def may_accept(by: Maker, changes: Sequence[Change]) -> bool:
 
 WIDTH = 46  # the width of a column of tickets
 DRAFT = "the draft, on the snapshot's page"
-FILL = 'mise run tickets -- recipe fill'
+COMMAND = 'mise run tickets -- recipe'
+FILL = f'{COMMAND} fill'
 LIVE = 'the proposal, read live'
 
 
@@ -900,7 +959,7 @@ def kept_page(event_id: int) -> str:
 def compared(
     fs: Sequence[Festival],
     reads: Mapping[int, LogEntry],
-    o: Proposed | Accepted | Refused | Rejected | Unread,
+    o: Settled,
     by: str,
 ) -> list[str]:
     """Each festival a candidate was checked on, as a person deciding on it sees it: its title, id and ticket page,
@@ -933,13 +992,13 @@ def compared(
 def of_festival(c: Change) -> int | None:
     """The festival whose read shows a change; None for a change of the recipe itself."""
     match c:
-        case PricesChanged() | NamesChanged() | TicketsGone() | NewTickets() | KeysAllNew() | ClosedPage():
-            return c.event_id
-        case VisibleChanged() | WaitChanged() | ResellerChanged() | NewSite():
+        case SettingChanged() | NewSite():
             return None
+        case _:
+            return c.event_id
 
 
-def printed(o: Proposed | Accepted | Refused | Rejected | Unread) -> list[str]:
+def printed(o: Settled) -> list[str]:
     """An outcome's lines: each reason it is refused, or how many changes it makes and those of the recipe itself
     (compared() shows each festival's)."""
     match o:
@@ -961,7 +1020,8 @@ def read_lines(reads: Mapping[int, LogEntry]) -> list[str]:
         if isinstance(entry, Read) and entry.rows:
             out += [
                 f'{event_id}: read {r.name!r}: price {r.price!r}, fee {read_as(r)["fee"] or "none"}, a buyer pays '
-                f'{read_as(r)["pays"]}{", sold out" if r.sold_out else ""}'
+                f'{read_as(r)["pays"]}{f", or {second}" if (second := read_as(r)["second"]) else ""}'
+                f'{", sold out" if r.sold_out else ""}'
                 for r in entry.rows
             ]
         else:
@@ -974,7 +1034,7 @@ def findings(o: Outcome) -> list[str]:
     return [*read_lines(o.reads), *printed(o.outcome), *o.errors]
 
 
-def told(site: str, o: Proposed | Accepted | Refused | Rejected | Unread, side_by_side: list[str]) -> None:
+def told(site: str, o: Settled, side_by_side: list[str]) -> None:
     """Print an outcome, then each festival it was checked on side by side."""
     print('\n'.join([*(f'{site}: {x}' for x in printed(o)), *side_by_side]))
 
@@ -1026,8 +1086,7 @@ def cmd_fill(db: sqlite_db.Reader, site: str, text: str) -> None:
     """Check a draft of the site, given as JSON, and keep it as the site's when it passes, to be proposed; print each
     ticket it reads, and each error, exiting 1 with nothing written when it has any."""
     fs = festivals(db, today())
-    with Browsers() as browsers:
-        o = judged(asked_of(site), text, fs, browsers)
+    o = judged(asked_of(site), text, fs)
     if isinstance(o, Unanswered):
         unanswerable(site, o, 'DRAFT', f'recipe fill {site} < DRAFT')
     print('\n'.join(f'{site}: {x}' for x in findings(o)))
@@ -1040,25 +1099,29 @@ def cmd_fill(db: sqlite_db.Reader, site: str, text: str) -> None:
 
 def cmd_snapshot(db: sqlite_db.Reader, site: str, text: str) -> None:
     """Read each festival on the site live by a draft's recipe, given as JSON, keeping each page as its snapshot;
-    nothing is logged, and what the draft says its drafter sees is not compared."""
+    nothing is logged, and what the draft says its drafter sees is not compared. Where the question showed no page, the
+    drafter states the tickets of the first of these."""
+    asked = asked_of(site)
     match given(text):
-        case Given(_, candidate):
-            s = subject_of(asked_of(site), candidate)
+        case Given(_, recipe):
+            s = subject_of(asked, recipe)
         case Unfit(_, found):
             sys.exit('\n'.join([*(f'{site}: {x}' for x in found), f'{site}: nothing read']))
         case NoRecipe():
             sys.exit(f'{site}: the draft is no recipe to read by')
-    on = Site(candidate, recipe_version(candidate))
-    with Browsers() as browsers:
-        for f, page in pages(festivals(db, today()), s.hosts):
-            with recording(browsers) as live:
-                match attempt(page, on, live):
-                    case Declined() as d:
-                        sys.exit(f'{f.id}: {d.why}')
-                    case entry:
-                        kept = live.kept(f.id, entry)
-            said = entry.why if isinstance(entry, Failed) else f'{len(entry.rows)} rows'
-            print(f'{f.id}: {entry.status} ({said}), kept in {shown(kept)}')
+    here = pages(festivals(db, today()), s.hosts)
+    for f, page in here:
+        match tickets_replay.live(recipe, f.id, page, 'always'):
+            case Declined() as d:
+                sys.exit(f'{f.id}: {d.why}')
+            case TimedOut(seconds):
+                sys.exit(f'{f.id}: stopped, as reading its page by the draft took more than {seconds} s; nothing kept')
+            case Look(entry, kept=kept):
+                said = entry.why if isinstance(entry, Failed) else f'{len(entry.rows)} rows'
+                print(f'{f.id}: {entry.status} ({said}), kept in {shown(kept) if kept else "no snapshot"}')
+    if not asked.shown and (states_ := first_kept(f.id for f, _ in here)):
+        files.write(asked_path(site), asked.model_copy(update={'shown': states_}).dumped())
+        print(f'{site}: state in sees the tickets of {", ".join(map(str, states_))}, as their pages show them')
 
 
 def unanswerable(site: str, unanswered: Unanswered, draft: str, then: str) -> NoReturn:
@@ -1079,8 +1142,7 @@ def cmd_propose(db: sqlite_db.Reader, site: str, by: Maker) -> None:
         sys.exit(f'{site}: no draft that passes; give one: {FILL} {site} < DRAFT')
     asked = asked_of(site)
     fs = festivals(db, today())
-    with Browsers() as browsers:
-        o = judged(asked, path.read_bytes(), fs, browsers)
+    o = judged(asked, path.read_bytes(), fs)
     if isinstance(o, Unanswered):
         unanswerable(site, o, str(shown(path)), f'recipe propose {site} --by {by}')
     settle(db, fs, o, asked.prompt, by)
@@ -1108,8 +1170,7 @@ def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.C
             print(f'{site}: asking {MODEL}, {cost} for the first of {CALLS} requests at most')
     before = spend.month_usd()
     given_path(site).unlink(missing_ok=True)
-    with Browsers() as browsers:
-        o = model_draft(client, a, fs, browsers)
+    o = model_draft(client, a, fs)
     print(f'{site}: ${spend.month_usd() - before:.2f} spent asking {MODEL}')
     path = shown(given_path(site))
     match o:
@@ -1161,20 +1222,14 @@ def cmd_accept(db: sqlite_db.Reader, site: str, by: Maker) -> None:
             f'nothing recorded: refuse it, or accept it once one has: mise run tickets -- recipe refuse {site}'
         )
     on = Site(candidate, recipe_version(candidate))
-    made: dict[int, LogEntry] = {}
-    with Browsers() as browsers:
-        for f, page in pages(fs, s.hosts):
-            match snapshotted(f.id, page, on, browsers)[0]:
-                case Declined() as d:
-                    sys.exit(f'{f.id}: {d.why}; nothing recorded')
-                case read:
-                    made[f.id] = read
-    reads, unanswered = answered(made)
-    if unanswered.why:
+    seen = answered((f.id, tickets_replay.live(candidate, f.id, page, 'broken')) for f, page in pages(fs, s.hosts))
+    looks, unanswered, stopped = seen
+    if unanswered.why and not stopped:
         sys.exit(unanswered.told(site, 'the proposal still waits: accept it again later, or refuse it'))
-    v = check(candidate, s, fs, reads)
-    if v.refusals:
-        rejected = Rejected(repair=Repair.REJECTED, candidate=on.version, reasons=v.refusals)
+    reads = seen.reads
+    v = check(candidate, s, fs, looks)
+    if refusals := (*([stopped] if stopped else []), *v.refusals):
+        rejected = Rejected(repair=Repair.REJECTED, candidate=on.version, reasons=refusals)
         write(db, entry_of(s, rejected, v.checked, by, entry.prompt))
         told(site, rejected, compared(fs, reads, rejected, LIVE))
         sys.exit(f'{site}: its live reads reject the proposal; nothing else written')
