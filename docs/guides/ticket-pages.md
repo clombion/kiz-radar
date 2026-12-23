@@ -57,7 +57,7 @@ It reads the page by its site's recipe and prints its tickets, and logs the read
 | the tickets | `read` | step 3 |
 | its page says its sales are closed | `closed`: no rows, and the page's words match its recipe's `closed` pattern | nothing: the card says "Ticket sales closed", and every monthly run reads it again |
 | no recipe for the site | the site is new | [write a recipe](writing-a-recipe.md), read again |
-| `layout_broken` | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, a row lacks its key, name, price, amount or currency, or shows a currency symbol of several the recipe doesn't settle; each a fault it prints, and the page is kept as a snapshot | [repair the recipe](writing-a-recipe.md#draft-check-propose-accept) |
+| `layout_broken` | the recipe's selectors fail, no rows on a site that shows its sold-out tickets, a row lacks its key, name, price, amount or currency, has a fee or second price that is no number, or shows a currency symbol of several the recipe doesn't settle; each a fault it prints, and the page is kept as a snapshot | [repair the recipe](writing-a-recipe.md#draft-check-propose-accept) |
 | `refused` | an HTTP error and no rows | `mise run tickets -- retry ID`, with a visible browser |
 | `unreachable` | the page didn't load | check the address; `retry` |
 

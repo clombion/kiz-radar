@@ -332,6 +332,7 @@ ROWS: tuple[State, ...] = (
         KEPT,
     ),
     S('layout_fault', 'symbol_unsettled', 'a row shows a currency symbol of several the recipe does not settle', KEPT),
+    S('layout_fault', 'not_a_number', 'a fee or second price it found is not a number', KEPT),
     S('layout_fault', 'duplicate_key', 'two rows have one key', KEPT),
     S(
         'repair',

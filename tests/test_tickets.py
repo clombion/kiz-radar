@@ -57,6 +57,7 @@ from pipeline.records import (
     LogEntry,
     ModelReads,
     NoRows,
+    NotANumber,
     NoTickets,
     NoWidget,
     PageRecipe,
@@ -1295,6 +1296,14 @@ FAULT_CASES = [
         (SymbolUnsettled(fault=LayoutFault.SYMBOL_UNSETTLED, row=0, name='Fullpass', field='currency', shown='$'),),
     ),
     (
+        lambda: attempted([RAW | {'fee': '2,80 €'}]),
+        (NotANumber(fault=LayoutFault.NOT_A_NUMBER, row=0, name='Fullpass', field='fee', shown='2,80 €'),),
+    ),
+    (
+        lambda: attempted([RAW | {'alt_price': 'or 3 125 Kč', 'alt_amount': '3 125 Kč', 'alt_currency': 'CZK'}]),
+        (NotANumber(fault=LayoutFault.NOT_A_NUMBER, row=0, name='Fullpass', field='alt_amount', shown='3 125 Kč'),),
+    ),
+    (
         lambda: attempted([RAW, RAW | {'name': 'Partypass'}]),
         (DuplicateKey(fault=LayoutFault.DUPLICATE_KEY, key='1'),),
     ),
@@ -1306,6 +1315,13 @@ def test_a_broken_read_names_its_faults(read: Callable[[], LogEntry | Declined],
     """The log keeps what broke the recipe as typed faults, which a repair's check and its question read, beside the
     words."""
     assert faults_of(read()) == faults
+
+
+@pytest.mark.parametrize(('fee', 'read'), [(None, None), ('', None), (' ', None), ('0.0', None), ('2,80', 2.8)])
+def test_a_row_with_no_fee_or_a_fee_of_nothing_has_none(fee: str | None, read: float | None) -> None:
+    got = attempted([RAW | {'fee': fee}])
+    assert isinstance(got, Read)
+    assert got.rows[0].fee == read
 
 
 def test_every_layout_fault_is_reached() -> None:
@@ -1476,7 +1492,8 @@ def test_first_reads_count_against_the_budget(files: Path) -> None:
         Client(ANSWER.model_dump_json(), ANSWER.model_dump_json()), FEST, entry(ROWS), [entry(ROWS)]
     )
     assert round(spend.month_usd(), 3) == round(
-        spend.usd(Model.CLAUDE_OPUS_5_5, 6000, 2000) + spend.usd(Model.CLAUDE_SONNET_5_5, 6000, 2000), 3
+        spend.usd(Model.CLAUDE_OPUS_5_5, 6000, 2000) + spend.usd(Model.CLAUDE_SONNET_5_5, 6000, 2000),
+        3,
     )
 
 

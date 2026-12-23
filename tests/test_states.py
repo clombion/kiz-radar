@@ -268,6 +268,7 @@ LITERALS = {
     frozenset(
         {'agent', 'admin'}
     ),  # who makes a repair's candidate besides a model, or accepts or refuses it, records.Maker
+    frozenset({'fee', 'alt_amount'}),  # a row's numbers that may be absent, records.NotANumber
     # a ticket row's fields, records.RowField, and its two currencies, records.SymbolUnsettled
     frozenset(Row.model_fields),
     frozenset({'currency', 'alt_currency'}),

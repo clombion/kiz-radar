@@ -37,6 +37,7 @@ from pipeline.records import (
     Json,
     LogEntry,
     NoRows,
+    NotANumber,
     NoTickets,
     NoWidget,
     PageRecipe,
@@ -480,6 +481,16 @@ def judged(
             for k in ('currency', 'alt_currency')
             if (shown := ' '.join((r[k] or '').split())) and row[k] is None
         ]
+        wordy: list[tuple[Literal['fee', 'alt_amount'], str]] = [
+            (k, shown)
+            for k in ('fee', 'alt_amount')
+            if (shown := ' '.join((r[k] or '').split())) and number(shown) is None
+        ]
+        if wordy:
+            bad += [f'row {i} ({row["name"] or row["key"]}): {k} {shown!r} is no number' for k, shown in wordy]
+            faults += [
+                NotANumber(fault=LayoutFault.NOT_A_NUMBER, row=i, name=name, field=k, shown=shown) for k, shown in wordy
+            ]
         if unsettled:
             bad += [
                 f'row {i} ({row["name"] or row["key"]}): {k} {shown!r} names {", ".join(currencies.meanings(shown))}: '
@@ -490,6 +501,7 @@ def judged(
                 SymbolUnsettled(fault=LayoutFault.SYMBOL_UNSETTLED, row=i, name=name, field=k, shown=shown)
                 for k, shown in unsettled
             ]
+        if wordy or unsettled:
             continue
         try:
             got.append(Row.model_validate(row))
@@ -510,7 +522,7 @@ def told(fault: Fault) -> str:
     match fault:
         case RowRefused():
             return f'{fault.fault}: row {fault.row} ({fault.name}): {", ".join(fault.fields) or "the row as a whole"}'
-        case SymbolUnsettled():
+        case SymbolUnsettled() | NotANumber():
             return f'{fault.fault}: row {fault.row} ({fault.name}): {fault.field} {fault.shown!r}'
         case DuplicateKey():
             return f'{fault.fault}: {fault.key}'

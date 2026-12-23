@@ -20,9 +20,10 @@ an API's empty list, or no rows on a site that hides its sold-out tickets), clos
 are closed or suspended in words its recipe's closed pattern matches, which the entry quotes), refused (no rows and an
 HTTP error), unreachable (the page could not be reached or would not load), or layout_broken (the recipe's selectors
 fail, no rows on a site that shows its sold-out tickets, two rows with one key, a row without its key, name, price,
-amount or currency, or a currency symbol of several the recipe doesn't settle: each a fault the entry names, and the
-recipe needs repairing; the page is kept as a snapshot, tickets/snapshots/, for the repair's check). A read that can't
-be made here at all (no browser would start) is no entry: the run stops reading pages, and fails.
+amount or currency, a fee or second price that is no number, or a currency symbol of several the recipe doesn't settle:
+each a fault the entry names, and the recipe needs repairing; the page is kept as a snapshot, tickets/snapshots/, for
+the repair's check). A read that can't be made here at all (no browser would start) is no entry: the run stops reading
+pages, and fails.
 
 A first read (tickets/reads/<event_id>.json, a records.FirstRead) says which pass each ticket is, by its key, from the
 rows of one logged read (rows_at) and the festival's description: every ticket is in a tier or skipped, and dates and

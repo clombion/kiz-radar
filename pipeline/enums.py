@@ -83,6 +83,7 @@ class LayoutFault(StrEnum):
     NO_ROWS = 'no_rows'
     ROW_REFUSED = 'row_refused'
     SYMBOL_UNSETTLED = 'symbol_unsettled'
+    NOT_A_NUMBER = 'not_a_number'
     DUPLICATE_KEY = 'duplicate_key'
 
 

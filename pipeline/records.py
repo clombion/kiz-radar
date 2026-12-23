@@ -538,13 +538,24 @@ class SymbolUnsettled(Record):
     shown: Text
 
 
+class NotANumber(Record):
+    """A fee or a second price a row's field found, whose text is no number."""
+
+    fault: Literal[LayoutFault.NOT_A_NUMBER]
+    row: Annotated[int, Field(ge=0)]
+    name: Text | None
+    field: Literal['fee', 'alt_amount']
+    shown: Text
+
+
 class DuplicateKey(Record):
     fault: Literal[LayoutFault.DUPLICATE_KEY]
     key: Text
 
 
 type Fault = Annotated[
-    SelectorError | NoWidget | NoTickets | NoRows | RowRefused | SymbolUnsettled | DuplicateKey, Discriminator('fault')
+    SelectorError | NoWidget | NoTickets | NoRows | RowRefused | SymbolUnsettled | NotANumber | DuplicateKey,
+    Discriminator('fault'),
 ]
 
 

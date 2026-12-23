@@ -9,7 +9,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | Data point | States | Produced by |
 | -- | -- | -- |
 | **page_read**, each logged attempt to read a ticket page | `read`, `refused`, `empty`, `unreachable`, `closed`, `layout_broken` | tickets_reading.attempt |
-| **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `duplicate_key` | tickets_reading |
+| **layout_fault**, each fault a read finds with its recipe (page_read layout_broken) | `selector_error`, `no_widget`, `no_tickets`, `no_rows`, `row_refused`, `symbol_unsettled`, `not_a_number`, `duplicate_key` | tickets_reading |
 | **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable` | tickets_repair |
 | **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `quote_absent`, `person` | tickets_repair.check |
 | **repair_change**, each change a candidate recipe makes that the person accepting it sees | `prices_changed`, `names_changed`, `tickets_gone`, `new_tickets`, `keys_all_new`, `closed_page`, `visible_changed`, `wait_changed`, `reseller_changed`, `new_site` | tickets_repair.check |
@@ -77,6 +77,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | layout_fault · `no_rows` | kept | — | — | no ticket rows, on a site that shows its sold-out tickets |
 | layout_fault · `row_refused` | kept | — | — | a row lacks its key, name, price, amount or currency, or holds a value its record refuses |
 | layout_fault · `symbol_unsettled` | kept | — | — | a row shows a currency symbol of several the recipe does not settle |
+| layout_fault · `not_a_number` | kept | — | — | a fee or second price it found is not a number |
 | layout_fault · `duplicate_key` | kept | — | — | two rows have one key |
 | repair · `proposed` | waits | — | admin: accept it (tickets recipe accept) or refuse it (tickets recipe refuse) | a candidate passed the check on the snapshots of the site's pages |
 | repair · `accepted` | kept | — | — | a person accepted the candidate, and its live reads of the site's pages passed the check |
