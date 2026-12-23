@@ -41,8 +41,8 @@ that stands for several currencies (`$`, `kr`, `¥`) is the one the recipe's `sy
 (`{"shown": "$", "means": "USD", "hosts": ["www.eventbrite.com"]}`, every host of the recipe when `hosts` is left out),
 and a row showing one they don't settle breaks the recipe. A site that hides its sold-out tickets has no sold-out field:
 a page of it with no rows lists nothing (`empty`), where elsewhere no rows breaks the recipe. A sold-out field that
-reads an attribute has a `match`, and an API recipe's one is anchored at both ends (`^false$`), so that it reads sold
-out from the value, not from there being one.
+reads an attribute, or the row's own text, has a `match`, and an API recipe's one is anchored at both ends (`^false$`),
+so that it reads sold out from the value, not from there being one.
 
 The recipe also says whether the tickets sit on another address (a widget, built from a pattern in the link or its page:
 Eventbrite's event page leads to its checkout; https on one of the recipe's `hosts`, or the read is broken,

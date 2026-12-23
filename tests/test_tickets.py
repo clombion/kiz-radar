@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from pipeline import (
     ROOT,
@@ -60,6 +61,7 @@ from pipeline.records import (
     Failed,
     Fault,
     Fetched,
+    Find,
     FirstRead,
     FirstReadAnswer,
     FoundRow,
@@ -1104,6 +1106,27 @@ def test_a_recipe_reads_the_page_or_the_api_never_a_mix() -> None:
     assert not valid(api | {'row': '.ticket'})  # an API recipe with page rows
     assert not valid(page | {'api': api['api']})  # page rows and an API
     assert not valid(page | {'fields': api['fields'], 'row': page['row']})  # page rows read by api fields
+
+
+@pytest.mark.parametrize(
+    ('find', 'fits'),
+    [
+        ({'css': '.gone'}, True),  # there or not
+        ({'match': 'Sold out'}, True),
+        ({'css': '.stock', 'attr': 'data-left'}, False),
+        ({}, False),
+    ],
+)
+def test_a_sold_out_field_reads_no_value_that_every_row_has(find: dict[str, str], *, fits: bool) -> None:
+    assert isinstance(SITE.recipe, PageRecipe)
+    found = Find.model_validate({'css': None, 'attr': None, 'match': None} | find)
+    sold_out = SITE.recipe.fields.model_copy(update={'sold_out': found})
+    given = SITE.recipe.model_copy(update={'fields': sold_out}).model_dump_json()
+    if fits:
+        _ = RECIPE.validate_json(given)
+    else:
+        with pytest.raises(ValidationError, match='would make every ticket sold out'):
+            _ = RECIPE.validate_json(given)
 
 
 def test_no_rows_are_an_empty_page_where_a_site_lists_its_tickets_or_hides_sold_out_ones() -> None:

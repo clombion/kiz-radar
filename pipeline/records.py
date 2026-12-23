@@ -1025,10 +1025,12 @@ class PageRecipe(Site):
 
     @model_validator(mode='after')
     def sold_out_by_its_value(self) -> Self:
-        if (f := self.fields.sold_out) and f.attr and f.match is None:
+        if (f := self.fields.sold_out) is None or f.match is not None:
+            return self
+        if f.attr or (f.css is None and f.up is None):
+            what = f'the attribute {f.attr}' if f.attr else "the row's own text"
             raise ValueError(
-                f'fields.sold_out reads the attribute {f.attr} with no match: an attribute a row always has would '
-                'make every ticket sold out'
+                f'fields.sold_out reads {what} with no match: what a row always has would make every ticket sold out'
             )
         return self
 
