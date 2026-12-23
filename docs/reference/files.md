@@ -23,7 +23,7 @@ one.
 | `pipeline/stations.csv` | `Station` | The stop an airport's trips into a city start from (pipeline/measure.py), when Transitous knows one near it (its columns stop_id, name, lat and lon, all empty when it knows none: those trips start at the airport's point). |
 | `pipeline/screened.csv` | `Screened` | How long the quickest trip by public transport from an airport into a festival city takes on a Friday evening, as Transitous's many-to-one search found it on a day (pipeline/measure.py): none when it found no trip. The search counts a wait for the first vehicle as travel, so it screens; a Routed row says how long the trip takes. |
 | `pipeline/routed.csv` | `Routed` | The quickest trip by public transport from an airport into a festival city leaving on a Friday afternoon, as Transitous's route search found it on a day (pipeline/measure.py) (its columns minutes, changes and modes, all empty when it found none). |
-| `pipeline/spend.csv` | `Spent` | A request to Claude and what it cost; thinking counts as output. |
+| `pipeline/spend.csv` | `Spent` | A request to Claude and what it cost; thinking counts as output, and cached tokens as input, at their rates. |
 | `pipeline/rates.csv` | `Rate` | Units of a currency per euro, on a day. |
 | `pipeline/promo_codes.csv` | `Promo` | A promo code for a festival, ours, not kizomba-world's. |
 | `pipeline/people.csv` | `Person` | Someone who shares their festival plans: the artist records they are (';'-separated match keys), whether cards name them (featured) or only count them, and the city they live in, when they said, which the Friends tab finds people near a visitor by. |

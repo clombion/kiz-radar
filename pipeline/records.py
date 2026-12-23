@@ -1922,7 +1922,7 @@ class Search(Record):
 
 
 class Spent(CsvRow):
-    """A request to Claude and what it cost; thinking counts as output."""
+    """A request to Claude and what it cost; thinking counts as output, and cached tokens as input, at their rates."""
 
     FILE = 'pipeline/spend.csv'
 

@@ -839,10 +839,10 @@ def test_a_template_with_a_marker_left_fails() -> None:
 
 
 def test_requests_stop_once_the_months_budget_is_spent() -> None:
-    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, 1_000_000, 5_000_000)  # $104, about €93
+    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, spend.Used(1_000_000, 5_000_000))  # $104, about €93
     client = Client(prices_answer('Full pass 80€ until 31.01'))
     assert not isinstance(ask.ask(client, JOB), Declined)
-    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, 0, 1_000_000)  # $20 more: over €100
+    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, spend.Used(0, 1_000_000))  # $20 more: over €100
     out = ask.ask(client, JOB)
     assert isinstance(out, Declined)
     assert out.cause == CallCause.BUDGET
@@ -855,14 +855,14 @@ def test_the_months_spending_reads_the_ledger_once_and_then_counts_each_request(
 ) -> None:
     """A request's thread appends to the ledger while another's asks the month's total: the total is read from the
     ledger once, so no reader meets a row half written."""
-    _ = spend.record('prices', Model.CLAUDE_SONNET_5_5, 1_000_000, 0)  # $2, before the total is first asked
+    _ = spend.record('prices', Model.CLAUDE_SONNET_5_5, spend.Used(1_000_000, 0))  # $2, before the total is first asked
     assert spend.month_usd() == 2
 
     def unread() -> list[Spent]:
         pytest.fail('the ledger was read again')
 
     monkeypatch.setattr(Spent, 'read', unread)
-    _ = spend.record('prices', Model.CLAUDE_SONNET_5_5, 0, 100_000)  # $1
+    _ = spend.record('prices', Model.CLAUDE_SONNET_5_5, spend.Used(0, 100_000))  # $1
     assert spend.month_usd() == 3
 
 
@@ -911,9 +911,23 @@ def test_a_reply_cut_short_mid_stream_is_in_the_ledger() -> None:
 
 
 def test_a_request_costs_its_models_prices() -> None:
-    assert spend.usd(Model.CLAUDE_HAIKU_5_5, 100_000, 100_000) == 0.06
-    assert spend.usd(Model.CLAUDE_HAIKU_5_5, 200_000, 0) == 0.10  # a long prompt costs Haiku more
-    assert spend.usd(Model.CLAUDE_SONNET_5_5, 1_000, 1_000) == 0.012
+    assert spend.usd(Model.CLAUDE_HAIKU_5_5, spend.Used(100_000, 100_000)) == 0.06
+    assert spend.usd(Model.CLAUDE_HAIKU_5_5, spend.Used(200_000, 0)) == 0.10  # a long prompt costs Haiku more
+    assert spend.usd(Model.CLAUDE_SONNET_5_5, spend.Used(1_000, 1_000)) == 0.012
+
+
+def test_a_requests_cached_tokens_cost_what_writing_and_reading_them_does() -> None:
+    million = 1_000_000
+    assert spend.usd(Model.CLAUDE_OPUS_5_5, spend.Used(0, 0, written=million)) == pytest.approx(5)
+    assert spend.usd(Model.CLAUDE_OPUS_5_5, spend.Used(0, 0, read=million)) == pytest.approx(0.20)
+    assert spend.usd(Model.CLAUDE_FABLE_5_1, spend.Used(0, 0, read=million)) == pytest.approx(0.25)
+    assert spend.usd(Model.CLAUDE_HAIKU_5_5, spend.Used(0, 0, read=100_000)) == pytest.approx(0.001)
+    assert spend.usd(Model.CLAUDE_HAIKU_5_5, spend.Used(0, 0, read=200_000)) == pytest.approx(0.01)  # a long prompt
+    _ = spend.record('recipe_repair', Model.CLAUDE_OPUS_5_5, spend.Used(1_000, 2_000, written=3_000, read=500_000))
+    [spent] = Spent.read()
+    assert (spent.input_tokens, spent.output_tokens) == (504_000, 2_000)  # every token in, cached or not
+    assert spent.usd == pytest.approx(0.004 + 0.04 + 0.015 + 0.10)
+    assert spend.month_usd() == spent.usd
 
 
 def source(con: Db, *events: tuple[int, str | None]) -> Db:

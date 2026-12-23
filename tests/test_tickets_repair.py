@@ -705,7 +705,7 @@ def test_accept_shows_each_festival_side_by_side(
 
 # ---- a model's draft
 
-ASKED_COST = spend.usd(tickets_repair.MODEL, INPUT_TOKENS, OUTPUT_TOKENS)
+ASKED_COST = spend.usd(tickets_repair.MODEL, spend.Used(INPUT_TOKENS, OUTPUT_TOKENS))
 
 
 @pytest.fixture
@@ -819,7 +819,7 @@ def nothing_asked(client: Client) -> None:
 
 
 def test_a_spent_budget_asks_nothing_and_records_nothing(asked_site: Reader) -> None:
-    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, 0, 6_000_000)  # $120
+    _ = spend.record('prices', Model.CLAUDE_OPUS_5_5, spend.Used(0, 6_000_000))  # $120
     client = Client()
     with pytest.raises(SystemExit, match=r'gave no answer: budget: .*; nothing recorded$'):
         tickets_repair.cmd_ask(asked_site, 'goandance', (), client)

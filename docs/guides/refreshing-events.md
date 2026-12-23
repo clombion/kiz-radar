@@ -30,9 +30,9 @@ days as the run's artifact.
 ## What a run costs, and when it stops
 
 Asking Claude has a budget of €100 a month (`pipeline/spend.py`): every request goes in `pipeline/spend.csv` with its
-model, tokens and cost. Once the month's spend reaches the budget, the steps stop asking and leave the rest for next
-month, and the run fails so the stop is seen. A run after a prompt change asks everything again: one costs about $11,
-most of it ($8.71) the ticket pages' first reads.
+model, tokens and cost, the tokens Claude's prompt cache holds at their own rates. Once the month's spend reaches the
+budget, the steps stop asking and leave the rest for next month, and the run fails so the stop is seen. A run after a
+prompt change asks everything again: one costs about $11, most of it ($8.71) the ticket pages' first reads.
 
 | Outcome of a run | What is committed | Run marked |
 | -- | -- | -- |

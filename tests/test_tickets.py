@@ -1492,7 +1492,8 @@ def test_first_reads_count_against_the_budget(files: Path) -> None:
         Client(ANSWER.model_dump_json(), ANSWER.model_dump_json()), FEST, entry(ROWS), [entry(ROWS)]
     )
     assert round(spend.month_usd(), 3) == round(
-        spend.usd(Model.CLAUDE_OPUS_5_5, 6000, 2000) + spend.usd(Model.CLAUDE_SONNET_5_5, 6000, 2000),
+        spend.usd(Model.CLAUDE_OPUS_5_5, spend.Used(6000, 2000))
+        + spend.usd(Model.CLAUDE_SONNET_5_5, spend.Used(6000, 2000)),
         3,
     )
 

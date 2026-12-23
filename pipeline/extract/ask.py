@@ -178,6 +178,17 @@ def billed(stream: Stream) -> Usage | None:
         return None
 
 
+def charged(request: Request, usage: Usage) -> None:
+    """Add a request to the ledger, by the tokens the API says it used."""
+    used = spend.Used(
+        fresh=usage.input_tokens,
+        out=usage.output_tokens,
+        written=usage.cache_creation_input_tokens or 0,
+        read=usage.cache_read_input_tokens or 0,
+    )
+    _ = spend.record(request.step, request.model, used)
+
+
 def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> Message | Declined:
     """One request's reply, in the ledger under its step whatever became of it; or why there is none."""
     if why := spend.spent():
@@ -194,11 +205,11 @@ def reply_to(client: Client, request: Request, messages: list[MessageParam]) -> 
                 reply = stream.get_final_message()
             except SDK_ERRORS:
                 if usage := billed(stream):
-                    _ = spend.record(request.step, request.model, usage.input_tokens, usage.output_tokens)
+                    charged(request, usage)
                 raise
     except SDK_ERRORS as e:
         return sdk_declined(e)
-    _ = spend.record(request.step, request.model, reply.usage.input_tokens, reply.usage.output_tokens)
+    charged(request, reply.usage)
     return reply
 
 

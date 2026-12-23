@@ -613,7 +613,7 @@ def estimate(client: ask.Client, request: ask.Request) -> Estimate | Declined:
         case Declined() as d:
             return d
         case tokens:
-            return Estimate(tokens, spend.usd(request.model, tokens, OUTPUT_TOKENS))
+            return Estimate(tokens, spend.usd(request.model, spend.Used(tokens, OUTPUT_TOKENS)))
 
 
 def model_draft(
