@@ -1,17 +1,17 @@
 // Amounts in a currency: the price steps of each currency the site shows, an amount converted by the euro's rates, and
-// how it is written. Pure: the visitor's currency, the rates and a full pass's steps are arguments (money.ts gives the
+// how it is written. Pure: the visitor's currency, the rates and the admin's steps are arguments (money.ts gives the
 // visitor's).
 
 export type Steps = Readonly<{ cheap: number; fair: number }>;
 export type Step = keyof Steps;
 export type Currency = 'NOK' | 'EUR' | 'USD';
-// Price steps are round numbers in each currency. A full pass's are the admin's (pipeline/site.toml, in site.json).
-// These are a return flight's and a trip's (the full pass and the flight together), which the site reads when it shows
-// flight prices: it shows none (pipeline/site.toml).
-export const CURRENCIES: Readonly<Record<Currency, { label: string; flight: Steps; trip: Steps }>> = {
-  NOK: { label: 'kr', flight: { cheap: 1500, fair: 2500 }, trip: { cheap: 3000, fair: 5000 } },
-  EUR: { label: '€', flight: { cheap: 150, fair: 250 }, trip: { cheap: 300, fair: 500 } },
-  USD: { label: '$', flight: { cheap: 175, fair: 275 }, trip: { cheap: 350, fair: 550 } },
+// Price steps are round numbers in each currency. A full pass's, and a trip's (the full pass and the flight together),
+// are the admin's (pipeline/site.toml, in site.json). These are a return flight's, which the design with flight prices
+// reads (mode.ts).
+export const CURRENCIES: Readonly<Record<Currency, { label: string; flight: Steps }>> = {
+  NOK: { label: 'kr', flight: { cheap: 1500, fair: 2500 } },
+  EUR: { label: '€', flight: { cheap: 150, fair: 250 } },
+  USD: { label: '$', flight: { cheap: 175, fair: 275 } },
 };
 export const isCurrency = (c: string | undefined): c is Currency => c !== undefined && Object.hasOwn(CURRENCIES, c);
 
@@ -38,7 +38,7 @@ export const span = (from: number, to: number, c: string): string =>
   c === 'NOK' ? `${grouped(from)}–${written(to, c)}` : `${written(from, c)}–${written(to, c)}`;
 
 // what a price step is of: a full pass, a return flight, or a trip (the pass and the flight together)
-type Priced = 'pass' | 'flight' | 'trip';
+export type Priced = 'pass' | 'flight' | 'trip';
 // what the views need of prices, in one currency
 export interface Prices {
   // an amount in the currency, or null when there is no rate for it
@@ -58,16 +58,21 @@ export interface Prices {
   // amount (a flight price, which changes by the hour) reads "~" in every currency.
   readonly money: (amount: number, from?: string, opts?: { readonly approx?: boolean }) => string;
 }
-// prices in a currency, converted by the rate of each currency to the euro (undefined where there is none), with a full
-// pass's steps in it, read when a step is asked
-export function pricesIn(currency: Currency, rate: (c: string) => number | undefined, pass: () => Steps): Prices {
+// prices in a currency, converted by the rate of each currency to the euro (undefined where there is none), with the
+// admin's steps in it, of a full pass or a trip, read when a step is asked
+export function pricesIn(
+  currency: Currency,
+  rate: (c: string) => number | undefined,
+  set: (what: Exclude<Priced, 'flight'>) => Steps,
+): Prices {
   const convert = (amount: number, from = 'EUR'): number | null => {
     if (from === currency) return amount;
     const a = rate(from),
       b = rate(currency);
     return a === undefined || b === undefined ? null : (amount / a) * b;
   };
-  const step = (what: Priced, name: Step): number => (what === 'pass' ? pass() : CURRENCIES[currency][what])[name];
+  const step = (what: Priced, name: Step): number =>
+    (what === 'flight' ? CURRENCIES[currency].flight : set(what))[name];
   const rounded = (n: number): number => (currency === 'NOK' ? Math.round(n / 10) * 10 : Math.round(n));
   const approximately = (n: number): string => `~${written(n, currency)}`;
   const shown = (amount: number, from: string): number | null => {

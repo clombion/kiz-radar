@@ -5,7 +5,7 @@
 
 import type { BindParams, Database, QueryExecResult } from 'sql.js';
 import { today } from './days.ts';
-import { int, list, pair, record, text } from './json.ts';
+import { int, list, nullable, pair, record, text } from './json.ts';
 import { get } from './net.ts';
 import { read, type RowOf, type Shape, str } from './rows.ts';
 import { SCHEMA } from './schema.ts';
@@ -13,14 +13,18 @@ import { SCHEMA } from './schema.ts';
 const SQLJS = new URL(/* @vite-ignore */ '../vendor/', import.meta.url); // sql-wasm.wasm, beside the script index.html loads
 const DATA = new URL(/* @vite-ignore */ '../data/', import.meta.url);
 
-// site.json, written by the same build as kiz.sqlite: home airport, destinations, the price steps of a full pass in
-// each currency the site shows (pipeline/site.toml), dates covered, build time
+// site.json, written by the same build as kiz.sqlite: home airport, destinations, the price steps of a full pass, and
+// of a pass and its flight, in each currency the site shows (pipeline/site.toml), the last day the site shows flight
+// prices (null: none), dates covered, build time
 const PLACE = record({ code: text, name: text });
 const STEPS = record({ cheap: int, fair: int });
+const BY_CURRENCY = record({ NOK: STEPS, EUR: STEPS, USD: STEPS });
 const SUMMARY = record({
   home: record({ code: text, city: text, city_key: text }), // the home airport, and the city it is in (cities)
   destinations: list(PLACE),
-  pass_steps: record({ NOK: STEPS, EUR: STEPS, USD: STEPS }),
+  pass_steps: BY_CURRENCY,
+  trip_steps: BY_CURRENCY,
+  prices_until: nullable(text),
   events_range: pair(text),
   built_at: text,
 });

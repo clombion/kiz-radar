@@ -1,8 +1,8 @@
 """The festival weekends, and what the fare history (pipeline/fare_store.py) says of each: the weekends a trip from
 home leaves on, to the airports a festival can fly to (weekends_of); each one's standing, the one rule of what its
-searches from home say of its fare, which the searching (pipeline/fares.py) reads (standing); and the fare a site
-that shows flight prices has for it (current): the site shows none (pipeline/site.toml). Apart from the searching, whose
-dependency group a build has not.
+searches from home say of its fare, which the searching (pipeline/fares.py) reads (standing); and the fare it has, which
+the build publishes when the site may show flight prices (current; pipeline/site.toml), shown while it is fresh
+(FRESH_DAYS). Apart from the searching, whose dependency group a build has not.
 """
 
 import datetime as dt
@@ -14,6 +14,7 @@ from pipeline import airports, cities, claims, export
 from pipeline.enums import FareMode, FareOutcome, FareStanding, FareTicket, FareVendor, Listing
 from pipeline.records import Offer, Record, Search, day_of
 
+FRESH_DAYS = 14  # the site shows what a search found through this many days after it
 NIGHTS = 3  # a weekend's flight is out on the Friday and back on the Monday, the one place this is said
 # airlines have their flights on sale this far ahead: a weekend further on may lack a flight that will fly, so a search
 # made further ahead that finds none teaches no flight of it (taught)

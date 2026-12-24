@@ -6,6 +6,7 @@ import { buttons } from './buttons.ts';
 import { classes } from './classes.ts';
 import { clicks } from './clicks.ts';
 import { env } from './env.ts';
+import { fares } from './fares.ts';
 import { fetch } from './fetch.ts';
 import { flags } from './flags.ts';
 import { focuses } from './focuses.ts';
@@ -41,6 +42,7 @@ const plugin: { meta: { name: string }; rules: Readonly<Record<string, Rule>> } 
     classes,
     clicks,
     env,
+    fares,
     fetch,
     flags,
     focuses,

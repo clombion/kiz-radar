@@ -349,7 +349,9 @@ export const STATES = {
   "full_pass": {
    "disposition": "card",
    "wording": "Full pass {price}",
-   "forms": {},
+   "forms": {
+    "with_flight": "With the flight: about {sum}"
+   },
    "icon": null,
    "link": null,
    "counts": null
@@ -357,7 +359,9 @@ export const STATES = {
   "package": {
    "disposition": "card",
    "wording": "Package with hotel {price}",
-   "forms": {},
+   "forms": {
+    "with_flight": "With the flight: about {sum}, hotel included"
+   },
    "icon": null,
    "link": null,
    "counts": null
@@ -1020,41 +1024,42 @@ export const STATES = {
  "fare_standing": {
   "priced": {
    "disposition": "card",
-   "wording": null,
-   "forms": {},
+   "wording": "{price} · seen {ago}",
+   "forms": {
+    "stops": "{price} · {stops} · seen {ago}",
+    "card": "flight {price} to {airport}, seen {ago}"
+   },
    "icon": null,
    "link": null,
    "counts": null
   },
   "listed": {
    "disposition": "note",
-   "wording": "no price found",
-   "forms": {
-    "card": "no flight price yet"
-   },
+   "wording": "flights, none with a price · checked {ago}",
+   "forms": {},
    "icon": null,
    "link": null,
    "counts": null
   },
   "no_flight": {
    "disposition": "note",
-   "wording": "no flight that weekend",
+   "wording": "no flight found on these dates · checked {ago}",
    "forms": {},
    "icon": null,
    "link": null,
    "counts": null
   },
   "unanswered": {
-   "disposition": "note",
-   "wording": "no flight price yet",
+   "disposition": "kept",
+   "wording": null,
    "forms": {},
    "icon": null,
    "link": null,
    "counts": null
   },
   "not_asked": {
-   "disposition": "note",
-   "wording": "no flight price yet",
+   "disposition": "kept",
+   "wording": null,
    "forms": {},
    "icon": null,
    "link": null,

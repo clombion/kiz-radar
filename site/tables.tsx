@@ -4,6 +4,7 @@ import { createSignal, flush, For } from 'solid-js';
 import type { SqlValue } from 'sql.js';
 import { choices } from './controls.tsx';
 import { exec, q, sql } from './db.ts';
+import { byMode, PRICES_QUERY } from './mode.ts';
 import { Redrawn } from './mount.tsx';
 import { message } from './report.ts';
 import { opt, str } from './rows.ts';
@@ -104,7 +105,11 @@ export function sqlPage(): JSX.Element {
     sql`SELECT m.name, m.type, d.description FROM sqlite_master m LEFT JOIN table_docs d ON d.name = m.name
     WHERE m.type IN ('table','view') AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name`,
   );
-  const first = EXAMPLES[0]?.[1] ?? '';
+  const examples = byMode({
+    without: () => EXAMPLES,
+    with: () => [...EXAMPLES, ['Flight prices seen in the last 14 days', PRICES_QUERY] as const],
+  });
+  const first = examples[0]?.[1] ?? '';
   const [result, setResult] = createSignal<Ran>(ran(first));
   let area: HTMLTextAreaElement | undefined;
   const run = () => {
@@ -127,10 +132,10 @@ export function sqlPage(): JSX.Element {
         </p>
         <div class="toolbar">
           {choices(
-            EXAMPLES.map(([title], i) => [i, title] as const),
+            examples.map(([title], i) => [i, title] as const),
             null,
             (i) => {
-              const chosen = EXAMPLES[i];
+              const chosen = examples[i];
               if (chosen) write(chosen[1]);
             },
             { label: 'Example queries' },

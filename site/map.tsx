@@ -11,14 +11,14 @@ import { needs, q, sql } from './db.ts';
 import { eventCard } from './eventcard.tsx';
 import { cheapest, type Compared, type Festival, withDetails } from './festivals.ts';
 import { Drawing } from './icons.ts';
-import { byMode } from './mode.ts';
+import { mode, type Mode } from './mode.ts';
 import { currency, money, step, under } from './money.ts';
 import { disposal, redrawing, Redrawn, type ViewProps } from './mount.tsx';
 import { get } from './net.ts';
 import { done } from './report.ts';
 import { changed, cityOf, cityOnMapHref, eventOnMapHref, mapHref, readState, showInAddressBar } from './routes.ts';
 import { EVENT } from './rows.ts';
-import { countryName, flag } from './ui.ts';
+import { countryName, flag, home } from './ui.ts';
 import { plural } from './wording.ts';
 
 const WORLD = new URL(/* @vite-ignore */ '../vendor/countries-50m.json', import.meta.url); // world-atlas, copied by the build
@@ -53,11 +53,12 @@ interface City {
   readonly n: number;
   readonly popular: number;
   readonly pass: Compared | null; // the cheapest full pass of its festivals, when one has a price
+  readonly flight: Compared | null; // the cheapest flight seen to them, on a site with flight prices
 }
 // the festivals in view, by city, with what each city's bubble shows
-function citiesOf(events: readonly Placed[]): City[] {
+function citiesOf(events: readonly Placed[], design: Mode): City[] {
   // each city as its festivals are added, built in place (City is read-only)
-  const groups = new Map<string, Omit<City, 'events' | 'n' | 'popular' | 'pass'> & { events: Placed[] }>();
+  const groups = new Map<string, Omit<City, 'events' | 'n' | 'popular' | 'pass' | 'flight'> & { events: Placed[] }>();
   for (const e of events) {
     const k = e.city_key;
     const g = groups.get(k) ?? { key: k, city: e.city, cc: e.country_code, lat: e.lat, lon: e.lon, events: [] };
@@ -69,6 +70,7 @@ function citiesOf(events: readonly Placed[]): City[] {
     n: c.events.length,
     popular: c.events.reduce((sum, e) => sum + e.popular_artists, 0),
     pass: cheapest(c.events),
+    flight: design.kind === 'with' ? (design.fares.least(c.events)?.price ?? null) : null,
   }));
 }
 type Band = readonly [string, (c: City) => boolean, string];
@@ -84,35 +86,46 @@ const bubble = (c: City, scheme: Scheme) =>
     fillOpacity: 0.85,
     bubblingMouseEvents: false,
   }).bindTooltip(
-    `${c.city} · ${plural(c.n, 'festival')}${c.pass === null ? '' : ` · full passes from ${c.pass.said}`}`,
+    `${c.city} · ${plural(c.n, 'festival')}${c.pass === null ? '' : ` · full passes from ${c.pass.said}`}${c.flight === null ? '' : ` · flights seen from ${c.flight.said}`}`,
     { direction: 'top', offset: [0, -6] },
   );
 // what the bubbles can be coloured by is the design's (mode.ts)
-const COLORS = byMode({
+type Color = 'pass' | 'flight' | 'popular';
+const COLORS: Readonly<Record<Mode['kind'], readonly (readonly [Color, string])[]>> = {
   without: [
     ['pass', 'Pass price'],
     ['popular', 'Well-known artists'],
   ],
-});
-type Color = (typeof COLORS)[number][0];
+  with: [
+    ['pass', 'Pass price'],
+    ['flight', 'Flight price'],
+    ['popular', 'Well-known artists'],
+  ],
+};
+// the bands of a price, by its steps in the visitor's currency
+const priceBands = (what: 'pass' | 'flight', none: string): readonly Band[] => [
+  [
+    `under ${money(step(what, 'cheap'), currency)}`,
+    (c) => c[what] !== null && under(c[what].amount, what, 'cheap'),
+    '--good',
+  ],
+  [
+    span(step(what, 'cheap'), step(what, 'fair'), currency),
+    (c) => c[what] !== null && under(c[what].amount, what, 'fair'),
+    '--mid',
+  ],
+  [`over ${money(step(what, 'fair'), currency)}`, (c) => c[what] !== null, '--bad'],
+  [none, () => true, '--none'],
+];
 const COLOR_BY: Readonly<Record<Color, Scheme>> = {
   // by a full pass's price steps, fixed amounts in the visitor's currency (pipeline/site.toml)
   pass: {
     title: () => 'Cheapest full pass',
-    bands: () => [
-      [
-        `under ${money(step('pass', 'cheap'), currency)}`,
-        (c) => c.pass !== null && under(c.pass.amount, 'pass', 'cheap'),
-        '--good',
-      ],
-      [
-        span(step('pass', 'cheap'), step('pass', 'fair'), currency),
-        (c) => c.pass !== null && under(c.pass.amount, 'pass', 'fair'),
-        '--mid',
-      ],
-      [`over ${money(step('pass', 'fair'), currency)}`, (c) => c.pass !== null, '--bad'],
-      ['no pass price yet', () => true, '--none'],
-    ],
+    bands: () => priceBands('pass', 'no pass price yet'),
+  },
+  flight: {
+    title: () => `Cheapest flight seen from ${home().city}`,
+    bands: () => priceBands('flight', 'no flight price'),
   },
   popular: {
     title: () => 'Bookings of well-known artists',
@@ -162,9 +175,11 @@ export function map({ sub, qs }: ViewProps): JSX.Element {
   const countriesOf = [...new Set(events.map((e) => e.country_code))].sort((a, b) =>
     countryName(a).localeCompare(countryName(b)),
   );
+  const design = mode();
+  const colors = COLORS[design.kind];
   const { state: url, dropped } = readState(qs, DEFAULTS, {
     when: WHEN.map(([v]) => v),
-    color: COLORS.map(([v]) => v),
+    color: colors.map(([v]) => v),
     country: ['', ...countriesOf],
   });
   const state: typeof url & { text: string; city: string | null; event: number | null } = {
@@ -239,6 +254,9 @@ export function map({ sub, qs }: ViewProps): JSX.Element {
 
   // the legend sits on the map, where the colours are
   const scheme = () => COLOR_BY[drawnFor().color];
+  // coloured by flight price, how many of the festivals shown have one; the choices drawn for are state's (visible)
+  const coverage = () =>
+    design.kind === 'with' && drawnFor().color === 'flight' ? design.fares.coverage(visible()) : null;
   const legendEl = asElement(
     <div class="map-legend">
       <strong>{scheme().title()}</strong>
@@ -250,6 +268,7 @@ export function map({ sub, qs }: ViewProps): JSX.Element {
           </span>
         )}
       </For>
+      {coverage() === null ? null : <span class="priced">{coverage()}</span>}
       <span class="size">
         <i class="ring" />
         bigger = more festivals
@@ -291,7 +310,7 @@ export function map({ sub, qs }: ViewProps): JSX.Element {
   }
 
   function redraw({ fit = false } = {}) {
-    cities = citiesOf(visible());
+    cities = citiesOf(visible(), design);
     bubbles?.clearLayers();
     markers = new Map();
     lit = new Set(); // the new bubbles are drawn plain
@@ -591,7 +610,7 @@ export function map({ sub, qs }: ViewProps): JSX.Element {
               <label class="field">
                 <span>Colour the bubbles by</span>
                 {choices(
-                  COLORS,
+                  colors,
                   state.color,
                   (v) => {
                     state.color = v;

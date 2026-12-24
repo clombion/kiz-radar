@@ -1162,6 +1162,10 @@ a.artist:focus-visible {
 .map-legend .size {
   margin-top: 0.15rem;
 }
+/* how many festivals have a flight price, said at every width */
+.map-legend .priced {
+  flex-basis: 100%;
+}
 .leaflet-container {
   background: var(--sea);
   font: inherit;
@@ -3080,11 +3084,17 @@ html:has(dialog.peek[open]) {
       display var(--dur-fade) allow-discrete;
   }
 }
-/* the pass's price in a card's foot; the quick view of every pass */
+/* the pass's price in a card's foot, and with flight prices the pass and the flight together; the quick view of every
+   pass */
 .festival-card .pass-price {
   margin: 0;
   font-size: 0.88rem;
   color: var(--muted);
+}
+.festival-card .with-flight {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
 }
 .pass-btn {
   font-weight: 600;

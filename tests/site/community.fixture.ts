@@ -102,7 +102,7 @@ export function pinFestival(db: Database, [id, title, start, end, city, country,
     throw new Error(`festival ${id} (${title}): no city ${city} in ${country} in cities`);
 }
 
-// The fixture written into db: every community, member, added person, travel and stay replaced by its own; its people
+// The fixture written into db: no flight price; every community, member, added person, travel and stay replaced by its own; its people
 // there (added when the data has them no more), living in home (the site's home city, by its key), their plans its
 // own, and its festivals listed and not cancelled, each in the city of its name in its country.
 export function plantCommunity(db: Database, home: string): void {
@@ -116,6 +116,7 @@ export function plantCommunity(db: Database, home: string): void {
     'community_members',
     'communities',
     'event_promos',
+    'fare_checks',
   ])
     db.run(`DELETE FROM ${table}`);
   db.run('INSERT INTO event_promos (event_id, code, offer) VALUES (?, ?, NULL)', [PRAGUE_GOLD, FIXTURE_PROMO]);

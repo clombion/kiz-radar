@@ -1,7 +1,7 @@
 // The site's pure logic, on values alone: days, text folding, plurals and lists, and the words for what an artist is
 // booked as.
 import { afterEach, expect, test, vi } from 'vitest';
-import { addDays, today, weekendOf, weekOf } from '../../site/days.ts';
+import { addDays, ago, today, weekendOf, weekOf } from '../../site/days.ts';
 import { fold, words } from '../../site/fold.ts';
 import { roleLabel } from '../../site/roles.ts';
 import {
@@ -184,6 +184,16 @@ test('the visitor’s day is their own, not UTC’s', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 10, 6, 0, 30)); // half past midnight, local time
   expect(today()).toBe('2026-11-06');
+});
+
+test('when a search ran is said from the visitor’s day, whole days ago', () => {
+  const said = (day: string) => ago('2026-10-29T23:30:00+00:00', day);
+  expect(['2026-10-28', '2026-10-29', '2026-10-30', '2026-11-01'].map(said)).toEqual([
+    'today', // ahead of the visitor's day, where it is still the 28th
+    'today',
+    'yesterday',
+    '3\u00a0days\u00a0ago',
+  ]);
 });
 
 test('a state’s words come with their values, in the form asked, or none for a state that shows none', () => {

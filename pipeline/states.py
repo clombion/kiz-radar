@@ -768,6 +768,7 @@ ROWS: tuple[State, ...] = (
         'the card prices a full pass, at its tier today',
         CARD,
         'Full pass {price}',
+        forms={'with_flight': 'With the flight: about {sum}'},
     ),
     S(
         'card_price',
@@ -775,6 +776,7 @@ ROWS: tuple[State, ...] = (
         'the card prices a package with a hotel, at its tier today',
         CARD,
         'Package with hotel {price}',
+        forms={'with_flight': 'With the flight: about {sum}, hotel included'},
     ),
     S('card_price', 'sold_out', "the priced pass's tiers are all sold out", CARD, '{pass} sold out'),
     S(
@@ -1253,14 +1255,16 @@ ROWS: tuple[State, ...] = (
         'self-transfer, separate tickets',
     ),
     # ---- a festival weekend's fare (pipeline/fare_weekends.py standing): its latest search from home that says one of
-    # the first three, with the reseller's search asked with it, else whether it was searched; the card says the last
-    # four's words when no airport of its festival is priced
+    # the first three, with the reseller's search asked with it, else whether it was searched. A site showing flight
+    # prices says the first three's words, with when the search was, and nothing of the other two
     S(
         'fare_standing',
         'priced',
         "an offer on one ticket: Google's page priced a way out, or, where it priced none, the reseller's search asked "
         'with it found a trip on one ticket',
         CARD,
+        '{price}\u00a0· seen {ago}',
+        forms={'stops': '{price}\u00a0· {stops}\u00a0· seen {ago}', 'card': 'flight {price} to {airport}, seen {ago}'},
     ),
     S(
         'fare_standing',
@@ -1268,8 +1272,7 @@ ROWS: tuple[State, ...] = (
         "flights, none priced on one ticket: Google's page listed flights with no price, or listed none and the "
         "reseller's search asked with it found self-transfers alone",
         NOTE,
-        'no price found',
-        forms={'card': 'no flight price yet'},
+        'flights, none with a price\u00a0· checked {ago}',
     ),
     S(
         'fare_standing',
@@ -1278,7 +1281,7 @@ ROWS: tuple[State, ...] = (
         'for a weekend near enough that airlines have its flights on sale (fare_weekends.SCHEDULED_DAYS): one further '
         'on may lack a flight that will fly',
         NOTE,
-        'no flight that weekend',
+        'no flight found on these dates\u00a0· checked {ago}',
     ),
     S(
         'fare_standing',
@@ -1287,10 +1290,9 @@ ROWS: tuple[State, ...] = (
         "the reseller's search asked with it failed, was never made (as for every no price kept before the fare "
         'history was), or found none on a search for direct flights alone or for a weekend further ahead than '
         'airlines have its flights on sale',
-        NOTE,
-        'no flight price yet',
+        KEPT,
     ),
-    S('fare_standing', 'not_asked', 'never searched from home', NOTE, 'no flight price yet'),
+    S('fare_standing', 'not_asked', 'never searched from home', KEPT),
     # ---- a festival city's decision (claims.CityClaim): the airports dancers fly to
     S('city_tier', 'big', 'a big city: its main airports, every one dancers fly to', KEPT),
     S(

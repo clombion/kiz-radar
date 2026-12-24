@@ -290,7 +290,7 @@ LITERALS = {
     frozenset({'currency', 'alt_currency'}),
     frozenset({'ro', 'rw', 'rwc'}),  # SQLite's open modes, db.opened
     frozenset({'ro', 'rw'}),  # the export's, which no step creates, export.opened
-    frozenset({'off'}),  # whether the site shows flight prices, site_settings.Settings
+    frozenset({'off', 'when_fresh'}),  # whether the site shows flight prices, site_settings.Settings
     frozenset({'NOK', 'EUR', 'USD'}),  # the currencies the site shows, site_settings.Currency
     frozenset({'pages', 'models', 'repairs'}),  # the parts of the run the Action makes apart, tickets.Part
     frozenset(p.name for p in states.POINTS),  # the points' names, enums.Point

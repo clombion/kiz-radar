@@ -166,8 +166,9 @@ A search that says none of them teaches nothing: it failed, or Google's page lis
 was not asked, or found none for a weekend further ahead than that. The history keeps searches for direct flights alone,
 made when an extra was searched so: one teaches `priced` or `listed` as any search does, and no flight never, as a
 flight with stops may fly that weekend. A weekend searched whose searches all taught nothing is `unanswered`; one never
-searched, `not_asked`. The site shows none of it: flight prices are off (`pipeline/site.toml`), so the build publishes
-no fare, and the history is kept for when they are shown.
+searched, `not_asked`. While flight prices are off (`pipeline/site.toml`) the build publishes none of it, and the
+history is kept for when they are shown; with them on, a standing from a search of the last 14 days (`FRESH_DAYS`) is
+shown ([Flight prices](the-site.md#flight-prices)).
 
 To add the airports festivals to come can fly to, download OurAirports' `airports.csv` (ourairports.com/data, public
 domain) and run `mise run airports -- <its path>`: it adds every large or medium airport with scheduled service and an

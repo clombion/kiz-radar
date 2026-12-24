@@ -94,6 +94,7 @@ a folder named `tests` would change what a rule sees. Where each rule is on and 
 | `classes` | everywhere oxlint lints | (none) |
 | `clicks` | everywhere oxlint lints | `site/bits.ts`, `site/swipe.ts` |
 | `env` | everywhere oxlint lints | (none) |
+| `fares` | `site/**` | `site/mode.ts` |
 | `fetch` | everywhere oxlint lints | `site/net.ts`, `tests/site/app.ts` |
 | `flags` | `*.tsx` | (none) |
 | `focuses` | `*.tsx` | (none) |
@@ -127,6 +128,7 @@ What each refuses, and what it lets through (each module's header says it in ful
 | `house/classes` | an element's `classList` or `className`, read anywhere, a test's too: classes are set by JSX's `class`, which tsc holds to the stylesheet's (`ClassName`, `site/jsx-runtime.d.ts`) |  |
 | `house/clicks` | `stopPropagation()`: a control inside a card keeps its click from the card with `bits.ts`'s `own()`, and `swipe.ts` alone keeps a swipe from the map |  |
 | `house/env` | `env` read from a `process` imported from `node:process`: a default or namespace binding's `.env`, written or destructured, and `env` imported by name (Biome's `noProcessEnv`, which reads both forms) | the global's, which is `node/no-process-env`'s; a type's `typeof process.env` |
+| `house/fares` | a string or a template's text naming `fare_checks`, `fresh_checks` or `prices_until`: flight prices are read by `site/mode.ts`, which knows whether the site shows them and how old one may be |  |
 | `house/fetch` | the global `fetch`, called or not, and `window`'s, `globalThis`'s or `self`'s: every request goes through `net.ts`'s `get()` (a deadline, the view's signal, a failure for an answer that is no success) |  |
 | `house/flags` | a component's own loading or failure state: a name `loading`, `pending`, `busy`, `fetching`, `error` or `failed` (any case, with or without `is`, and its setter's) declared as a variable, a function or a class's field; a component shows them with `<Loading>`, `isPending` and `<Errored>` | an import, a parameter, a property, a store's key, a loop's variable |
 | `house/focuses` | `autofocus` in JSX in any spelling (`autofocus`, `autoFocus`, `prop:autofocus`, `attr:autofocus`) and as a key of an object spread: focus moves when the visitor moves it |  |

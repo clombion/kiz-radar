@@ -64,8 +64,9 @@ export const check = (words: string, on: boolean, change: (on: boolean) => void)
 // choice); off, when given, disables it while it is true (a review's country picker while its claim is written), in an
 // effect of its own: Solid's compiler puts an element's attributes in one effect, which sets a select's value again
 // each time it runs, so off beside the value would put the select back on its first choice each time off changed.
+// An option may name the group it is listed under (its third part), those of a group next to each other.
 export function choices<V extends string | number>(
-  options: readonly (readonly [V, string])[],
+  options: readonly (readonly [V, string, group?: string])[],
   on: V | null,
   choose: (v: V) => void,
   {
@@ -81,6 +82,12 @@ export function choices<V extends string | number>(
   } = {},
 ): JSX.Element {
   let select: HTMLSelectElement | undefined;
+  const option = ([v, words]: (typeof options)[number]): JSX.Element => (
+    <option value={v} defaultSelected={v === on}>
+      {words}
+    </option>
+  );
+  const groups = [...new Set(options.map(([, , group]) => group))];
   const drawn = (
     <select
       ref={(el) => {
@@ -94,12 +101,11 @@ export function choices<V extends string | number>(
         if (picked) choose(picked[0]);
       }}
     >
-      <For each={options}>
-        {([v, words]) => (
-          <option value={v} defaultSelected={v === on}>
-            {words}
-          </option>
-        )}
+      <For each={groups}>
+        {(group) => {
+          const of = <For each={options.filter(([, , g]) => g === group)}>{option}</For>;
+          return group === undefined ? of : <optgroup label={group}>{of}</optgroup>;
+        }}
       </For>
     </select>
   );

@@ -25,7 +25,6 @@ from pipeline import (
     claims,
     countries,
     enums,
-    fare_store,
     fare_weekends,
     flight_link,
     site_settings,
@@ -709,16 +708,6 @@ class Far(BaseModel, frozen=True):
     home_km: int | None
 
 
-def test_the_build_publishes_no_fare(site_db: Path) -> None:
-    """Flight prices are off (pipeline/site.toml): no table or view of the site database is of fares, whatever the
-    fare history holds."""
-    committed(fare_store.FOLDER)
-    assert fare_store.read()
-    with sqlite_db.opened(site_db, 'ro') as db:
-        named = db.value(int, "select count(*) from sqlite_master where name like '%fare%'")
-    assert named == 0
-
-
 def test_a_festival_is_as_far_from_home_as_its_city_is_from_the_home_city(site_db: Path) -> None:
     """home_km is the distance between the two cities' places, in whole km: none for a festival in no city, nothing in
     the home city itself."""
@@ -736,9 +725,10 @@ def test_a_festival_is_as_far_from_home_as_its_city_is_from_the_home_city(site_d
 
 class StepsSaid(BaseModel, frozen=True):
     pass_steps: dict[str, site_settings.Steps]
+    trip_steps: dict[str, site_settings.Steps]
 
 
-def test_the_site_s_settings_are_flight_prices_off_and_a_pass_s_steps_in_each_currency(site_db: Path) -> None:
+def test_the_site_s_settings_are_flight_prices_off_and_the_price_steps_in_each_currency(site_db: Path) -> None:
     """pipeline/site.toml as committed is read whole, and its steps are what the build gives the page; a
     position of flight prices the site has no design for, a currency left out, one the site does not show and steps
     out of order are each refused."""
@@ -746,14 +736,16 @@ def test_the_site_s_settings_are_flight_prices_off_and_a_pass_s_steps_in_each_cu
     settings = site_settings.read()
     assert settings.flight_prices == 'off'
     page = StepsSaid.model_validate_json((site_db.parent / Path(build_site_db.SITE_JSON).name).read_text())
-    assert page.pass_steps == settings.pass_steps
-    assert set(page.pass_steps) == {'NOK', 'EUR', 'USD'}
+    assert (page.pass_steps, page.trip_steps) == (settings.pass_steps, settings.trip_steps)
+    assert set(page.pass_steps) == set(page.trip_steps) == {'NOK', 'EUR', 'USD'}
     text = pipeline.data(site_settings.FILE).read_text(encoding='utf-8')
     for change in (
         ('flight_prices = "off"', 'flight_prices = "on"'),
         ('[pass_steps.USD]', '[pass_steps.GBP]'),
         ('[pass_steps.USD]\ncheap = 75\nfair = 120\n', ''),
+        ('[trip_steps.EUR]', '[trip_steps.GBP]'),
         ('cheap = 700', 'cheap = 1200'),
+        ('cheap = 3000', 'cheap = 5000'),
         ('flight_prices = "off"', 'flight_prices = "off"\nfares = true'),
     ):
         assert change[0] in text

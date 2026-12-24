@@ -8,7 +8,8 @@
 // - its route (`route`, a #link), where a visitor who reloads the page at that address arrives; else the page's own
 //   address, without one (the review's routes are typed as #links; the site's, routes.ts's strings, are checked);
 // - its data: `plant` changes the fixture's database before the page reads it (the build's artist_stats and
-//   event_stats are not computed again from planted rows); `review` is the review page's data;
+//   event_stats are not computed again from planted rows; the last day the site shows flight prices, in site.json,
+//   is); `review` is the review page's data;
 // - its storage, which a reload keeps: the page's localStorage and sessionStorage are this file's own and hold
 //   `storage` alone (test files run at once, and the origin's own storage is theirs to share), `full: true` beside
 //   them for a storage over its quota, which reads what it holds and whose setItem throws a QuotaExceededError; or
@@ -58,10 +59,12 @@ interface Visit<Route extends string = string> {
 }
 // the two pages: each one's HTML, the module that starts it, and the data file a test may give it
 const PAGES = {
-  site: { html: 'public/index.html', entry: async () => await import('../../site/main.ts'), data: 'kiz.sqlite' },
-  review: { html: 'public/review.html', entry: async () => await import('../../site/review.ts'), data: 'review.json' },
+  site: { html: 'public/index.html', entry: async () => await import('../../site/main.ts') },
+  review: { html: 'public/review.html', entry: async () => await import('../../site/review.ts') },
 } as const;
 type Page = (typeof PAGES)[keyof typeof PAGES];
+// data files made for a test, by their names under data/
+type Served = ReadonlyMap<string, BodyInit>;
 const START_MS = 30_000; // a start takes under a second; it runs before any test, so no test timeout cuts it
 const OPEN_MS = 10_000; // under Vitest's 15 s test timeout, so that a page that never draws is said as such
 
@@ -151,12 +154,19 @@ async function bytes(path: string): Promise<ArrayBuffer> {
   return r.arrayBuffer();
 }
 // the fixture's database as plant leaves it, by the page's own sql.js (its WebAssembly where db.ts asks it, in vendor/)
-async function planted(plant: (db: Database) => void): Promise<Uint8Array<ArrayBuffer>> {
+// with the summary the build would write beside it: the last day the site shows a flight price is the view's
+async function planted(plant: (db: Database) => void): Promise<Served> {
   const SQL = await initSqlJs({ wasmBinary: await bytes('/vendor/sql-wasm.wasm') });
   const db = new SQL.Database(new Uint8Array(await bytes('/data/kiz.sqlite')));
+  const summary: unknown = JSON.parse(new TextDecoder().decode(await bytes('/data/site.json')));
+  if (typeof summary !== 'object') throw new TypeError('site.json holds no object');
   try {
     plant(db);
-    return new Uint8Array(db.export());
+    const until = db.exec('SELECT day FROM prices_until')[0]?.values[0]?.[0] ?? null;
+    return new Map<string, BodyInit>([
+      ['kiz.sqlite', new Uint8Array(db.export())],
+      ['site.json', JSON.stringify({ ...summary, prices_until: until })],
+    ]);
   } finally {
     db.close();
   }
@@ -236,12 +246,12 @@ async function within(
 }
 
 let started = false;
-// the start both pages share: the page served what `data` makes as its data file (once its libraries are in, sql.js
-// among them), other hosts answered by `elsewhere`
+// the start both pages share: the page served what `data` makes in place of its data files (once its libraries are
+// in, sql.js among them), other hosts answered by `elsewhere`
 async function start(
   page: Page,
   { now, route, storage }: Visit,
-  data: () => Promise<BodyInit | undefined> | BodyInit | undefined,
+  data: () => Promise<Served> | Served,
   elsewhere?: Answer,
 ) {
   const from = pinned(now);
@@ -297,13 +307,12 @@ async function start(
       if (given === undefined) throw new TypeError(`${url.href}: no other host answers in a test (elsewhere)`);
       return await within(init.signal, async () => await given(url, init));
     }
-    const file = DATA_FILE.exec(url.pathname)?.groups?.['file'];
-    return await (served !== undefined && file === page.data
-      ? within(init.signal, () => new Response(served))
-      : within(init.signal, async () => {
-          await Promise.all([...holds].flatMap(([path, held]) => (url.pathname.endsWith(path) ? [held] : [])));
-          return await own(url, init);
-        }));
+    const made = served.get(DATA_FILE.exec(url.pathname)?.groups?.['file'] ?? '');
+    return await within(init.signal, async () => {
+      if (made !== undefined) return new Response(made);
+      await Promise.all([...holds].flatMap(([path, held]) => (url.pathname.endsWith(path) ? [held] : [])));
+      return await own(url, init);
+    });
   });
 
   document.body.replaceChildren(...document.importNode(html.body, true).childNodes);
@@ -381,7 +390,7 @@ export async function startSite({ plant, ...visit }: Visit & { readonly plant?: 
   open: (href: string, on?: Now) => Promise<void>;
 }> {
   const { asked, address, hold, on } = await start(PAGES.site, visit, async () =>
-    plant === undefined ? undefined : await planted(plant),
+    plant === undefined ? new Map() : await planted(plant),
   );
   return {
     asked,
@@ -412,7 +421,7 @@ export async function startReview({
   const { asked, address, answer } = await start(
     PAGES.review,
     visit,
-    () => (review === undefined ? undefined : JSON.stringify(review)),
+    () => new Map(review === undefined ? [] : [['review.json', JSON.stringify(review)]]),
     elsewhere,
   );
   return {

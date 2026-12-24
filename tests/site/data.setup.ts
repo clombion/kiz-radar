@@ -1,7 +1,7 @@
 // The data the site's tests read, built before they run when a checkout has none or it is older than what it is built
 // from (public/data/ is never committed): the database, the summary and the review the build writes from the export, as
 // mise run build:data does; then the database with the fixture's community and festivals in (community.fixture.ts),
-// with the summary and the review beside it, in FIXTURE_DATA, which the tests of the whole site load.
+// with the summary, of a site that shows no flight price, and the review beside it, in FIXTURE_DATA, which the tests of the whole site load.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,9 +47,11 @@ export async function setup(): Promise<void> {
   built();
   const SQL = await initSqlJs();
   const db = new SQL.Database(readFileSync(join(ROOT, DATA, 'kiz.sqlite')));
-  plantCommunity(db, summaryOf(JSON.parse(readFileSync(join(ROOT, DATA, 'site.json'), 'utf8'))).home.city_key);
+  const summary = summaryOf(JSON.parse(readFileSync(join(ROOT, DATA, 'site.json'), 'utf8')));
+  plantCommunity(db, summary.home.city_key);
   mkdirSync(join(ROOT, FIXTURE_DATA), { recursive: true });
   writeFileSync(join(ROOT, FIXTURE_DATA, 'kiz.sqlite'), db.export());
   db.close();
-  for (const f of FILES.slice(1)) copyFileSync(join(ROOT, DATA, f), join(ROOT, FIXTURE_DATA, f));
+  writeFileSync(join(ROOT, FIXTURE_DATA, 'site.json'), JSON.stringify({ ...summary, prices_until: null }));
+  copyFileSync(join(ROOT, DATA, 'review.json'), join(ROOT, FIXTURE_DATA, 'review.json'));
 }

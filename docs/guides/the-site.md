@@ -16,12 +16,12 @@ cards, 30 at a time. Under the sentence, **Show all festivals** (the next year, 
 (at any price) take you to the cards, with the bar shown at once. Once the sentence scrolls away, a bar under the header
 keeps the time and price choices in view, with the rest under Filters. The choices live in the address, so a view can be
 bookmarked or shared; an address asking for a choice the page doesn't have says so at the top, and the page shows its
-defaults for it. That holds for what the page once chose and chooses no more: a link's `reach=cheap` (the price of a
-trip with its flight) or `sort=fare` is named there, and the rest of the link is kept.
+defaults for it. That holds for what the page once chose and chooses no more (`reach=cheap`), and for a choice of the
+design with flight prices on a site without them (`price=trip_cheap`): each is named there, and the rest of the link is
+kept.
 
-The site shows no flight price: `flight_prices = "off"` in `pipeline/site.toml`, the one position, with which the build
-publishes no fare. What differs between the design without flight prices and one with them is a table with a row for
-each design (`site/mode.ts`), so a second design has every such table to fill.
+The site has two designs, without flight prices and with them ([Flight prices](#flight-prices)); this guide describes
+the first, which the site shows now, and that section what the second adds.
 
 The price is the full pass's, at today's price (`headline` in `site/pricing.ts`): the one price festivals are compared
 by, in the price choice, the order, the map's colours and a country's line. A package with a hotel has no such price
@@ -72,6 +72,42 @@ fee included.
 
 Prices show in kroner, or in euros or dollars (`?cur=eur`, `?cur=usd`, switched in the footer); amounts in other
 currencies are converted with the European Central Bank's rates and marked "~".
+
+## Flight prices
+
+The site has two designs: without flight prices, and with them. Nothing of the page is switched by hand: `flight_prices`
+in `pipeline/site.toml` says what the build may publish, and the data says which design a visitor gets.
+
+| `flight_prices` | Fares published | What a visitor gets |
+| -- | -- | -- |
+| `"off"` (now) | none | the design without flight prices |
+| `"when_fresh"` | what the latest search said of each trip the site links to | the design with flight prices while one of them was seen in the last 14 days, else the design without them |
+
+To switch, change that line, commit it and let **Publish site** run; to switch back, change it back. With
+`"when_fresh"`, a site whose fare searches stop goes back to the design without flight prices by itself, the day after
+its last price turns 14 days old (`FRESH_DAYS` in `pipeline/fare_weekends.py`; `prices_until` in `site.json` is that
+last day) or its trip has left. The searches are of a Friday to the Monday after it, so only a festival whose stay has
+exactly those days gets a price.
+
+With flight prices, the pages say more, and nothing they say without them goes away:
+
+| Where | What is added |
+| -- | -- |
+| Card | under the pass, "With the flight: about 2 830 kr", then "flight ~2 080 kr to CDG, seen 3 days ago": the cheapest price seen to its airports |
+| Getting there | under each airport, the price, the stops and when it was seen; or that no flight was found, or none with a price, and when that was checked |
+| Price choice | "with a pass and flight at a reasonable price" or "at a cheap price": the two together under a step (`trip_steps` in `pipeline/site.toml`), the pass alone for a festival in the home city |
+| Order | "Cheapest pass and flight first" |
+| Map, Countries | a colour, and an order, by the cheapest flight seen |
+| Sources, SQL page | what a flight price is; an example query |
+
+A price is only ever of the trip the page links to, its airport and its days. Many festivals have none, so wherever
+festivals are compared by one the page says how many do: "12 of 38 have a flight price", of those that need a flight.
+"Include festivals with no flight price" then keeps those whose pass alone is under the step.
+
+In the code, `mode()` in `site/mode.ts` gives the design, and with flight prices the fares; `byMode` takes a part of a
+page for each design, so neither can be forgotten. The fares are reached through it alone (`house/fares` refuses their
+tables' names elsewhere), so the design without them has none to show. `tests/site/prices.browser.test.ts` draws both
+from the same data, before and after its last price turns too old.
 
 ## Exploring
 

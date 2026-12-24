@@ -3,8 +3,8 @@ committed: Publish builds it with the site (mise run build:data), and a step tha
 
 Keeps facts (titles, dates, places, genres, features, line-ups) and links back to kizomba-world; drops descriptions,
 images and extraction quotes. Adds places, airports, the searches of each festival's flights, per-event and per-artist
-statistics, and the states every coded column can hold (states, from pipeline/states.py). It holds no fare: flight
-prices are off (pipeline/site.toml).
+statistics, and the states every coded column can hold (states, from pipeline/states.py). It holds the fares
+the site can show (fare_checks) only when pipeline/site.toml lets it show flight prices.
 
     mise run build:data
 """
@@ -31,6 +31,8 @@ from pipeline import (
     data,
     enums,
     export,
+    fare_store,
+    fare_weekends,
     files,
     flight_link,
     review,
@@ -40,16 +42,18 @@ from pipeline import (
 from pipeline import db as sqlite_db
 from pipeline.countries import NAMES, codes
 from pipeline.db import Reader, Transaction
-from pipeline.enums import Feature, Genre, HomeBasis, PassKind, People, Role, Style
+from pipeline.enums import FareStanding, FareVendor, Feature, Genre, HomeBasis, PassKind, People, Role, Style
 from pipeline.extract import resolve_artists
 from pipeline.records import (
     City,
     Community,
     Membership,
+    Offer,
     Person,
     PlanRow,
     Promo,
     Rate,
+    Search,
     Seeded,
     Spelling,
     StayRow,
@@ -512,6 +516,35 @@ create view event_searches as
 create view airport_searches as
     select a.event_id, a.airport, a.token
     from airport_search_tokens a join event_searches s on s.event_id = a.event_id;
+-- what the searches from home say of the flight of a festival's stay to one of its airports (fare_weekends standing),
+-- written only when the site may show flight prices (pipeline/site.toml): a price on one ticket, resold naming the
+-- airlines flying it when it is a reseller's; and a cheaper self-transfer at the reseller
+create table fare_checks (
+    airport text not null references airports(code) deferrable initially deferred,
+    out_day text not null,
+    back_day text not null check (back_day > out_day),
+    standing text not null check (standing in ('{fare_priced}', '{fare_listed}', '{fare_no_flight}')),
+    searched_at text not null,                    -- when the search that says so ran
+    price real check (price > 0),                 -- in euros, the return's
+    stops_out integer check (stops_out >= 0),     -- null when not known
+    stops_back integer check (stops_back >= 0),   -- a reseller's alone: Google's page says the way out's
+    resold text check (resold != ''),
+    transfer_price real check (transfer_price > 0),
+    transfer_airlines text check (transfer_airlines != ''),
+    primary key (airport, out_day, back_day),
+    check ((standing = '{fare_priced}') = (price is not null)),
+    check (price is not null or (stops_out is null and stops_back is null and resold is null)),
+    check ((transfer_price is null) = (transfer_airlines is null))
+) strict, without rowid;
+-- those the site shows on the day in today: made in the last {fresh_days} days, of a trip still to take
+create view fresh_checks as
+    select * from fare_checks
+    where date(searched_at, '+{fresh_days} days') >= (select day from today) and out_day >= (select day from today);
+-- the last day one of fresh_checks is a price (null: there is none), through which the site is the design with flight
+-- prices: site.json's prices_until
+create view prices_until as
+    select max(min(date(searched_at, '+{fresh_days} days'), out_day)) as day
+    from fare_checks where standing = '{fare_priced}';
 create view plan_rows as
     select p.person_id, pe.key, pe.name, pe.featured, p.event_id, p.status, {plan_booked_as} as booked_as
     from plans p join people pe on pe.id = p.person_id;
@@ -558,6 +591,10 @@ TABLES = sqlite_db.declared(
             'seeded_booked_artist': booked_as('seeded_artists', 'pa.seeded_id = s.id', 's.event_id', 'ea.artist_id'),
             'booked_roles': ',\n    '.join(f'{r} integer not null' for r in BOOKED_ROLES),
             'priced': enums.Price.PRICED,
+            'fare_priced': FareStanding.PRICED,
+            'fare_listed': FareStanding.LISTED,
+            'fare_no_flight': FareStanding.NO_FLIGHT,
+            'fresh_days': fare_weekends.FRESH_DAYS,
             'teacher': Role.TEACHER,
             'taxi_dancers': Feature.TAXI_DANCERS,
             'listed': enums.Listing.LISTED,
@@ -729,6 +766,54 @@ def searches(x: Transaction, home: str, stays: Mapping[int, tuple[airports.Stay,
             {'event_id': event, 'airport': airport, 'token': flight_link.token(home, [airport], stay.out, stay.back)}
             for event, (stay, to) in flown.items()
             for airport in to
+        ),
+    )
+
+
+class Flown(BaseModel, frozen=True):
+    """A trip a festival's search is of: to one of its airports, out and back on its stay's days."""
+
+    airport: str
+    out_day: dt.date
+    back_day: dt.date
+
+
+def airlines(offer: Offer) -> str:
+    """The airlines flying an offer, each once, as the site names them: "KLM and Widerøe"."""
+    return ' and '.join(dict.fromkeys(offer.airlines))
+
+
+def fare_checks(x: Transaction, history: Sequence[Search]) -> None:
+    """What the fare history says of each trip the site links to (fare_weekends current), where a search said
+    something. Its searches are of a Friday and the Monday after it, so of the stays of exactly those days."""
+    nights = dt.timedelta(days=fare_weekends.NIGHTS)
+    trips = x.rows(
+        Flown,
+        'select distinct a.airport, s.out_day, s.back_day from airport_searches a'
+        ' join event_searches s on s.event_id = a.event_id',
+    )
+    live = {(t.airport, t.out_day): True for t in trips if t.back_day == t.out_day + nights}
+    found = fare_weekends.current(history, live).values()
+    x.insert(
+        'fare_checks',
+        (
+            {
+                'airport': c.airport,
+                'out_day': c.friday.isoformat(),
+                'back_day': (c.friday + nights).isoformat(),
+                'standing': c.standing.state,
+                'searched_at': searched.at.isoformat(),
+                'price': None if c.fare is None else c.fare.offer.price,
+                'stops_out': None if c.fare is None else c.fare.offer.stops_out,
+                'stops_back': None if c.fare is None else c.fare.offer.stops_back,
+                'resold': airlines(c.fare.offer)
+                if c.fare is not None and c.fare.search.vendor == FareVendor.KIWI
+                else None,
+                'transfer_price': None if c.transfer is None else c.transfer.offer.price,
+                'transfer_airlines': None if c.transfer is None else airlines(c.transfer.offer),
+            }
+            for c in found
+            if (searched := c.standing.searched) is not None
         ),
     )
 
@@ -1414,6 +1499,13 @@ DOCS = {
     'event_searches': 'The searches the site links to, with their days: those of the festivals listed, not '
     'cancelled and not started before the day in today.',
     'airport_searches': 'Each airport\u2019s own search of the festivals in event_searches.',
+    'fare_checks': 'What the latest search of a return from home to an airport says (standing, in states), out on '
+    'out_day and back on back_day, a festival\u2019s stay: a price in euros for one adult on one ticket (resold: the '
+    'airlines flying it, when it is a reseller\u2019s), or none; transfer_price: a cheaper trip on separate tickets. '
+    'Empty while the site shows no flight price.',
+    'fresh_checks': f'The fare_checks made in the last {fare_weekends.FRESH_DAYS} days, of a trip still to take: '
+    'those the site shows.',
+    'prices_until': 'The last day fresh_checks has a price; null when it has none.',
     'artist_stats': 'Per artist with bookings of their own: bookings (as '
     f'{", ".join(BOOKED_ROLES)} at distinct events; a couple’s bookings count for the couple, not its members), the '
     'events booked in each of these roles (one event can count in two), first_date and last_date (of their first and '
@@ -1482,9 +1574,16 @@ DOCS = {
 }
 
 
-def site_json(x: Reader, built_at: str, index: cities.Cities) -> dict[str, object]:
+class PricesUntil(BaseModel, frozen=True):
+    """The last day the site shows a flight price, none when it shows none."""
+
+    day: str | None
+
+
+def site_json(x: Reader, built_at: str, index: cities.Cities, settings: site_settings.Settings) -> dict[str, object]:
     """What the page shows before the database has loaded: the home airport and its city, the destinations for the
-    sentence, and the price steps of a full pass in each currency (pipeline/site.toml)."""
+    sentence, the price steps of a full pass, and of a pass and its flight, in each currency (pipeline/site.toml), and
+    the last day the site shows flight prices (prices_until)."""
     city = home_city(index)
     destinations = x.rows(
         Country,
@@ -1500,7 +1599,9 @@ def site_json(x: Reader, built_at: str, index: cities.Cities) -> dict[str, objec
                 destinations, key=lambda d: unicodedata.normalize('NFKD', d.name).encode('ascii', 'ignore').lower()
             )
         ],
-        'pass_steps': {c: s.model_dump() for c, s in site_settings.read().pass_steps.items()},
+        'pass_steps': {c: s.model_dump() for c, s in settings.pass_steps.items()},
+        'trip_steps': {c: s.model_dump() for c, s in settings.trip_steps.items()},
+        'prices_until': x.rows(PricesUntil, 'select day from prices_until')[0].day,
         'events_range': list(events_range(x)),
         'built_at': built_at,
     }
@@ -1564,7 +1665,10 @@ def build(src: Path, out: Path) -> Built:
             travel(x, person_id, {r.person for r in members})
             built_at = now().isoformat()
             meta(x, built_at)
-            made = Built(site_json(x, built_at, index), review.review(x, built_at, src))
+            settings = site_settings.read()
+            if settings.flight_prices != 'off':
+                fare_checks(x, fare_store.read())
+            made = Built(site_json(x, built_at, index, settings), review.review(x, built_at, src))
             table_docs(x)
         db.detach('src')
         db.vacuum()

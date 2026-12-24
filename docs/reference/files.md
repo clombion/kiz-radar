@@ -59,4 +59,4 @@ one.
 
 | File | Record | It is |
 | -- | -- | -- |
-| `pipeline/site.toml` | `Settings` | The site's settings: flight prices off (the one position: the build publishes no fare), and a full pass's price steps in every currency the site shows. |
+| `pipeline/site.toml` | `Settings` | The site's settings: whether it shows flight prices (off: the build publishes no fare; when_fresh: it publishes those it can show, and the site shows them while one is fresh), and the price steps of a full pass, and of a pass and its flight, in every currency the site shows. |

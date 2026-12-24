@@ -11,8 +11,9 @@ const RATES: ReadonlyMap<string, number> = new Map([
 ]);
 const rate = (c: string) => RATES.get(c);
 const STEPS = { NOK: { cheap: 700, fair: 1200 }, EUR: { cheap: 70, fair: 110 } };
+const TRIPS = { cheap: 300, fair: 500 };
 const nok = pricesIn('NOK', rate, () => STEPS.NOK),
-  eur = pricesIn('EUR', rate, () => STEPS.EUR);
+  eur = pricesIn('EUR', rate, (what) => (what === 'trip' ? TRIPS : STEPS.EUR));
 
 test('an amount is written as its currency writes it, its thousands kept on one line', () => {
   expect(written(1850, 'NOK')).toBe('1 850\u00a0kr');

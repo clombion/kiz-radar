@@ -3,6 +3,7 @@
 // (tests/site/sources.browser.test.ts holds it).
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { site } from './db.ts';
+import { byMode } from './mode.ts';
 import { sqlHref } from './routes.ts';
 import { dayYear, home, monthYear } from './ui.ts';
 
@@ -45,6 +46,14 @@ export function sources(): JSX.Element {
         'Flight links',
         `Each festival links to Google Flights for a return from ${city} on its days, to every airport it can fly to.`,
       )}
+      {byMode({
+        without: () => null,
+        with: () =>
+          part(
+            'Flight prices',
+            'A flight price is one we saw on Google Flights (read with fli) for that festival’s days, no more than 14 days ago; the page says when. Where Google shows a flight with no price, the price is a reseller’s, and the site says so.',
+          ),
+      })}
       {part(
         'Pass prices',
         'Pass prices are read from each festival’s ticket page or, where it has none that can be read, by an AI model from its description. Each is checked, and converted with the European Central Bank’s daily rates.',

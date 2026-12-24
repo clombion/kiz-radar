@@ -5,16 +5,19 @@
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { createMemo, createSignal, flush, For, Show } from 'solid-js';
 import { type Classes, own } from './bits.ts';
+import { written } from './currency.ts';
 import { cardDetails, traitItems } from './details.tsx';
 import { farthestAirport, type Festival, styleLine } from './festivals.ts';
 import { flightsButton, type Sought, sought } from './flights.tsx';
 import { artistHint } from './hints.ts';
 import { TRAITS } from './icons.ts';
 import { away, nowTag } from './marks.tsx';
-import { money } from './money.ts';
+import { byMode, type Seen } from './mode.ts';
+import { currency, shown as inCurrency, money, rounded } from './money.ts';
 import { passesButton, riseNote } from './passes.tsx';
 import { Reported } from './placed.tsx';
 import { goingLine } from './plans.tsx';
+import type { Window } from './pricing.ts';
 import { done } from './report.ts';
 import { artistHref } from './routes.ts';
 import { KEY, LINK } from './states.ts';
@@ -78,6 +81,10 @@ function travel(e: Festival): JSX.Element {
 //   🎟 Full pass from ~750 kr · price goes up 15 Jan
 // The pass opens the passes quick view. Without a price, why (price_status, in the words of pipeline/states.py): a
 // link to the ticket page or to the passes when its state renders as one. Under it, how to get there (travel).
+// With flight prices, two more lines while a price was seen to one of its airports: the pass and the flight together,
+// for a card with a price today, and the flight's own, to its cheapest airport:
+//   With the flight: about 2 830 kr
+//   flight ~2 080 kr to CDG, seen 3 days ago
 // a card's price is a button to the passes view, which opens over the page
 const passBtn = (e: Festival, words: string | null) => passesButton(e, 'pass-btn', words);
 function linked(e: Festival, words: string | null, link: string | null): JSX.Element {
@@ -98,16 +105,41 @@ const note = <P extends Point>(e: Festival, point: P, key: Key<P>) => (
   </p>
 );
 
+type WithSum = typeof KEY.card_price.FULL_PASS | typeof KEY.card_price.PACKAGE;
+type Now = { readonly key: WithSum; readonly tier: Window };
+const withFlight = ({ key, tier }: Now, flight: number): JSX.Element => {
+  const pass = inCurrency(tier.amount, tier.currency);
+  return pass === null ? null : (
+    <p class="with-flight">
+      {text('card_price', key, { sum: written(rounded(pass + flight), currency) }, 'with_flight')}
+    </p>
+  );
+};
+const flightSaid = ({ price, airport, ago }: Seen): JSX.Element => (
+  <p class="pass-price">
+    {text('fare_standing', KEY.fare_standing.PRICED, { price: price.said, airport, ago }, 'card')}
+  </p>
+);
+const flightLines = (e: Festival, now: Now | null): JSX.Element =>
+  byMode({
+    without: () => null,
+    with: (fares) => {
+      const seen = fares.seen(e);
+      return seen === null ? null : [now === null ? null : withFlight(now, seen.price.amount), flightSaid(seen)];
+    },
+  });
+
 function prices(e: Festival): JSX.Element {
   const p = e.price;
-  if (p.point === 'price') return [note(e, 'price', p.key), travel(e)];
-  if (p.key === KEY.card_price.ENDED) return [note(e, 'card_price', p.key), travel(e)];
+  if (p.point === 'price') return [note(e, 'price', p.key), flightLines(e, null), travel(e)];
+  if (p.key === KEY.card_price.ENDED) return [note(e, 'card_price', p.key), flightLines(e, null), travel(e)];
   if (p.key === KEY.card_price.SOLD_OUT)
     return [
       <p class={['pass-price', 'muted']}>
         {'🎟 '}
         {passBtn(e, text('card_price', p.key, { pass: text('pass_kind', p.pass.kind) }))}
       </p>,
+      flightLines(e, null),
       travel(e),
     ];
   const { now, key } = p;
@@ -122,6 +154,7 @@ function prices(e: Festival): JSX.Element {
       )}
       {now.next ? `${SEP}${riseNote(now.next)}` : null}
     </p>,
+    flightLines(e, { key, tier: now.tier }),
     travel(e),
   ];
 }

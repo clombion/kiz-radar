@@ -642,6 +642,15 @@
       "rules": { "house/markup": "error" }
     },
     {
+      // house/fares: the site's flight prices are read by mode.ts alone, which knows whether it shows them
+      "files": ["site/**"],
+      "rules": { "house/fares": "error" }
+    },
+    {
+      "files": ["site/mode.ts"],
+      "rules": { "house/fares": "off" }
+    },
+    {
       // house/markup: icons.ts puts a drawing's SVG, from drawings.ts, in an element (Drawing.into)
       "files": ["site/icons.ts"],
       "rules": { "house/markup": "off" }

@@ -1,6 +1,8 @@
 # What the admin sets of the site, read by the build (pipeline/site_settings.py).
 
 # Whether the site shows flight prices. "off": the build publishes no fare, and the site is the design without them.
+# "when_fresh": it publishes each fare the site can show, and the site is the design with flight prices while one of them
+# was seen in the last 14 days (pipeline/fare_weekends.py FRESH_DAYS), else the design without them.
 flight_prices = "off"
 
 # The price steps of a full pass, a fixed amount in each currency the site shows, never converted from another: a
@@ -17,3 +19,16 @@ fair = 110
 [pass_steps.USD]
 cheap = 75
 fair = 120
+
+# The price steps of a full pass and the flight together, as fixed: the design with flight prices alone reads them.
+[trip_steps.NOK]
+cheap = 3000
+fair = 5000
+
+[trip_steps.EUR]
+cheap = 300
+fair = 500
+
+[trip_steps.USD]
+cheap = 350
+fair = 550

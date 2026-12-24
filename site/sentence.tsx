@@ -6,7 +6,6 @@ import { type Accessor, createSignal, flush, For, onSettled, Show } from 'solid-
 import { asElement, onResize, own } from './bits.ts';
 import type { ClassName } from './classes.ts';
 import { choices, chosen, dropdown, leftOut, only, paged } from './controls.tsx';
-import type { Step } from './currency.ts';
 import { today } from './days.ts';
 import { site, SiteUpdating } from './db.ts';
 import { eventCard } from './eventcard.tsx';
@@ -17,7 +16,11 @@ import {
   DEFAULTS,
   isOn,
   isWith,
+  limitOf,
   matches,
+  ofTrip,
+  type Price,
+  PRICES,
   readChoices,
   type Sort,
   VALUES,
@@ -27,6 +30,7 @@ import {
 import { artistHint, blanksHint, exploreHint } from './hints.ts';
 import { Drawing } from './icons.ts';
 import { loadingMark } from './marks.tsx';
+import { mode } from './mode.ts';
 import { currency, money, step } from './money.ts';
 import { createDerived, disposal, Redrawn, type ViewProps } from './mount.tsx';
 import { friendsIn } from './plans.tsx';
@@ -86,21 +90,40 @@ const WHEN_WORDS: Readonly<Record<When, string>> = {
   year: 'in the next year',
 };
 const WHEN = VALUES.when.map((v) => [v, WHEN_WORDS[v]] as const);
-// the price of a full pass: the sentence says it in words, the bar in short with the amount it is under, a fixed one
-// in the visitor's currency (pipeline/site.toml); read as the page is drawn, once site.json is in
-const PRICE_WORDS: Readonly<Record<Choices['price'], string>> = {
+// The price of a full pass, or with flight prices of the pass and the flight together: the sentence says it in words,
+// what it is of before its blank, the bar in short with the amount it is under, a fixed one in the visitor's currency
+// (pipeline/site.toml); read as the page is drawn, once site.json is in.
+const PRICE_WORDS: Readonly<Record<Price, string>> = {
   '': 'at any price',
   fair: 'at a reasonable price',
   cheap: 'at a cheap price',
+  trip_fair: 'at a reasonable price',
+  trip_cheap: 'at a cheap price',
 };
-const PRICE_SHORT: Readonly<Record<Step, string>> = { fair: 'Reasonable', cheap: 'Cheap' };
+const PRICE_SHORT: Readonly<Record<Price, string>> = {
+  '': 'Any price',
+  fair: 'Reasonable',
+  cheap: 'Cheap',
+  trip_fair: 'Reasonable with flight',
+  trip_cheap: 'Cheap with flight',
+};
+const PRICED = { pass: 'a\u00a0full\u00a0pass', trip: 'a\u00a0pass and\u00a0flight' } as const;
+const pricedOf = (price: Price): string => PRICED[ofTrip(price) ? 'trip' : 'pass'];
 const WHEN_SHORT: Readonly<Record<When, string>> = { weekend: 'This weekend', months: '3 months', year: '1 year' };
-const PRICE = VALUES.price.map((v) => [v, PRICE_WORDS[v]] as const);
-const limit = (price: Choices['price']): number | null => (price ? step('pass', price) : null);
-const priceShort = () =>
-  VALUES.price.map(
-    (v) => [v, v ? `${PRICE_SHORT[v]} (under ${money(step('pass', v), currency)})` : 'Any price'] as const,
+// the prices a design has, in the blank: under what they are of, where the design has both
+const priceWords = (prices: readonly Price[]) =>
+  prices.map((v): readonly [Price, string, string?] =>
+    prices.some(ofTrip) ? [v, PRICE_WORDS[v], pricedOf(v)] : [v, PRICE_WORDS[v]],
   );
+const limit = (price: Price): number | null => {
+  const of = limitOf(price);
+  return of === null ? null : step(...of);
+};
+const priceShort = (prices: readonly Price[]) =>
+  prices.map((v) => {
+    const max = limit(v);
+    return [v, max === null ? PRICE_SHORT[v] : `${PRICE_SHORT[v]} (under ${money(max, currency)})`] as const;
+  });
 const WHEN_BAR = VALUES.when.map((v) => [v, WHEN_SHORT[v]] as const);
 // "in France", "in the Netherlands": the countries whose name takes an article, by code
 const WITH_THE: ReadonlySet<string> = new Set(['AE', 'GB', 'NL', 'PH', 'US']);
@@ -112,18 +135,31 @@ const LINEUP_WORDS: Readonly<Record<(typeof VALUES.lineup)[number], string>> = {
   20: '20+ artists',
 };
 const LINEUP = VALUES.lineup.map((v) => [v, LINEUP_WORDS[v]] as const);
-const ORDER_WORDS: Readonly<Record<Sort, string>> = { date: 'Soonest first', pass: 'Cheapest pass first' };
-const ORDER = VALUES.sort.map((v) => [v, ORDER_WORDS[v]] as const);
+const ORDER_WORDS: Readonly<Record<Sort, string>> = {
+  date: 'Soonest first',
+  pass: 'Cheapest pass first',
+  trip: 'Cheapest pass and flight first',
+};
 
 // the festivals, once the database is in, or why they could not be read; null while it loads
 type Read = { readonly all: readonly Festival[] } | { readonly unread: string } | null;
 
 export function sentence({ qs, data }: ViewProps): JSX.Element {
   const countries = site().destinations;
+  const design = mode();
+  const offered = PRICES[design.kind];
   const { state: asked, dropped } = readChoices(
     qs,
     countries.map((c) => c.code),
+    design.kind,
   );
+  // what a festival's pass and flight cost together, and how many of some have a flight price, said while they are
+  // compared by it: neither on a site without flight prices
+  const tripOf = design.kind === 'with' ? design.fares.tripOf : undefined;
+  const covered = (now: Readonly<Choices>, all: readonly Festival[], day: string): string | null =>
+    design.kind === 'with' && (ofTrip(now.price) || now.sort === 'trip')
+      ? design.fares.coverage(matches(all, { ...now, price: '' }, { day, max: null }))
+      : null;
   // festivals with no pass price are in at any price, so no choice to keep
   const kept = (c: Readonly<Choices>): Choices => (c.price ? c : { ...c, unchecked: 0 });
   const first = kept(asked);
@@ -190,7 +226,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   // choice as it changes, in the sentence, the bar and the panel alike
   const blank = <K extends keyof Choices>(
     key: K,
-    opts: readonly (readonly [Choices[K], string])[],
+    opts: readonly (readonly [Choices[K], string, group?: string])[],
     {
       on = first[key],
       cls = 'blank',
@@ -214,7 +250,8 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     ['', 'anywhere'],
     ...countries.map((c): [string, string] => [c.code, inCountry(c)]),
   ];
-  const PRICE_BAR = priceShort();
+  const PRICE_BAR = priceShort(offered.price);
+  const ORDER = offered.sort.map((v) => [v, ORDER_WORDS[v]] as const);
   const DEST_SHORT: [string, string][] = [
     ['', 'Anywhere'],
     ...countries.map((c): [string, string] => [c.code, `${flag(c.code)} ${c.name}`]),
@@ -222,7 +259,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   const sentenceBlanks = {
     when: blank('when', WHEN, { named: 'When' }),
     country: blank('country', DEST, { named: 'Where to' }),
-    price: blank('price', PRICE, { named: 'For what price' }),
+    price: blank('price', priceWords(offered.price), { named: 'For what price' }),
   };
   const whereNote = asElement(
     note('note-bottom', ['click', ' to change where'], { cls: 'flip', on: flipped }),
@@ -286,7 +323,13 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
       <div class="checks">
         {check(now, 'onnow', 'On now only', on ? null : 'none on today')}
         <For each={CHECKED}>{([k, feature]) => check(now, k, text('feature', feature))}</For>
-        {now.price ? check(now, 'unchecked', 'Include festivals with no pass price yet') : null}
+        {now.price
+          ? check(
+              now,
+              'unchecked',
+              ofTrip(now.price) ? 'Include festivals with no flight price' : 'Include festivals with no pass price yet',
+            )
+          : null}
       </div>
     </>
   );
@@ -322,14 +365,21 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   const { drawn, last } = createDerived(() => {
     const now = s(),
       r = read();
-    if (r === null || 'unread' in r) return { now, r, rows: null, widened: 0, on: false };
+    if (r === null || 'unread' in r) return { now, r, rows: null, widened: 0, on: false, coverage: null };
     const day = today(),
-      rows = matches(r.all, now, day, limit(now.price));
+      rows = matches(r.all, now, { day, max: limit(now.price), trip: tripOf });
     const widened =
       rows.length > 0 || (now.when === 'year' && !now.price)
         ? 0
-        : matches(r.all, { ...now, ...WIDEST }, day, null).length;
-    return { now, r, rows, widened, on: matches(r.all, { ...now, onnow: 0 }, day, limit(now.price)).some(isOn) };
+        : matches(r.all, { ...now, ...WIDEST }, { day, max: null }).length;
+    return {
+      now,
+      r,
+      rows,
+      widened,
+      on: matches(r.all, { ...now, onnow: 0 }, { day, max: limit(now.price), trip: tripOf }).some(isOn),
+      coverage: covered(now, r.all, day),
+    };
   });
 
   const counted = (rows: readonly Festival[] | null) => (rows === null ? '' : plural(rows.length, 'festival'));
@@ -355,7 +405,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   // when the time and price hide everything, a way to widen just those, keeping the place and the rest
   const widen = (widened: number) => link(WIDEST, `Show the ${widened} in the coming year, at any price`);
   // how many festivals are like that, or what to change when none is
-  function liveLine(rows: readonly Festival[] | null, widened: number, r: Read): JSX.Element {
+  function liveLine(rows: readonly Festival[] | null, widened: number, r: Read, coverage: string | null): JSX.Element {
     if (r !== null && 'unread' in r) return <span class="error">{`Could not load the festivals: ${r.unread}`}</span>;
     if (rows === null) return 'Looking for festivals like that…';
     if (rows.length === 0)
@@ -370,6 +420,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     return (
       <span>
         {`${plural(rows.length, 'festival')} like that. `}
+        {coverage === null ? null : `${coverage}. `}
         {/* oxlint-disable-next-line jsx-a11y/anchor-is-valid -- a link to the cards below, its click scrolling to them with the page's own motion (toList): the address is the router's, so no fragment can be its href */}
         <a
           href="#"
@@ -385,7 +436,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     );
   }
   // the festivals' cards, or what to change when none fits
-  function resultList(rows: readonly Festival[] | null, widened: number): JSX.Element {
+  function resultList(rows: readonly Festival[] | null, widened: number, coverage: string | null): JSX.Element {
     if (rows === null) return loadingMark();
     if (rows.length > 0) {
       const hinted = artistHint.seen() ? undefined : rows.find((e) => e.headliners.length > 0);
@@ -396,6 +447,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
       );
       return (
         <div>
+          {coverage === null ? null : <p class="list-summary">{coverage}</p>}
           <div class="festival-cards">{cards.rows}</div>
           {cards.more}
         </div>
@@ -524,7 +576,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
               {sentenceBlanks.when}
               {','}
             </span>
-            {' with a\u00a0full\u00a0pass '}
+            {` with ${pricedOf(s().price)} `}
             <span class="nowrap">
               {sentenceBlanks.price}
               {'.'}
@@ -546,7 +598,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
           <p class="live" aria-live="polite">
             <Redrawn>
               <Show when={last()} keyed>
-                {({ rows, widened, r }) => liveLine(rows, widened, r)}
+                {({ rows, widened, r, coverage }) => liveLine(rows, widened, r, coverage)}
               </Show>
             </Redrawn>
           </p>
@@ -590,7 +642,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
         >
           <Redrawn says={unloaded}>
             <Show when={drawn()} keyed>
-              {({ rows, widened }) => resultList(rows, widened)}
+              {({ rows, widened, coverage }) => resultList(rows, widened, coverage)}
             </Show>
           </Redrawn>
         </section>

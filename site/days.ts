@@ -5,6 +5,12 @@ export function addDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+// when something was, a time in UTC, said from a day: "today", "yesterday", "12 days ago"
+export function ago(stamp: string, day: string): string {
+  const days = Math.round((Date.parse(day) - Date.parse(stamp.slice(0, 10))) / 86_400_000);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days}\u00a0days\u00a0ago`;
+}
+
 // the day of the week of a day, Sunday 0
 const weekday = (iso: string): number => new Date(`${iso.slice(0, 10)}T12:00Z`).getUTCDay();
 const FRIDAY = 5;

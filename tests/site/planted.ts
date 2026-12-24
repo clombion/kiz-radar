@@ -407,3 +407,43 @@ export function bookings(db: Database, artist: number, rows: readonly (readonly 
     wrote(db, 1, `artist ${artist}'s ${n} bookings in ${country}`);
   }
 }
+
+// What a search found of a festival's stay to one of its airports, as the build writes it for a site that shows flight
+// prices: a price in euros on one ticket, or that it found none (listed, no_flight), on the day it ran; its stops and a
+// reseller's words where the test gives them.
+export interface Searched {
+  readonly standing?: Key<'fare_standing'>;
+  readonly on: string;
+  readonly price?: number;
+  readonly out?: number;
+  readonly back?: number;
+  readonly resold?: string;
+  readonly transfer?: readonly [price: number, airlines: string];
+}
+export function searched(db: Database, event: number, airport: string, s: Searched): void {
+  db.run(
+    `INSERT INTO fare_checks (airport, out_day, back_day, standing, searched_at, price, stops_out, stops_back, resold,
+       transfer_price, transfer_airlines)
+     SELECT a.airport, e.start_date, e.back_day, ?, ?, ?, ?, ?, ?, ?, ?
+     FROM airport_search_tokens a JOIN events e ON e.id = a.event_id WHERE a.event_id = ? AND a.airport = ?`,
+    [
+      s.standing ?? KEY.fare_standing.PRICED,
+      `${s.on}T09:00:00+00:00`,
+      s.price ?? null,
+      s.out ?? null,
+      s.back ?? null,
+      s.resold ?? null,
+      s.transfer?.[0] ?? null,
+      s.transfer?.[1] ?? null,
+      event,
+      airport,
+    ],
+  );
+  wrote(db, 1, `festival ${event}'s search to ${airport}`);
+}
+
+// How many kroner a euro is, in place of the day's rate.
+export function kroner(db: Database, perEuro: number): void {
+  db.run("UPDATE rates SET per_eur = ? WHERE currency = 'NOK'", [perEuro]);
+  wrote(db, 1, 'the rate of the krone');
+}

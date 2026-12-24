@@ -14,4 +14,7 @@ const rate = (c: string): number | undefined => {
   );
   return rates.get(c);
 };
-export const { shown, step, under, money } = pricesIn(currency, rate, () => site().pass_steps[currency]);
+export const { approximately, convert, rounded, shown, step, under, money } = pricesIn(currency, rate, (what) => {
+  const { pass_steps: pass, trip_steps: trip } = site();
+  return (what === 'pass' ? pass : trip)[currency];
+});

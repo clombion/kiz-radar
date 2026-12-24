@@ -207,6 +207,7 @@ export type ClassName =
   | 'plan-tag'
   | 'pmap'
   | 'practical'
+  | 'priced'
   | 'privacy'
   | 'problem'
   | 'profile-head'
@@ -320,4 +321,5 @@ export type ClassName =
   | 'wide'
   | 'wide-only'
   | 'with'
+  | 'with-flight'
   | 'with-tag';
