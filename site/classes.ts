@@ -307,6 +307,7 @@ export type ClassName =
   | 'unsure'
   | 'up'
   | 'visually-hidden'
+  | 'weekend'
   | 'what'
   | 'when'
   | 'where'

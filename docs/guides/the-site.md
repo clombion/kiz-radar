@@ -12,13 +12,15 @@ The landing page is a sentence you complete: "I want to go to a Kizomba festival
 full pass at any price." Each underlined part is a choice. The place is anywhere or a country ("in France"). The time is
 this weekend (the coming one, or the one under way from Friday to Sunday: a festival on any of its days), the next 3
 months or the next year (a festival that starts within it; one on now is in). The matching festivals appear below as
-cards, 30 at a time. Under the sentence, **Show all festivals** (the next year, at any price) and **this weekend only**
-(at any price) take you to the cards, with the bar shown at once. Once the sentence scrolls away, a bar under the header
-keeps the time and price choices in view, with the rest under Filters. The choices live in the address, so a view can be
-bookmarked or shared; an address asking for a choice the page doesn't have says so at the top, and the page shows its
-defaults for it. That holds for what the page once chose and chooses no more (`reach=cheap`), and for a choice of the
-design with flight prices on a site without them (`price=trip_cheap`): each is named there, and the rest of the link is
-kept.
+cards, 30 at a time, the soonest first under a line for each weekend, Friday to Sunday: its days and how many of them it
+has ("Weekend of 15–17 January", "3 festivals"). A festival is of the weekend it starts in or before; one that started
+earlier and is on this weekend, of this one. In any other order the cards have no such lines. Under the sentence, **Show
+all festivals** (the next year, at any price) and **this weekend only** (at any price) take you to the cards, with the
+bar shown at once. Once the sentence scrolls away, a bar under the header keeps the time and price choices in view, with
+the rest under Filters. The choices live in the address, so a view can be bookmarked or shared; an address asking for a
+choice the page doesn't have says so at the top, and the page shows its defaults for it. That holds for what the page
+once chose and chooses no more (`reach=cheap`), and for a choice of the design with flight prices on a site without them
+(`price=trip_cheap`): each is named there, and the rest of the link is kept.
 
 The site has two designs, without flight prices and with them ([Flight prices](#flight-prices)); this guide describes
 the first, which the site shows now, and that section what the second adds.

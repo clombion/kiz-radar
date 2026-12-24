@@ -24,6 +24,8 @@ import {
   readChoices,
   type Sort,
   VALUES,
+  type Weekend,
+  weekendsOf,
   type When,
   withPhrase,
 } from './finder.ts';
@@ -37,7 +39,7 @@ import { friendsIn } from './plans.tsx';
 import { done } from './report.ts';
 import { changed, festivalsHref } from './routes.ts';
 import { KEY } from './states.ts';
-import { calm, flag, scrolling } from './ui.ts';
+import { calm, flag, scrolling, weekendDays } from './ui.ts';
 import { plural, text } from './wording.ts';
 
 // every choice at its widest: the defaults with no limit of time or price (the order stays as chosen)
@@ -140,6 +142,14 @@ const ORDER_WORDS: Readonly<Record<Sort, string>> = {
   pass: 'Cheapest pass first',
   trip: 'Cheapest pass and flight first',
 };
+
+// the line above a weekend's cards: its days, and how many festivals it has in all, those on a later page too
+const weekendHead = ({ from, to, festivals: of }: Weekend<Festival>): JSX.Element => (
+  <div class="weekend">
+    <h2>{`Weekend of ${weekendDays(from, to)}`}</h2>
+    <p>{plural(of.length, 'festival')}</p>
+  </div>
+);
 
 // the festivals, once the database is in, or why they could not be read; null while it loads
 type Read = { readonly all: readonly Festival[] } | { readonly unread: string } | null;
@@ -436,15 +446,26 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     );
   }
   // the festivals' cards, or what to change when none fits
-  function resultList(rows: readonly Festival[] | null, widened: number, coverage: string | null): JSX.Element {
+  function resultList(
+    rows: readonly Festival[] | null,
+    widened: number,
+    coverage: string | null,
+    sort: Sort,
+  ): JSX.Element {
     if (rows === null) return loadingMark();
     if (rows.length > 0) {
       const hinted = artistHint.seen() ? undefined : rows.find((e) => e.headliners.length > 0);
-      const cards = paged(rows, PAGE, (e) =>
+      const card = (e: Festival) =>
         eventCard(e, {
           hint: e === hinted ? note('note-artist', ['click', ' a name to see where else they teach']) : null,
-        }),
-      );
+        });
+      // the soonest first, under a line for each weekend, drawn with its first festival; in any other order, the cards
+      const weekends = sort === 'date' ? weekendsOf(rows, today()) : [];
+      const heads = new Map(weekends.map((w) => [w.festivals[0], w]));
+      const cards = paged(sort === 'date' ? weekends.flatMap((w) => w.festivals) : rows, PAGE, (e) => {
+        const head = heads.get(e);
+        return head === undefined ? card(e) : [weekendHead(head), card(e)];
+      });
       return (
         <div>
           {coverage === null ? null : <p class="list-summary">{coverage}</p>}
@@ -642,7 +663,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
         >
           <Redrawn says={unloaded}>
             <Show when={drawn()} keyed>
-              {({ rows, widened, coverage }) => resultList(rows, widened, coverage)}
+              {({ rows, widened, coverage, now }) => resultList(rows, widened, coverage, now.sort)}
             </Show>
           </Redrawn>
         </section>

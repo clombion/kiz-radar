@@ -68,6 +68,13 @@ export function dayRange(start: string, end: string): string {
   return start === end ? `${d1} ${m1}` : m1 === m2 ? `${d1}–${d2} ${m1}` : `${d1} ${m1} – ${d2} ${m2}`;
 }
 
+// a weekend's days, in full: "15–17 January", or "30 January – 1 February" across a month end
+const DL = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
+export const weekendDays = (from: string, to: string): string =>
+  from.slice(0, 7) === to.slice(0, 7)
+    ? `${asDay(from).getDate()}–${DL.format(asDay(to))}`
+    : `${DL.format(asDay(from))} – ${DL.format(asDay(to))}`;
+
 // a distance, on one line: "1 297 km"
 export const km = (n: number): string => `${grouped(n)}\u00a0km`;
 

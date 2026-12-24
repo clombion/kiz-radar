@@ -4,6 +4,7 @@
 // what it did not write: a key no one has, or a festival the data lacks, would otherwise plant nothing and leave a test
 // reading the fixture alone.
 import type { Database } from 'sql.js';
+import { addDays } from '../../site/days.ts';
 import { KEY } from '../../site/states.ts';
 import type { Key } from '../../site/wording.ts';
 import { KUOF } from './community.fixture.ts';
@@ -247,6 +248,17 @@ export function listedAlone(db: Database, kept: readonly number[]): void {
   const there = counted(db, 'SELECT count(*) FROM events WHERE id IN (SELECT value FROM json_each(?))', [ids]);
   if (there !== kept.length) throw new Error(`festivals ${kept.join(', ')}: ${there} of them in the data`);
   db.run('UPDATE events SET listing = ? WHERE id NOT IN (SELECT value FROM json_each(?))', [KEY.listing.GONE, ids]);
+}
+
+// A festival held on other days, flown back from the day after its last
+export function held(db: Database, event: number, from: string, to: string): void {
+  db.run('UPDATE events SET start_date = ?, end_date = ?, back_day = ? WHERE id = ?', [
+    from,
+    to,
+    addDays(to, 1),
+    event,
+  ]);
+  wrote(db, 1, `festival ${event} held from ${from} to ${to}`);
 }
 
 // A festival's price: one full pass, for one person, at the amount given in a currency, on sale with no window (its

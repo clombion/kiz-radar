@@ -11,6 +11,7 @@ import {
   isWith,
   matches,
   readChoices,
+  weekendsOf,
   WITH,
   withPhrase,
 } from '../../site/finder.ts';
@@ -44,6 +45,25 @@ test('a festival is kept while it starts within the time chosen: three months, o
   ];
   expect(ids(matches(all, CHOICES, { day: DAY, max: null }))).toEqual([4, 1, 2]);
   expect(ids(matches(all, { ...CHOICES, when: 'year' }, { day: DAY, max: null }))).toEqual([4, 1, 2, 3]);
+});
+
+test('festivals are listed by the weekend they start in or before, one on since earlier by the one it is on', () => {
+  const days = (id: number, start_date: string, end_date: string) => festival(id, { start_date, end_date });
+  const listed = (all: readonly Festival[], day: string) =>
+    weekendsOf(all, day).map((w) => [w.from, w.to, ids(w.festivals)]);
+  const all = [
+    days(1, '2026-10-24', '2026-11-07'), // two weeks long, on this weekend too
+    days(2, '2026-10-30', '2026-11-02'), // ends today: the weekend just past
+    days(3, '2026-11-04', '2026-11-08'), // a Wednesday: the weekend it leads to
+    days(4, '2026-11-08', '2026-11-08'), // a Sunday alone
+    days(5, '2027-01-01', '2027-01-03'), // a new year's
+  ];
+  expect(listed(all, DAY)).toEqual([
+    ['2026-10-30', '2026-11-01', [2]],
+    ['2026-11-06', '2026-11-08', [1, 3, 4]],
+    ['2027-01-01', '2027-01-03', [5]],
+  ]);
+  expect(listed([], DAY)).toEqual([]);
 });
 
 test('the weekend keeps the festivals on any day of the coming one, or of the one under way', () => {

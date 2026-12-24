@@ -160,3 +160,26 @@ export function matches(
         : (a, b) => (amount(a) ?? 1e9) - (amount(b) ?? 1e9) || a.start_date.localeCompare(b.start_date),
     );
 }
+
+// The weekends of some festivals, the soonest first, each with its own in their order: a festival is of the weekend it
+// starts in or before (weekendOf its first day), and one that started earlier and is on this weekend, of this one.
+export interface Weekend<F> {
+  readonly from: string;
+  readonly to: string;
+  readonly festivals: readonly F[];
+}
+export function weekendsOf<F extends Pick<Festival, 'start_date' | 'end_date'>>(
+  all: readonly F[],
+  day: string,
+): Weekend<F>[] {
+  const now = weekendOf(day);
+  const of = new Map<string, F[]>();
+  for (const e of all) {
+    const own = weekendOf(e.start_date).from;
+    const from = own < now.from && meets(e, now) ? now.from : own;
+    of.set(from, [...(of.get(from) ?? []), e]);
+  }
+  return [...of]
+    .map(([from, festivals]) => ({ from, to: addDays(from, 2), festivals }))
+    .sort((a, b) => a.from.localeCompare(b.from));
+}

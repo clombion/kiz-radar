@@ -1,12 +1,12 @@
 // What a full pass costs, wherever festivals are compared by it, on 1 November 2026 in kroner (the steps of
 // pipeline/site.toml: cheap under 700 kr, reasonable under 1 200 kr). Four of the fixture's festivals are kept, every
 // other no longer listed: Glasgow's full pass at 690 kr, KUOF's at 700 kr, Paris's at €120 (converted, so approximate)
-// and Prague Kwanza's with no price yet.
+// and Prague Kwanza's with no price yet, held over the end of April.
 import { expect, test } from 'vitest';
 import { countriesHref, festivalsHref } from '../../site/routes.ts';
 import { startSite } from './app.ts';
 import { GLASGOW, KUOF, KWANZA, PARIS, titleOf } from './community.fixture.ts';
-import { listedAlone, priced, unpriced } from './planted.ts';
+import { held, listedAlone, priced, unpriced } from './planted.ts';
 import { cardTitled, cardTitles, said } from './seen.ts';
 
 const GLA = titleOf(GLASGOW),
@@ -21,6 +21,7 @@ const app = await startSite({
     priced(db, KUOF, 700, 'NOK');
     priced(db, PARIS, 120, 'EUR');
     unpriced(db, KWANZA);
+    held(db, KWANZA, '2027-04-30', '2027-05-02'); // over a month end
   },
 });
 const main = () => document.querySelector('main');
@@ -136,4 +137,23 @@ test('a country says what its cheapest full pass costs and how far its nearest f
   expect(order()).toEqual(['United Kingdom', 'Norway', 'France', 'Czechia']);
   await app.open(countriesHref({ sort: 'near' }));
   expect(order()).toEqual(['Norway', 'United Kingdom', 'France', 'Czechia']);
+});
+
+test('the soonest first, the cards are under a line for each weekend; in another order, under none', async () => {
+  const lines = () =>
+    [...(main()?.querySelectorAll('.festival-cards > *') ?? [])].map((el) =>
+      el.matches('.weekend') ? [...el.children].map((c) => said(c)).join(', ') : said(el.querySelector('h3')),
+    );
+  await app.open(festivalsHref({ when: 'year' }));
+  expect(lines()).toEqual([
+    'Weekend of 6–8 November, 1 festival',
+    GLA,
+    'Weekend of 20–22 November, 2 festivals',
+    PAR,
+    OSLO,
+    'Weekend of 30 April – 2 May, 1 festival',
+    PRAGUE,
+  ]);
+  await app.open(festivalsHref({ when: 'year', sort: 'pass' }));
+  expect(lines()).toEqual([GLA, OSLO, PAR, PRAGUE]);
 });
