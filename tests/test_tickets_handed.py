@@ -27,7 +27,7 @@ from pipeline.records import (
     TooLong,
 )
 from pipeline.tickets_store import PROPOSED, REPAIRS, SITES, SNAPSHOTS, append_repair, keep, sites, snapshot, stamped
-from tests.exports import committed
+from tests import exports
 from tests.fakes import AT
 from tests.repository import git
 
@@ -198,7 +198,7 @@ def arrived() -> dict[str, bytes]:
 @pytest.fixture
 def before() -> dict[str, bytes]:
     """The commit the job is on, goandance's recipe once refused in it; its repairs and proposals."""
-    committed(SITES)
+    exports.recipes()
     append_repair(entry(refused()))
     here = data('')
     for args in (['init', '-q'], ['add', '-A'], ['commit', '-q', '--no-verify', '-m', 'before']):

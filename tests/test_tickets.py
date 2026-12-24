@@ -14,7 +14,6 @@ import pytest
 from pydantic import ValidationError
 
 from pipeline import (
-    ROOT,
     calls,
     data,
     prompt,
@@ -111,7 +110,7 @@ from tests.fakes import AT, SITE_CLAIMS, Client, Cut, Memory, status_error
 LATER = dt.datetime(2026, 11, 3, 5, tzinfo=dt.UTC)
 DAY = dt.date(2026, 11, 1)  # a day after the reads
 PAGE = 'https://my.weezevent.com/x'
-SITE = tickets_store.sites()['weezevent']
+SITE = exports.site('weezevent')
 
 
 def stamp(day: int) -> dt.datetime:
@@ -323,8 +322,10 @@ def test_price_notes_come_from_the_description_only() -> None:
 
 @pytest.fixture(autouse=True)
 def recipes_and_rates() -> None:
-    """The committed recipes, which say which sites are ticket shops, and rates, which price the models' answers."""
-    committed(tickets_store.SITES, Rate.FILE)
+    """The tests' recipes, which say which sites are ticket shops, and the committed rates, which price the models'
+    answers."""
+    exports.recipes()
+    committed(Rate.FILE)
 
 
 @pytest.fixture
@@ -1050,7 +1051,7 @@ def test_a_ticket_of_embedded_json_is_read_from_its_own_record() -> None:
         '<option value="full-men">Full Pass Men</option><option value="full-women">Full Pass Women</option></form>'
         '<script>{"priceCurrency":"EUR"}</script>'
     )
-    recipe = tickets_store.sites()['kizzbee'].recipe
+    recipe = exports.site('kizzbee').recipe
     assert isinstance(recipe, ApiRecipe)
     assert isinstance(recipe.api, Embedded)
     found = re.search(recipe.api.json_, page)
@@ -1089,8 +1090,8 @@ def test_a_link_in_a_description_leaves_the_punctuation_after_it(memory: Memory)
 
 def test_a_recipe_reads_the_page_or_the_api_never_a_mix() -> None:
     api, page = (
-        jsons.read(ROOT / tickets_store.SITES / 'goandance.json'),
-        jsons.read(ROOT / tickets_store.SITES / 'weeztix.json'),
+        jsons.read(exports.RECIPES / 'goandance.json'),
+        jsons.read(exports.RECIPES / 'weeztix.json'),
     )
     assert isinstance(api, dict)
     assert isinstance(page, dict)
@@ -1134,7 +1135,7 @@ def test_no_rows_are_an_empty_page_where_a_site_lists_its_tickets_or_hides_sold_
     """An API's empty list, or a page with no rows on a site that hides sold-out tickets (no sold_out field), lists
     nothing; no rows on a page that shows its sold-out tickets is a broken recipe."""
     started = tickets_reading.Attempt(AT, PAGE, 'goandance@0123abcd', url=PAGE, http=200)
-    api = tickets_store.sites()['goandance'].recipe
+    api = exports.site('goandance').recipe
     page = SITE.recipe
     assert isinstance(page, PageRecipe)
     hides = page.model_copy(update={'fields': page.fields.model_copy(update={'sold_out': None})})
@@ -1148,7 +1149,7 @@ def test_no_rows_are_an_empty_page_where_a_site_lists_its_tickets_or_hides_sold_
 
 def dollar_site(*symbols: dict[str, Json]) -> PageRecipe:
     """Weezevent's recipe on two hosts, settling the dollar sign as these say."""
-    recipe = jsons.read(ROOT / tickets_store.SITES / 'weezevent.json')
+    recipe = jsons.read(exports.RECIPES / 'weezevent.json')
     assert isinstance(recipe, dict)
     parsed = RECIPE.validate_json(
         json.dumps(recipe | {'hosts': ['my.weezevent.com', 'ca.weezevent.com'], 'symbols': list(symbols)})
@@ -1213,7 +1214,7 @@ def test_a_recipe_settles_only_a_symbol_of_several_currencies_as_one_of_them_on_
 def test_a_sold_out_field_reads_sold_out_from_its_value_not_from_any_value(
     site: str, sold_out: dict[str, Json], ok: bool
 ) -> None:
-    recipe = jsons.read(ROOT / tickets_store.SITES / f'{site}.json')
+    recipe = jsons.read(exports.RECIPES / f'{site}.json')
     fields = jsons.at(recipe, 'fields')
     assert isinstance(fields, dict)
     fields['sold_out'] = sold_out
@@ -1295,7 +1296,7 @@ def faults_of(got: LogEntry | Declined) -> tuple[Fault, ...]:
     return got.faults
 
 
-GOANDANCE = tickets_store.sites()['goandance']
+GOANDANCE = exports.site('goandance')
 WIDGETED = SITE._replace(
     recipe=SITE.recipe.model_copy(
         update={
@@ -1447,7 +1448,7 @@ def test_a_closed_read_quotes_its_words_and_only_a_closed_read_does() -> None:
 
 
 def test_a_recipe_says_a_page_is_closed_by_a_regular_expression() -> None:
-    recipe = jsons.read(ROOT / tickets_store.SITES / 'billetweb.json')
+    recipe = jsons.read(exports.RECIPES / 'billetweb.json')
     assert isinstance(recipe, dict)
     with pytest.raises(ValueError, match='no regular expression'):
         _ = RECIPE.validate_json(json.dumps(recipe | {'closed': 'Page (suspended'}))
@@ -1943,7 +1944,7 @@ def test_a_festivals_styles_are_its_genres_styles(memory: Memory) -> None:
     ],
 )
 def test_a_recipe_field_is_one_the_page_can_run(field: dict[str, Json], ok: bool) -> None:
-    recipe = jsons.read(ROOT / tickets_store.SITES / 'tickera.json')
+    recipe = jsons.read(exports.RECIPES / 'tickera.json')
     fields = jsons.at(recipe, 'fields')
     assert isinstance(fields, dict)
     fields['sold_out'] = field

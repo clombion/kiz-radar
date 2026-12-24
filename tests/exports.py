@@ -15,13 +15,18 @@ import pipeline
 from pipeline import ROOT, claims, export, fare_store, prompt, site_settings, tickets_store
 from pipeline import db as sqlite_db
 from pipeline.db import Transaction
-from pipeline.records import ANSWERS, Airport, City, CsvRow, Place
+from pipeline.records import ANSWERS, RECIPE, Airport, City, CsvRow, Place
 
 EXPORT = export.path_in(ROOT / export.SOURCE)  # the repository's, whatever the data folder
 # when a step ran, which a second run changes and nothing else should: read without it (a column, or the rows a
 # where clause leaves out)
 WHEN_COLUMNS = {'pipeline_steps': 'performed_at', 'today': 'day'}
 WHEN_ROWS = {'meta': "key != 'built_at'"}
+
+
+# ticket sites' recipes for the tests of what reads by them, whose pages they fit: a repair accepted changes the
+# committed ones, and no test of these
+RECIPES = ROOT / 'tests' / 'recipes'
 
 
 # everything the steps read beside the export: every CSV file, the answers, the ticket reads and their log, and the
@@ -44,6 +49,18 @@ def committed(*paths: str) -> None:
         src, dst = ROOT / path, pipeline.data(path)
         dst.parent.mkdir(parents=True, exist_ok=True)
         _ = shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else shutil.copyfile(src, dst)
+
+
+def recipes() -> None:
+    """The tests' recipes, as the sites' in the test's data folder."""
+    _ = shutil.copytree(RECIPES, pipeline.data(tickets_store.SITES), dirs_exist_ok=True)
+
+
+def site(name: str) -> tickets_store.Site:
+    """A site by the tests' recipe of it."""
+    raw = (RECIPES / f'{name}.json').read_bytes()
+    recipe = RECIPE.validate_json(raw)
+    return tickets_store.Site(recipe, tickets_store.version(recipe, raw))
 
 
 def place_claims() -> None:

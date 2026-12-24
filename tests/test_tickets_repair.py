@@ -99,6 +99,7 @@ from pipeline.tickets_repair import Subject
 from pipeline.tickets_replay import Look
 from pipeline.tickets_state import Festival, KnownPage
 from pipeline.tickets_store import Site
+from tests import exports
 from tests.contract import Place, held, places, without
 from tests.exports import committed
 from tests.fakes import (
@@ -126,7 +127,7 @@ PROMPT = '0' * 16  # the repair prompt a draft follows, as its question names it
 
 @pytest.fixture(autouse=True)
 def recipes() -> None:
-    committed(tickets_store.SITES)
+    exports.recipes()
 
 
 RUN = bounded.run  # in a new process
@@ -651,6 +652,7 @@ def test_a_contract_whose_field_has_a_default_is_no_contract() -> None:
 @pytest.mark.parametrize('name', sorted(tickets_store.sites()))
 def test_a_draft_of_each_sites_recipe_makes_that_recipe(name: str) -> None:
     """The contract says all a recipe does, and the recipe it makes is the one a file holds, version and all."""
+    committed(tickets_store.SITES)
     r = tickets_store.sites()[name].recipe
     match tickets_repair.given(text_of(as_draft(r))):
         case tickets_repair.Given(_, made):
