@@ -10,7 +10,7 @@ when to start one by hand, and how to run the same steps locally. Why an answer 
 | -- | -- | -- |
 | **Refresh events** | the 3rd of each month, or by hand | scrapes kizomba-world, reads the ticket pages, asks Claude what is due, loads the answers, resolves the artists, asks the merge review, asks for a repair of each ticket site's broken recipe, commits; then starts **Refresh places and rates** |
 | **Refresh places and rates** | after Refresh events, or by hand | checks every state in the data (`mise run audit`), geocodes new cities and adds them to `pipeline/cities.csv`, refreshes the exchange rates and the merge suggestions, commits; then starts **Publish site** |
-| **Refresh fares** | by hand: Google turns away searches from GitHub's runners | searches the festival trips due, commits the searches (`pipeline/fare_offers/`), which the site shows none of while flight prices are off (`pipeline/site.toml`); then starts **Publish site** |
+| **Refresh fares** | by hand: Google turns away searches from GitHub's runners, so a Mac searches each day ([below](#from-a-mac-each-day)) | searches the festival trips due, commits the searches (`pipeline/fare_offers/`), which the site shows none of while flight prices are off (`pipeline/site.toml`); then starts **Publish site** |
 | **Publish site** | every push to `main`, and after the above | audits the data, builds the site and its database, publishes |
 | **Actions up to date** | monthly | fails naming each action pin with a release at least two weeks old it isn't on |
 | **Tests** | every push | `mise run check` |
@@ -183,9 +183,9 @@ trips due in this order, as far as its searches go:
 3. those further on, to each festival's nearest airport, and then to the extras.
 
 A run's searches bound how many trips stay fresh. On 24 December 2026 there were 234: 60 within 91 days to a festival's
-nearest airport, 137 within 91 days to any, and the rest further on. With 15 searches from home a run (20 less the
-pairs, below), a run every three or four days keeps the 60 fresh, two days in three the 137, and all 234 need slightly
-more than one a day. `mise run fares -- plan` lists those due.
+nearest airport, 137 within 91 days to any, and the rest further on. A Mac's daily run (below) makes 20 searches from
+home, which keep all of them fresh as long as few fail; a run every two days keeps the 137, every five the 60. The
+Action's runs make 15 from home, and pairs with the rest. `mise run fares -- plan` lists those due.
 
 Each run searches Google 20 times (`FARE_BUDGET`, below), and keeps a quarter of them (`PAIR_SHARE`) for pairs: trips it
 searched from home are searched from another city too, Oslo the most and Stavanger or Trondheim on a few
@@ -269,3 +269,31 @@ Nothing to do unless it repeats.
 
 **A festival's prices disappeared.** Its ticket page changed so its first read no longer fits, or the first-read prompt
 changed: see [Prices from ticket pages](ticket-pages.md).
+
+### From a Mac, each day
+
+Google answers searches from a home's network, so a Mac can make them by itself (`pipeline/fare_job.py`). On the Mac, in
+a checkout of the repository that can push to `main`:
+
+```bash
+git pull
+mise run fares:mac -- install   # its own clone, in ~/kiz-radar-fares, and the agent that starts it; the first run begins
+mise run fares:mac -- status    # when it last ran, how it went, when it may run next, the end of its log
+mise run fares:mac -- remove    # nothing starts any more; the clone stays until you delete it
+```
+
+macOS says once that a background item was added. launchd, macOS's own scheduler, starts the job at login and every two
+hours while the Mac is awake; the job ends at once unless a run is due:
+
+| What happened | What the job does |
+| -- | -- |
+| its last run began less than 20 hours ago | nothing |
+| the Mac slept, or was off, for days | one run, as on any day: a missed day is not made up for |
+| GitHub cannot be reached | searches nothing, and tries again two hours later |
+| Google stopped the run, or answered none of it | keeps what it found, then waits a day, two, four, and seven at most, until a run is answered |
+| the searches cannot be pushed | keeps them, and pushes them before it searches again |
+| the Mac is shut down during a run | pushes what was found at the next start, and runs again when due |
+
+A run brings the clone level with `main`, makes 20 searches, none of them pairs (`--no-pairs`), in 15 to 20 minutes, and
+pushes their file to `main` as `fares-bot`, which publishes the site. The Mac is kept from falling asleep by itself
+meanwhile; closing its lid still puts it to sleep. The job works in its own clone alone, so never work there.

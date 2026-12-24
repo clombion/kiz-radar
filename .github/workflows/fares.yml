@@ -1,8 +1,8 @@
 name: Refresh fares
 
-# Started by hand (Google turns away searches from GitHub's runners, so it has no schedule): search the festival
-# trips due today (see pipeline/fares.py) and commit the run's searches, a file of the fare history
-# (pipeline/fare_offers/), with the report of how well home's fare predicts other cities' (pipeline/fare_accuracy.md).
+# Started by hand (Google turns away searches from GitHub's runners, so it has no schedule: a Mac searches
+# each day, pipeline/fare_job.py): search the festival trips due today (see pipeline/fares.py) and commit the run's
+# searches, a file of the fare history (pipeline/fare_offers/), with the report of how well home's fare predicts other cities' (pipeline/fare_accuracy.md).
 # Google is read in a headless Chromium, Patchright's, as uv.lock pins it. If Google stops the run (a search refused
 # twice, three in a row with no answer), no browser starts, or Google answers none of its searches, the run keeps what
 # it found, then is marked failed; the next run carries on. Publish runs once the searches are pushed.

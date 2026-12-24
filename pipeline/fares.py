@@ -40,6 +40,7 @@ airline, or none); and with Google's none, its answer of no trip is what makes t
 flight (fare_trips.SCHEDULED_DAYS). Its price is a reseller's, and the site says so; its failure fails no run.
 
     mise run fares -- refresh --budget 20      # what the GitHub Action runs
+    mise run fares -- refresh --no-pairs       # all from home, as a Mac's daily job does (fare_job)
     mise run fares -- plan                     # show what is due, without searching
     mise run fares -- show --airport LIS       # the searches kept, the latest first
     mise run fares -- accuracy                 # write pipeline/fare_accuracy.md, from the pairs (fare_accuracy)
@@ -484,13 +485,13 @@ def budget_fits(budget: int, max_seconds: int) -> bool:
     return budget * SEARCH_SECONDS <= max_seconds
 
 
-def refresh(budget: int, max_seconds: int, browser: str | None = None) -> None:
-    """Search the trips due today in one browser (browser: the Chromium to run, read_page's notes), then pair a
-    share of those Google priced (PAIR_SHARE of the budget, kept for them) with a search from another city, writing
+def refresh(budget: int, max_seconds: int, browser: str | None = None, *, share: float | None = None) -> None:
+    """Search the trips due today in one browser (browser: the Chromium to run, read_page's notes), then pair a share of
+    those Google priced (PAIR_SHARE of the budget unless told, kept for them) with a search from another city, writing
     the run's file after each, and says how many answers Google gave, how many of them listed no flight, and how many
-    festival trips stand at each standing. It names the searches Google gave no answer to, a refusal or a stop
-    first, and exits 1 when the run failed at its work (Run.failed): a search with no answer now and then is tried
-    again in a later run, and fails none. A budget that does not fit in max_seconds (budget_fits) searches nothing."""
+    festival trips stand at each standing. It names the searches Google gave no answer to, a refusal or a stop first,
+    and exits 1 when the run failed at its work (Run.failed): a search with no answer now and then is tried again in a
+    later run, and fails none. A budget that does not fit in max_seconds (budget_fits) searches nothing."""
     if not budget_fits(budget, max_seconds):
         took = budget * SEARCH_SECONDS
         sys.exit(
@@ -498,7 +499,7 @@ def refresh(budget: int, max_seconds: int, browser: str | None = None) -> None:
             "--max-seconds with the budget, and the job's timeout-minutes with it (.github/workflows/fares.yml)"
         )
     history, today = fare_store.read(), now().date()
-    pairs = round(budget * PAIR_SHARE)
+    pairs = round(budget * (PAIR_SHARE if share is None else share))
     with google_search.Reader(browser) as reader:
         run = Run(reader, fare_store.run_file(now()), time.time() + max_seconds)
         paged = from_home(run, history, budget - pairs)
@@ -562,6 +563,7 @@ class Args(argparse.Namespace):
     budget: int = BUDGET
     max_seconds: int = MAX_SECONDS
     browser: str | None = None
+    no_pairs: bool = False
     airport: str | None = None
     origin: str | None = None
     limit: int = 20
@@ -573,6 +575,7 @@ def main() -> None:
     r = sub.add_parser('refresh', help='search the trips due today and keep the searches')
     _ = r.add_argument('--budget', type=int, default=BUDGET, help='most searches of Google in this run')
     _ = r.add_argument('--max-seconds', type=int, default=MAX_SECONDS, help='stop starting searches after this long')
+    _ = r.add_argument('--no-pairs', action='store_true', help='every search from home, none from another city')
     _ = r.add_argument('--browser', help='the Chromium to run (default: see pipeline/read_page.py)')
     _ = sub.add_parser('plan', help='list the trips due today, without searching')
     _ = sub.add_parser('accuracy', help=f"write {fare_accuracy.REPORT}: how well home's fare predicts other cities'")
@@ -582,7 +585,7 @@ def main() -> None:
     _ = s.add_argument('--limit', type=int, default=20, help='how many to list')
     a = ap.parse_args(namespace=Args())
     if a.cmd == 'refresh':
-        refresh(a.budget, a.max_seconds, a.browser)
+        refresh(a.budget, a.max_seconds, a.browser, share=0 if a.no_pairs else None)
     elif a.cmd == 'show':
         show(a.airport, a.origin, a.limit)
     elif a.cmd == 'accuracy':

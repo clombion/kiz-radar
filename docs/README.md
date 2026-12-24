@@ -11,6 +11,7 @@ in a session.
 | know what the site shows and why | [The site](guides/the-site.md) |
 | write or review the site's code, its Solid views | the conventions in [CLAUDE.md](../CLAUDE.md), and the site's checks in [CONTRIBUTING.md](../CONTRIBUTING.md#checks) |
 | refresh the festivals, or ask the models again after a prompt changed | [Refreshing the events](guides/refreshing-events.md) |
+| have a Mac search the flight prices each day | [Refreshing the events](guides/refreshing-events.md#from-a-mac-each-day) |
 | get a festival's prices from its ticket page | [Prices from ticket pages](guides/ticket-pages.md) |
 | write or repair a recipe for a ticket site, or accept a repair | [Writing a recipe](guides/writing-a-recipe.md) |
 | merge two artists, or say where one is from | [Reviewing artists](guides/reviewing-artists.md) |

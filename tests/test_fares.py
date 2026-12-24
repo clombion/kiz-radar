@@ -1000,6 +1000,17 @@ def test_pairs_take_a_quarter_of_the_budget_after_the_searches_from_home(
     assert searched.origin == HOME
 
 
+def test_a_run_with_no_pairs_makes_its_whole_budget_from_home(
+    trips: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = pairing(monkeypatch)
+    monkeypatch.setattr(fares, 'google', answering(dict.fromkeys(('AMS', 'BCN', 'GLA', 'LIS', 'PRG'), (offer(100),))))
+    monkeypatch.setattr('sys.argv', ['fares', 'refresh', '--budget', '4', '--no-pairs'])
+    fares.main()
+    found = [s for s in kept_now() if s.vendor == FareVendor.GOOGLE_CHROME]
+    assert [(s.origin, s.airport) for s in found] == [(HOME, a) for a in ('AMS', 'BCN', 'GLA', 'LIS')]
+
+
 def test_an_extra_airport_and_its_pair_are_searched_for_any_flight(
     trips: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

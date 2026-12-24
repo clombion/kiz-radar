@@ -76,6 +76,10 @@ run = "uv run -q -m pipeline.rates"
 description = "Search the return fares of the festivals' trips and keep every search in pipeline/fare_offers/ (refresh), see what is due (plan) or kept (show), and report how well home's fare predicts other cities' (accuracy)"
 run = "uv run -q --group fares -m pipeline.fares"
 
+["fares:mac"]
+description = "The fare searches a Mac makes by itself, once a day (pipeline/fare_job.py): install, status, remove, and run, which launchd starts"
+run = "uv run -q --group fares -m pipeline.fare_job"
+
 ["install:site"]
 description = "The site's tools, as pnpm-lock.yaml pins them"
 run = "pnpm install --frozen-lockfile"

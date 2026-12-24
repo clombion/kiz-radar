@@ -24,6 +24,7 @@ Each is `mise run <task>`. A step takes its own arguments after `--` (`mise run 
 | `cities` | Add to pipeline/cities.csv a city for each city the export names that no city has yet (pipeline/cities.py): after geocode |
 | `rates` | The euro's exchange rates from the European Central Bank |
 | `fares` | Search the return fares of the festivals' trips and keep every search in pipeline/fare_offers/ (refresh), see what is due (plan) or kept (show), and report how well home's fare predicts other cities' (accuracy) |
+| `fares:mac` | The fare searches a Mac makes by itself, once a day (pipeline/fare_job.py): install, status, remove, and run, which launchd starts |
 | `install:site` | The site's tools, as pnpm-lock.yaml pins them |
 | `build:site` | The site's TypeScript (site/) type-checked, then bundled by Vite into public/js/ (main.js, review.js and the chunk both share, vite.config.ts), and the libraries it loads copied into public/vendor/ from the pinned packages |
 | `serve` | The site and its data built, and served at http://localhost:8000 |
