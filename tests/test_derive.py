@@ -271,7 +271,19 @@ def fails(left: Left) -> Own:
     return derives(left)
 
 
+def started_for(monkeypatch: pytest.MonkeyPatch, apart: Callable[[object, object], bool]) -> None:
+    """A page's work in a process of its own only where apart says so, of its function and its page, and in the test's
+    elsewhere: starting one takes seconds, more on a busy runner."""
+    run = bounded.run
+
+    def bounded_run(fn: Callable[..., object], *args: object, seconds: int) -> object:
+        return run(fn, *args, seconds=seconds) if apart(fn, args[0]) else fn(*args)
+
+    monkeypatch.setattr(bounded, 'run', bounded_run)
+
+
 def test_a_sites_pages_are_each_read_by_the_recipes_of_the_others(pages: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started_for(monkeypatch, lambda fn, _: fn is reads)
     monkeypatch.setattr(derive, 'own', derives)
     monkeypatch.setattr(derive, 'matches', reads)
     rows = {r.event_id: r for r in derive.measure(pages)}
@@ -292,7 +304,9 @@ def test_a_page_that_hangs_or_fails_is_an_outcome_and_the_reads_stay_as_logged(
     its own is written."""
     monkeypatch.setattr(derive, 'own', wrong)
     monkeypatch.setattr(derive, 'matches', reads)
-    monkeypatch.setattr(derive, 'PAGE_S', 6)
+    # what crashes or fails has the time to start on a busy runner, which the test's own 30 s bound
+    monkeypatch.setattr(derive, 'PAGE_S', 6 if outcome == Derived.OUT_OF_TIME else 25)
+    started_for(monkeypatch, lambda _, left: isinstance(left, Left) and left.event_id == 8)
     before = {p: p.read_bytes() for p in data('').rglob('*') if p.is_file()}
     monkeypatch.setattr(sys, 'argv', ['derive', 'measure', str(pages)])
     derive.main()
