@@ -56,6 +56,13 @@ EVERY_MARKER = (
     + ')'
 )
 
+# a currency's marker at the end of a text, just before an amount on its line
+BEFORE = re.compile(rf'(?<![^\W\d_])({EVERY_MARKER})[^\S\n]*\Z', re.IGNORECASE)
+# amounts side by side with the same marker after each, the last one's before no other amount: "122.69€143.09€"
+EACH_AFTER = re.compile(
+    rf'(?<![\d.,]){AMOUNT}\s?({EVERY_MARKER})(?:\s?{AMOUNT}\s?\1)+(?!\s?\d)(?![^\W\d_])', re.IGNORECASE
+)
+
 
 def amounts_in(quote: str, currency: str) -> set[float] | None:
     """Every amount the quote prices in the currency, by numbers_in()'s readings; None when it marks no price in any
@@ -66,33 +73,28 @@ def amounts_in(quote: str, currency: str) -> set[float] | None:
 
 def priced_in(quote: str, currency: str) -> list[str] | None:
     """Each amount the quote prices in the currency, as it is written, in the order found; None when it marks no price
-    in any currency. A marker before an amount takes it first, so "under 10 €50" prices 50; a marker of another
-    currency prices nothing of this one ("950 SEK (€85)")."""
+    in any currency. A marker before an amount takes it first, so "under 10 €50" prices 50, but where each amount of a
+    row has the marker after it ("122.69€143.09€", a price beside the one it was) that marker is its own; a marker of
+    another currency prices nothing of this one ("950 SEK (€85)")."""
     q = unicodedata.normalize('NFKC', quote)  # styled letters and digits: 𝟯𝟱𝟬 𝗥𝗢𝗡 is 350 RON
     mine = re.compile(marked(currencies.markers(currency)) + r'\Z', re.IGNORECASE)
-    found: list[str] = []
-    taken: list[tuple[int, int]] = []
-    any_price = False
     before = re.compile(rf'(?<![^\W\d_])({EVERY_MARKER})\s?({RUN})', re.IGNORECASE)
     after = re.compile(rf'({RUN})\s?({EVERY_MARKER})(?![^\W\d_])', re.IGNORECASE)
-    for m in before.finditer(q):
-        any_price = True
-        taken.append(m.span())
-        if mine.match(m[1]):
-            found.append(m[2])
-    for m in after.finditer(q):
-        if any(a < m.end() and m.start() < b for a, b in taken):
+    priced = [(m.span(), m[1], m[0]) for m in EACH_AFTER.finditer(q) if not BEFORE.search(q[: m.start()])]
+    priced += [(m.span(), m[1], m[2]) for m in before.finditer(q)]
+    priced += [(m.span(), m[2], m[1]) for m in after.finditer(q)]
+    found: list[str] = []
+    taken: list[tuple[int, int]] = []
+    for (start, end), marker, run in priced:
+        if any(a < end and start < b for a, b in taken):
             continue
-        any_price = True
-        if mine.match(m[2]):
-            found.append(m[1])
-    if not any_price:
-        return None
-    return [m[0] for run in found for m in re.finditer(AMOUNT, run)]
+        taken.append((start, end))
+        if mine.match(marker):
+            found += re.findall(AMOUNT, run)
+    return found if taken else None
 
 
-# a currency's marker just before an amount and just after one, on its line; and one alone on its line
-BEFORE = re.compile(rf'(?<![^\W\d_])({EVERY_MARKER})[^\S\n]*\Z', re.IGNORECASE)
+# a currency's marker just after an amount, on its line, and one alone on its line
 AFTER = re.compile(rf'[^\S\n]*({EVERY_MARKER})(?![^\W\d_])', re.IGNORECASE)
 ALONE = re.compile(rf'\s*\n\s*({EVERY_MARKER})\s*(?:\n\s*|\Z)', re.IGNORECASE)
 AND = 'e'  # a marker of euros (60e) that is also "and", as in "5 e 6", so that alone it tells no money

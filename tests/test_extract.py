@@ -103,6 +103,20 @@ def test_amount_found_in_quote(quote: str, amount: float) -> None:
     assert amount in prices.numbers_in(quote)
 
 
+@pytest.mark.parametrize(
+    ('quote', 'amounts'),
+    [
+        ('Man 20€ Off 122.69€143.09€', ['122.69', '143.09', '20']),  # a price beside the one it was
+        ('10€ 20€ 30€', ['10', '20', '30']),
+        ('under 10 €50', ['50']),
+        ('€10€20€30', ['10', '20', '30']),
+        ('950 SEK (€85)', ['85']),
+    ],
+)
+def test_a_marker_prices_the_amount_it_belongs_to(quote: str, amounts: list[str]) -> None:
+    assert prices.priced_in(quote, 'EUR') == amounts
+
+
 def tier(
     quote: str,
     amount: float = 80,
