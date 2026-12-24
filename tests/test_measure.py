@@ -1,6 +1,7 @@
 """How long a trip by public transport from an airport into a festival city takes (pipeline/measure.py), as Transitous
-answers (pipeline/transitous.py): an airport's station, the screen, the route search, and the step that keeps each
-answer as it comes, adds the airports a city is reached from, and goes on from where a run stopped."""
+answers (pipeline/transitous.py): an airport's terminal (pipeline/terminals.py) or its station, the screen, the route
+search, and the step that keeps each answer as it comes, adds the airports a city is reached from, and goes on from
+where a run stopped."""
 
 import csv
 import datetime as dt
@@ -11,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import data, export, measure, transitous, web
+from pipeline import data, export, geocode, measure, terminals, transitous, web
 from pipeline import db as sqlite_db
 from pipeline.calls import Declined
-from pipeline.enums import CallCause, GroundMode
-from pipeline.records import Airport, City, Place, Routed, Screened, Spot, Station, Stop, Way
+from pipeline.enums import CallCause, GroundMode, TripStart
+from pipeline.records import Airport, City, Place, Routed, Screened, Spot, Station, Stop, Terminal, Way
 from pipeline.transitous import Leg, Near, Point
 from tests.exports import festival, run, shaped
 from tests.fakes import no_wait
@@ -46,16 +47,26 @@ def test_a_trip_s_vehicles_are_its_legs_but_on_foot_and_a_kind_not_known_is_refu
 @dataclass
 class Transitous:
     """Transitous as the fake answers it: each airport's stops by its point, the screen's seconds and transfers by the
-    point a trip starts at, the route search's trips by where it starts; and what it was asked, by search."""
+    point a trip starts at, the route search's trips by where it starts (later: those of any day after the first asked,
+    when they differ); and what it was asked, by search. Nominatim with it: the terminals near an airport's point."""
 
     stops: Mapping[Point, list[Mapping[str, object]]]
     screens: Mapping[Point, list[tuple[float, int]]]
     routes: Mapping[str, list[Mapping[str, object]]]
+    later: Mapping[str, list[Mapping[str, object]]] = field(default_factory=dict[str, list[Mapping[str, object]]])
+    buildings: Mapping[Point, list[Mapping[str, object]]] = field(
+        default_factory=dict[Point, list[Mapping[str, object]]]
+    )
     asked: list[str] = field(default_factory=list[str])
+    days: list[str] = field(default_factory=list[str])  # the times the route search was asked for, in order
     failing: list[Declined] = field(default_factory=list[Declined])  # answered first, one each, in order
 
     def get(self, address: web.Https, query: Mapping[str, str], headers: Mapping[str, str]) -> bytes | Declined:
         assert headers == web.AGENT
+        if address == geocode.SEARCH:
+            west, south, east, north = (float(x) for x in query['viewbox'].split(','))
+            near_it = Point(round((south + north) / 2, 3), round((west + east) / 2, 3))
+            return json.dumps(self.buildings.get(near_it, [])).encode()
         self.asked.append(address.path)
         if self.failing:
             return self.failing.pop(0)
@@ -70,7 +81,10 @@ class Transitous:
             sets = [[{'duration': d, 'transfers': t} for d, t in self.screens.get(s, [])] for s in starts]
             return json.dumps({'street_durations': [{} for _ in starts], 'transit_durations': sets}).encode()
         assert address == transitous.ROUTE
-        return json.dumps({'itineraries': self.routes.get(query['fromPlace'], [])}).encode()
+        self.days.append(query['time'])
+        first = query['time'] == min(self.days)
+        trips = self.routes if first else {**self.routes, **self.later}
+        return json.dumps({'itineraries': trips.get(query['fromPlace'], [])}).encode()
 
 
 def itinerary(minutes: int, transfers: int, *modes: str) -> Mapping[str, object]:
@@ -86,6 +100,26 @@ def test_a_route_is_the_quickest_trip_answered_and_none_when_there_is_none(monke
     assert way == Way(minutes=131, changes=1, modes=(GroundMode.LONG_DISTANCE, GroundMode.TRAM))
     assert transitous.route(Stop(id='walk', name='w', lat=0, lon=0), Point(46.9, 7.4), leaving) is None  # on foot
     assert transitous.route(Point(1, 2), Point(46.9, 7.4), leaving) is None
+
+
+def building(name: str, south: float, west: float, size: float) -> Mapping[str, object]:
+    """A terminal as Nominatim answers it, as wide as it is deep, its numbers as text."""
+    north, east = south + size, west + size
+    middle = {'lat': str((south + north) / 2), 'lon': str((west + east) / 2)}
+    return {**middle, 'name': name, 'boundingbox': [str(x) for x in (south, north, west, east)]}
+
+
+def test_an_airport_s_terminal_is_the_largest_one_travellers_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    own = Point(44.531, 11.291)
+    found = [
+        building('Cargo Terminal', 44.52, 11.28, 0.01),
+        building('Terminal 2', 44.53, 11.3, 0.001),
+        building('Terminal 1', 44.529, 11.292, 0.002),
+    ]
+    monkeypatch.setattr(web, 'get', Transitous({}, {}, {}, buildings={own: found, Point(1, 1): found[:1]}).get)
+    assert terminals.terminal(own) == Spot(lat=44.53, lon=11.293, name='Terminal 1')
+    assert terminals.terminal(Point(1, 1)) is None  # cargo alone
+    assert terminals.terminal(Point(2, 2)) is None
 
 
 def test_a_screen_says_the_quickest_trip_from_each_start_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,6 +165,7 @@ def a_festival_in_bern() -> None:
         [Place(city='Bern', country='Switzerland', found=Spot(lat=46.948, lon=7.447, name='Bern, Switzerland'))]
     )
     Airport.write([HOME])
+    Terminal.write([])
     Station.write([])
     Screened.write([])
     Routed.write([])
@@ -188,8 +223,9 @@ def bern(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Transit
 def test_the_step_measures_each_airport_near_a_festival_city_and_adds_those_it_is_reached_from(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every airport within SCREEN_KM is given its station and screened; the nearest and those screened within
-    MOST_MINUTES are routed; those routed within it are added to airports.csv. A second run asks nothing."""
+    """Every airport within SCREEN_KM is given its station, the map having no terminal, and screened; the nearest and
+    those screened within MOST_MINUTES are routed; those routed within it are added to airports.csv. A second run asks
+    nothing."""
     source, fake = bern(tmp_path, monkeypatch)
     run(measure.main, monkeypatch, source)
     stations = {s.airport: s.found for s in Station.read()}
@@ -208,9 +244,34 @@ def test_the_step_measures_each_airport_near_a_festival_city_and_adds_those_it_i
     }  # BSL: neither near nor screened within MOST_MINUTES
     assert [a.code for a in Airport.read()] == ['OSL', 'BRN', 'ZRH', 'GVA']
     asked = len(fake.asked)
-    assert asked == 4 + 1 + len(measure.ARRIVALS) + 3
+    assert asked == 4 + 1 + len(measure.ARRIVALS) + 3 * measure.FRIDAYS
     run(measure.main, monkeypatch, source)
     assert len(fake.asked) == asked
+
+
+def test_a_trip_starts_at_the_terminal_and_the_quickest_of_two_fridays_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Geneva's terminal is on the map: its trips start there and Transitous is not asked for its station. The second
+    Friday's trip is quicker, so it stands; from Zurich there is one on the second Friday alone."""
+    source, fake = bern(tmp_path, monkeypatch)
+    fake.buildings = {Point(46.238, 6.109): [building('Terminal 1', 46.23, 6.109, 0.002)]}
+    start = '46.231,6.11'
+    fake.screens = {**fake.screens, Point(46.231, 6.11): [(8000, 1)]}
+    fake.routes = {**fake.routes, start: [itinerary(150, 2, 'BUS', 'LONG_DISTANCE')], '47.458,8.548': []}
+    fake.later = {start: [itinerary(125, 0, 'LONG_DISTANCE')], '47.458,8.548': [itinerary(79, 0, 'LONG_DISTANCE')]}
+    run(measure.main, monkeypatch, source)
+    routed = {r.airport: r for r in Routed.read()}
+    assert (routed['GVA'].start, routed['GVA'].found) == (
+        TripStart.TERMINAL,
+        Way(minutes=125, changes=0, modes=(GroundMode.LONG_DISTANCE,)),
+    )
+    assert routed['ZRH'].start == TripStart.POINT
+    assert routed['ZRH'].found == Way(minutes=79, changes=0, modes=(GroundMode.LONG_DISTANCE,))
+    assert 'GVA' not in {s.airport for s in Station.read()}
+    first, second = (dt.datetime.fromisoformat(d) for d in sorted(set(fake.days)))
+    assert second - first == dt.timedelta(weeks=1)
+    assert first.weekday() == 4
 
 
 def test_a_run_stops_at_its_requests_and_the_next_goes_on_from_there(
@@ -225,7 +286,7 @@ def test_a_run_stops_at_its_requests_and_the_next_goes_on_from_there(
     run(measure.main, monkeypatch, source)
     assert len(Screened.read()) == 4
     assert len(Routed.read()) == 3
-    assert len(fake.asked) == 4 + 1 + len(measure.ARRIVALS) + 3  # nothing asked twice
+    assert len(fake.asked) == 4 + 1 + len(measure.ARRIVALS) + 3 * measure.FRIDAYS  # nothing asked twice
 
 
 def test_a_failure_is_waited_out_once_and_a_second_stops_the_run_keeping_what_was_found(
@@ -236,6 +297,7 @@ def test_a_failure_is_waited_out_once_and_a_second_stops_the_run_keeping_what_wa
     run(measure.main, monkeypatch, source)
     assert len(Routed.read()) == 3  # waited out
     Station.write([])
+    Screened.write([])  # to be screened again, from stations to be found again
     fake.failing = [Declined(CallCause.TRANSIENT, 'timed out'), Declined(CallCause.TRANSIENT, 'timed out again')]
     with pytest.raises(SystemExit, match='timed out again: stopped, keeping what was found'):
         run(measure.main, monkeypatch, source)
@@ -245,16 +307,17 @@ def test_a_failure_is_waited_out_once_and_a_second_stops_the_run_keeping_what_wa
     assert len(Routed.read()) == 3
 
 
-def test_the_friday_measured_is_a_week_ahead_at_the_hour_of_the_city_s_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_friday_measured_is_days_ahead_at_the_hour_of_the_city_s_zone(monkeypatch: pytest.MonkeyPatch) -> None:
     """The zone is asked once, of the stops near the city; with none naming one, the hour is UTC's."""
-    assert measure.friday(dt.date(2026, 11, 9)) == dt.date(2026, 11, 20)  # a Monday: the Friday after next
-    assert measure.friday(dt.date(2026, 11, 13)) == dt.date(2026, 11, 20)  # a Friday: the next
+    assert measure.friday(dt.date(2026, 11, 9)) == dt.date(2026, 11, 13)  # a Monday: that week's
+    assert measure.friday(dt.date(2026, 11, 12)) == dt.date(2026, 11, 20)  # a Thursday: the week after's
     fake = bern_transitous()
     monkeypatch.setattr(web, 'get', fake.get)
     monkeypatch.setattr('time.sleep', no_wait)
     clock = measure.Clock(BERN, measure.Asker(10), dt.date(2026, 11, 20))
     assert clock.at(dt.time(18)).astimezone(dt.UTC) == dt.datetime(2026, 11, 20, 17, tzinfo=dt.UTC)
     assert clock.at(dt.time(15)).astimezone(dt.UTC).hour == 14
+    assert clock.at(dt.time(15), weeks=1).date() == dt.date(2026, 11, 27)
     assert len(fake.asked) == 1
     nowhere = City(key='atlantis-pt', name='Atlantis', country_code='PT', lat=30.0, lon=-30.0)
     assert measure.Clock(nowhere, measure.Asker(10), dt.date(2026, 11, 20)).at(dt.time(18)).tzinfo == dt.UTC

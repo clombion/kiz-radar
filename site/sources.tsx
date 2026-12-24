@@ -77,6 +77,11 @@ export function sources(): JSX.Element {
           The airports a festival can fly to, those with scheduled flights within 250 km of its city, are from{' '}
           <a href="https://ourairports.com/data/">OurAirports</a>, in the public domain.
         </>,
+        <>
+          The times by public transport from an airport into a festival’s city are estimates from{' '}
+          <a href="https://transitous.org/">Transitous</a>, made from the{' '}
+          <a href="https://transitous.org/sources/">timetables it lists</a>.
+        </>,
       )}
       {part(
         'Code',

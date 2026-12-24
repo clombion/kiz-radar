@@ -56,10 +56,12 @@ festival at home, cancelled or no longer listed has none. "Getting there · 3" a
 button). Under its title, the stay ("From Bergen · out Thu 28 Jan, back Tue 2 Feb"), then "Compare all 3 airports on
 Google Flights ↗", the card's search (with one airport, "Flights to Oslo Airport on Google Flights ↗"), then each
 airport, in the order the search compares them (the city's decision's, else the nearest first): how far it is from the
-festival, and its own search for the stay ("Flights to ORY ↗"). Its foot says the links open Google Flights on these
-dates, to change there. Opening a card shows the full line-up, the other highlights, the venue and the organisers. A
-festival in Bergen needs no flight; its card says so. A festival on now has a small "On now" tag before its place (and
-before its name in the Friends lists and a person's plans), as a community's trip under way has "Now".
+festival, how long public transport takes when a trip is known ([The airports a city flies to](city-airports.md): "14 km
+from Paris · about 40 min by tram and train, 1 change"), and its own search for the stay ("Flights to ORY ↗"). Its foot
+says the links open Google Flights on these dates, to change there. Opening a card shows the full line-up, the other
+highlights, the venue and the organisers. A festival in Bergen needs no flight; its card says so. A festival on now has
+a small "On now" tag before its place (and before its name in the Friends lists and a person's plans), as a community's
+trip under way has "Now".
 
 Which pass a card prices is the pipeline's choice (the per-person full pass; at a festival of several dance styles its
 Kizomba full pass when it sells one; else a package with a hotel for one); its price on the day is the browser's, from
@@ -138,10 +140,10 @@ The sources page (`#sources`, `site/sources.tsx`) has no tab: the footer's line 
 short section: the festival listings (kizomba-world.com, under CC BY-SA 4.0, the festival data here shared under the
 same licence, and what the data covers and when it was built, from `site.json`); the flight links (each festival's
 search of Google Flights); the pass prices; the exchange rates (the European Central Bank); the borders (Natural Earth,
-through world-atlas) and the places (Nominatim, © OpenStreetMap contributors, ODbL); the airports (OurAirports); and the
-code and the libraries and fonts the page uses. By the admin's rule the page promotes no one: it names no reseller of
-tickets and no AI model or its maker, which a test of `tests/site/sources.browser.test.ts` holds. A new source of data
-is credited there.
+through world-atlas) and the places (Nominatim, © OpenStreetMap contributors, ODbL); the airports (OurAirports) and the
+times from them into the cities (Transitous); and the code and the libraries and fonts the page uses. By the admin's
+rule the page promotes no one: it names no reseller of tickets and no AI model or its maker, which a test of
+`tests/site/sources.browser.test.ts` holds. A new source of data is credited there.
 
 ## A community's page
 

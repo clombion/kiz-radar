@@ -61,6 +61,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | **fare_family**, each pair of searches (home's and another city's of one weekend), by the flight home's fare takes | `direct`, `connecting` | fare_accuracy |
 | **city_tier**, each festival city, by the airports its decision says it flies to (a city claim) | `big`, `small`, `not_served` | claims |
 | **ground_mode**, each vehicle a trip by public transport from an airport into a festival city takes, as Transitous names it | `tram`, `subway`, `ferry`, `bus`, `coach`, `highspeed_rail`, `long_distance`, `night_rail`, `regional_rail`, `suburban`, `funicular`, `aerial_lift`, `other` | measure |
+| **trip_start**, where at an airport a measured trip by public transport into a festival city starts | `terminal`, `station`, `point` | measure |
 
 ## States
 
@@ -335,16 +336,19 @@ Every data point and every state it can be in; why the world is closed is in [St
 | city_tier · `big` | kept | — | — | a big city: its main airports, every one dancers fly to |
 | city_tier · `small` | kept | — | — | a smaller city: its practical gateways, 3 at most, the quickest into the city first |
 | city_tier · `not_served` | kept | — | — | no airport near enough to be worth a flight from home |
-| ground_mode · `tram` | kept | — | — | a tram |
-| ground_mode · `subway` | kept | — | — | an underground or metro train |
-| ground_mode · `ferry` | kept | — | — | a ferry |
-| ground_mode · `bus` | kept | — | — | a local bus |
-| ground_mode · `coach` | kept | — | — | a long-distance bus or an airport coach |
-| ground_mode · `highspeed_rail` | kept | — | — | a high-speed train (a TGV, an ICE) |
-| ground_mode · `long_distance` | kept | — | — | an intercity train |
-| ground_mode · `night_rail` | kept | — | — | a night train |
-| ground_mode · `regional_rail` | kept | — | — | a regional train |
-| ground_mode · `suburban` | kept | — | — | a suburban train (an S-Bahn, the RER) |
-| ground_mode · `funicular` | kept | — | — | a funicular |
-| ground_mode · `aerial_lift` | kept | — | — | a cable car or gondola |
-| ground_mode · `other` | kept | — | — | a vehicle of another kind |
+| ground_mode · `tram` | view | tram | — | a tram |
+| ground_mode · `subway` | view | metro | — | an underground or metro train |
+| ground_mode · `ferry` | view | ferry | — | a ferry |
+| ground_mode · `bus` | view | bus | — | a local bus |
+| ground_mode · `coach` | view | coach | — | a long-distance bus or an airport coach |
+| ground_mode · `highspeed_rail` | view | train | — | a high-speed train (a TGV, an ICE) |
+| ground_mode · `long_distance` | view | train | — | an intercity train |
+| ground_mode · `night_rail` | view | train | — | a night train |
+| ground_mode · `regional_rail` | view | train | — | a regional train |
+| ground_mode · `suburban` | view | train | — | a suburban train (an S-Bahn, the RER) |
+| ground_mode · `funicular` | view | funicular | — | a funicular |
+| ground_mode · `aerial_lift` | view | cable car | — | a cable car or gondola |
+| ground_mode · `other` | view | shuttle | — | a vehicle of another kind (an airport's monorail) |
+| trip_start · `terminal` | kept | — | — | the airport's terminal, as OpenStreetMap has it |
+| trip_start · `station` | kept | — | — | the most used stop near the airport, which can be outside it |
+| trip_start · `point` | kept | — | — | the airport's own point, which can be on a runway |

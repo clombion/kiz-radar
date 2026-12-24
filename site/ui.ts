@@ -71,6 +71,14 @@ export function dayRange(start: string, end: string): string {
 // a distance, on one line: "1 297 km"
 export const km = (n: number): string => `${grouped(n)}\u00a0km`;
 
+// how long a trip takes, an estimate to the nearest five minutes, on one line: "about 40 min", "about 1 h 55"
+export function about(minutes: number): string {
+  const m = Math.max(5, Math.round(minutes / 5) * 5);
+  const [h, left] = [Math.floor(m / 60), m % 60];
+  const said = h === 0 ? `${m}\u00a0min` : `${h}\u00a0h${left === 0 ? '' : `\u00a0${String(left).padStart(2, '0')}`}`;
+  return `about\u00a0${said}`;
+}
+
 // Flights leave from the home airport (the one pipeline/airports.csv marks home).
 export const home = () => site().home;
 

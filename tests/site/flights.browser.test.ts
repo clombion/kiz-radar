@@ -1,7 +1,8 @@
 // Getting to a festival, its card and its Getting there opened on the map (or the Festivals page), on 1 November
 // 2026. Glasgow's and KUOF's fly to the same three airports, Glasgow's own (11 km away), Edinburgh (55 km) and
 // Aberdeen (199 km), with the searches of Google Flights the build writes for a festival's stay: one that compares its
-// three airports, and each airport's own (planted.ts searchToken). Albania's is near Glasgow's airport and flies to
+// three airports, and each airport's own (planted.ts searchToken). Public transport takes 27 minutes into Glasgow from its
+// own airport, by bus alone, and 118 from Edinburgh's, by tram and two trains; from Aberdeen's no trip is known. Albania's is near Glasgow's airport and flies to
 // none; Riga's is within reach of no airport; Cloudkiz is in the home city. The site shows no flight price (pipeline/site.toml).
 import { expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -21,8 +22,8 @@ const app = await startSite({
     newAirport(db, 'ABZ', 'Aberdeen', { name: 'Aberdeen', country: 'GB', at: [57.202, -2.198] });
     for (const id of [GLASGOW, KUOF])
       flies(db, id, [
-        ['GLA', 11],
-        ['EDI', 55],
+        ['GLA', 11, [27, 0, 'bus']],
+        ['EDI', 55, [118, 2, 'tram', 'regional_rail', 'suburban']],
         ['ABZ', 199],
       ]);
     fliesToNone(db, ALBANIA, 'GLA');
@@ -50,7 +51,7 @@ function flightsButton(card: Element): HTMLButtonElement {
   if (button === null) throw new Error(`no Getting there button on the card of ${said(card.querySelector('h3'))}`);
   return button;
 }
-// what each airport of a Getting there dialog says under its name: how far it is
+// what each airport of a Getting there dialog says under its name: how far it is, and the trip from it
 const linesUnder = (dialog: HTMLDialogElement) =>
   [...dialog.querySelectorAll('.peek-flights li .flight-where + p')].map((p) => said(p));
 // Escape pressed where the focus is, awaited until the dialog's history entry is gone with it
@@ -93,7 +94,7 @@ test('a card links to the search through the day its stay flies out on, and says
   expect(started.querySelector('.flights-btn')).toBeNull();
 });
 
-test('Getting there says the stay and lists every airport with its distance and its search, as a dialog', async () => {
+test('Getting there says the stay and lists every airport with its distance, its trip and its search, as a dialog', async () => {
   // on the Festivals page, as the dialog is the same wherever its card is; Escape over the map is the next test's
   await app.open(festivalsHref({ country: 'GB' }));
   const opener = flightsButton(cardTitled(titleOf(GLASGOW)));
@@ -122,7 +123,12 @@ test('Getting there says the stay and lists every airport with its distance and 
     'Edinburgh (EDI)',
     'Aberdeen (ABZ)',
   ]);
-  expect(linesUnder(dialog)).toEqual(['11 km from Glasgow', '55 km from Glasgow', '199 km from Glasgow']);
+  // the trip into the city to five minutes, a train said once whatever its kinds; none said where none is known
+  expect(linesUnder(dialog)).toEqual([
+    '11 km from Glasgow · about 25 min by bus',
+    '55 km from Glasgow · about 2 h by tram and train, 2 changes',
+    '199 km from Glasgow',
+  ]);
   // each airport's own search for the stay
   const links = rows.map((r) => r.querySelector<HTMLAnchorElement>('.flight-link a'));
   expect(links.map((l) => [said(l), leadsTo(l)])).toEqual(

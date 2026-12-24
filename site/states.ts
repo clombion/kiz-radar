@@ -1060,6 +1060,112 @@ export const STATES = {
    "link": null,
    "counts": null
   }
+ },
+ "ground_mode": {
+  "tram": {
+   "disposition": "view",
+   "wording": "tram",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "subway": {
+   "disposition": "view",
+   "wording": "metro",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "ferry": {
+   "disposition": "view",
+   "wording": "ferry",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "bus": {
+   "disposition": "view",
+   "wording": "bus",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "coach": {
+   "disposition": "view",
+   "wording": "coach",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "highspeed_rail": {
+   "disposition": "view",
+   "wording": "train",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "long_distance": {
+   "disposition": "view",
+   "wording": "train",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "night_rail": {
+   "disposition": "view",
+   "wording": "train",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "regional_rail": {
+   "disposition": "view",
+   "wording": "train",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "suburban": {
+   "disposition": "view",
+   "wording": "train",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "funicular": {
+   "disposition": "view",
+   "wording": "funicular",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "aerial_lift": {
+   "disposition": "view",
+   "wording": "cable car",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  },
+  "other": {
+   "disposition": "view",
+   "wording": "shuttle",
+   "forms": {},
+   "icon": null,
+   "link": null,
+   "counts": null
+  }
  }
 } as const satisfies Readonly<
   Record<string, Readonly<Record<string, StateRow>>>
@@ -1230,6 +1336,21 @@ export const KEY = {
   "NO_FLIGHT": "no_flight",
   "UNANSWERED": "unanswered",
   "NOT_ASKED": "not_asked"
+ },
+ "ground_mode": {
+  "TRAM": "tram",
+  "SUBWAY": "subway",
+  "FERRY": "ferry",
+  "BUS": "bus",
+  "COACH": "coach",
+  "HIGHSPEED_RAIL": "highspeed_rail",
+  "LONG_DISTANCE": "long_distance",
+  "NIGHT_RAIL": "night_rail",
+  "REGIONAL_RAIL": "regional_rail",
+  "SUBURBAN": "suburban",
+  "FUNICULAR": "funicular",
+  "AERIAL_LIFT": "aerial_lift",
+  "OTHER": "other"
  }
 } as const;
 

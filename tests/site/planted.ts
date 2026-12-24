@@ -311,22 +311,31 @@ function unsearched(db: Database, event: number): void {
   db.run('DELETE FROM event_search_tokens WHERE event_id = ?', [event]);
 }
 
-// The airports a festival flies to, in place of its own, each by its code and how far from it, in km, in the order
-// given (their rank); the nearest the one it is said to be near. Its search of Google Flights compares them all, and
+// The trip by public transport from an airport into a festival's city: how long it takes, its changes and its vehicles.
+export type GroundTrip = readonly [minutes: number, changes: number, ...modes: readonly Key<'ground_mode'>[]];
+
+// The airports a festival flies to, in place of its own, each by its code and how far from it, in km, with the trip
+// into its city when one is known, in the order given (their rank); the nearest the one it is said to be near. Its search of Google Flights compares them all, and
 // each has its own (searchToken), as the build writes them for a festival away from home.
-export function flies(db: Database, event: number, airports: readonly (readonly [code: string, km: number])[]): void {
+export function flies(
+  db: Database,
+  event: number,
+  airports: readonly (readonly [code: string, km: number, trip?: GroundTrip])[],
+): void {
   const [nearest] = airports.toSorted(([, a], [, b]) => a - b);
   if (nearest === undefined) throw new Error(`festival ${event}: flies to no airport`);
-  db.run('UPDATE events SET airport = ?, airport_km = ? WHERE id = ?', [...nearest, event]);
+  db.run('UPDATE events SET airport = ?, airport_km = ? WHERE id = ?', [nearest[0], nearest[1], event]);
   wrote(db, 1, `festival ${event} near ${nearest[0]}`);
   unsearched(db, event);
   db.run('DELETE FROM event_airports WHERE event_id = ?', [event]);
   const codes = airports.map(([code]) => code);
   db.run('INSERT INTO event_search_tokens (event_id, token) VALUES (?, ?)', [event, searchToken(event, codes)]);
-  for (const [rank, [code, km]] of airports.entries()) {
+  for (const [rank, [code, km, trip]] of airports.entries()) {
+    const [minutes = null, changes = null, ...modes] = trip ?? [];
     db.run(
-      'INSERT INTO event_airports (event_id, airport, km, rank) SELECT ?, code, ?, ? FROM airports WHERE code = ?',
-      [event, km, rank + 1, code],
+      `INSERT INTO event_airports (event_id, airport, km, rank, minutes, changes, modes)
+      SELECT ?, code, ?, ?, ?, ?, ? FROM airports WHERE code = ?`,
+      [event, km, rank + 1, minutes, changes, trip === undefined ? null : modes.join(','), code],
     );
     wrote(db, 1, `festival ${event} flying to ${code}`);
     db.run('INSERT INTO airport_search_tokens (event_id, airport, token) VALUES (?, ?, ?)', [

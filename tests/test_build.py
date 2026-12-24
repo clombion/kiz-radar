@@ -41,11 +41,13 @@ from pipeline.records import (
     Person,
     Place,
     PlanRow,
+    Routed,
     Seeded,
     Spelling,
     Spot,
     StayRow,
     Travel,
+    Way,
     now,
     today,
 )
@@ -546,6 +548,51 @@ def decided(key: str, *gateways: str) -> None:
         Small(tier=enums.CityTier.SMALL, gateways=gateways) if gateways else NotServed(tier=enums.CityTier.NOT_SERVED)
     )
     claims.propose([CityClaim(field='city', key=key, decision=decision, made_at=now(), note='a test decision')])
+
+
+class Trip(BaseModel, frozen=True):
+    airport: str
+    minutes: int | None
+    changes: int | None
+    modes: str | None
+
+
+def test_an_airport_has_the_trip_measured_from_its_terminal_when_it_is_short_enough(
+    memory: Memory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Orly's trip is from its terminal; Charles de Gaulle's was measured from a stop near it, so it is not said; nor is
+    one over MOST_MINUTES, nor one of another city. The table takes a trip whole or not at all."""
+    placed()
+    decided('paris-fr', 'CDG', 'ORY')
+    monkeypatch.setattr(build_site_db, 'today', lambda: OUT)
+    way = Way(minutes=39, changes=1, modes=(enums.GroundMode.TRAM, enums.GroundMode.REGIONAL_RAIL))
+
+    def trips(orly: Way) -> list[Trip]:
+        Routed.write(
+            Routed(city=city, airport=airport, start=start, found=found, on=OUT)
+            for city, airport, start, found in (
+                ('paris-fr', 'CDG', enums.TripStart.STATION, way),
+                ('paris-fr', 'ORY', enums.TripStart.TERMINAL, orly),
+                ('lyon-fr', 'CDG', enums.TripStart.TERMINAL, way),
+            )
+        )
+        db = places_of(memory, tmp_path, {1: {'city': 'Paris'}})
+        with pytest.raises(sqlite3.IntegrityError, match='CHECK constraint failed'), db.transaction() as x:
+            x.execute("update event_airports set minutes = 5, changes = null where airport = 'ORY'")
+        return db.rows(Trip, 'select airport, minutes, changes, modes from event_airports order by rank')
+
+    unknown = Trip(airport='CDG', minutes=None, changes=None, modes=None)
+    assert trips(way) == [unknown, Trip(airport='ORY', minutes=39, changes=1, modes='tram,regional_rail')]
+
+
+def test_a_trip_of_more_than_four_hours_is_not_said() -> None:
+    way = Way(minutes=airports.MOST_MINUTES, changes=1, modes=(enums.GroundMode.BUS,))
+    start = enums.TripStart.TERMINAL
+    Routed.write(
+        Routed(city='durres-al', airport=code, start=start, found=found, on=OUT)
+        for code, found in (('TIA', way), ('SKP', way.model_copy(update={'minutes': way.minutes + 1})), ('OHD', None))
+    )
+    assert airports.ground() == {('durres-al', 'TIA'): way}
 
 
 def test_a_festival_s_searches_are_of_its_stay_to_its_airports_in_their_order_and_to_each_alone(

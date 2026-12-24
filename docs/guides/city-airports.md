@@ -22,18 +22,25 @@ the claim. The note says why: the time into the city, how dancers get there.
 
 `mise run measure -- <OurAirports' airports.csv>` measures, with Transitous (transitous.org, the open journey planner),
 how long a trip by public transport takes into each festival city from every airport with scheduled service within 300
-km of it. It keeps three files, each row as it is answered:
+km of it. It keeps four files, each row as it is answered:
 
 | File | One row per | Says |
 | -- | -- | -- |
-| `pipeline/stations.csv` | airport | the stop its trips start from: the most used one near it that is not a flight's; empty when it has none |
+| `pipeline/terminals.csv` | airport | where its terminal is, on OpenStreetMap (by Nominatim): where its trips start; empty when the map has none |
+| `pipeline/stations.csv` | airport without a terminal there | the stop its trips start from instead: the most used one near it that is not a flight's; empty when it has none |
 | `pipeline/screened.csv` | city and airport | the quickest trip a many-to-one search found, arriving on a Friday evening; empty when it found none. The search counts the wait for the first vehicle, so it only screens |
-| `pipeline/routed.csv` | city and airport | for the six nearest and those screened within 4 hours: the quickest trip leaving on a Friday afternoon, in minutes, with its changes and its vehicles (`ground_mode`, [States](../reference/states.md)) |
+| `pipeline/routed.csv` | city and airport | for the six nearest and those screened within 4 hours: the quickest trip leaving in the afternoon of one of the next two Fridays, from the airport to the middle of the city, in minutes, with its changes and its vehicles (`ground_mode`), and where it starts (`trip_start`, [States](../reference/states.md)) |
 
 An airport a city is reached from within 4 hours is added to `pipeline/airports.csv`. A run asks Transitous 600 times at
 most (`--most N` for fewer), one request every six seconds (one a second was too much for Transitous, its team told us),
 one run a day: a run takes about an hour, the first pass four days, and each run goes on from where the last stopped. A
 city measured is not asked about again.
+
+The site says these times under a festival's **Getting there** ("about 40 min by tram and train, 1 change"): those that
+start at the airport's terminal and take 4 hours at most (`airports.ground`). An airport with no such time shows its
+distance alone. The two Fridays are near ones, since some operators publish their timetables only days ahead, and the
+quickest of the two stands, since a holiday's timetable is thinner. To measure a trip again, take its row out of
+`routed.csv` and run the step.
 
 Transitous has no fares, and misses some private shuttles (Beauvais's coach to Paris): research those from the
 operator's site.

@@ -15,10 +15,11 @@ from typing import NamedTuple
 from pipeline import cities, export
 from pipeline.cities import km
 from pipeline.countries import NAMES
-from pipeline.enums import Listing
-from pipeline.records import Airport, City, Record, day_of, today
+from pipeline.enums import Listing, TripStart
+from pipeline.records import Airport, City, Record, Routed, Way, day_of, today
 
 MAX_AIRPORT_KM = 250
+MOST_MINUTES = 240  # the longest trip by public transport into a city an airport is a gateway with
 FRIDAY, LATEST_START = 4, 3  # a Friday's weekday; a trip leaves on the Friday after a start this many days before
 NOON = dt.time(12)  # a festival that ends before it ends in the night before: its last party, run over
 DAY = dt.timedelta(days=1)
@@ -83,6 +84,16 @@ def placed(city: City | None, to: Sequence[Airport]) -> Placed | None:
     return Placed(
         city.lat, city.lon, None if first is None else first.airport, None if first is None else first.km, near
     )
+
+
+def ground() -> dict[tuple[str, str], Way]:
+    """The trips by public transport the site says the time of, by city key and airport: those measured from the
+    airport's terminal (pipeline/measure.py) that take MOST_MINUTES at most."""
+    return {
+        (r.city, r.airport): r.found
+        for r in Routed.read()
+        if r.start == TripStart.TERMINAL and r.found is not None and r.found.minutes <= MOST_MINUTES
+    }
 
 
 def weekend_friday(start: dt.date) -> dt.date:

@@ -67,6 +67,7 @@ from pipeline.enums import (
     Style,
     SuggestionCalendar,
     SuggestionCountries,
+    TripStart,
     Unreadable,
     Waiting,
 )
@@ -2071,6 +2072,34 @@ class City(CsvRow):
     lon: float
 
 
+class Terminal(CsvRow):
+    """Where the terminal of an airport is, as Nominatim finds it on OpenStreetMap (pipeline/terminals.py; its columns
+    lat, lon and osm_name, all empty when it finds none): where the airport's trips into a city start."""
+
+    FILE = 'pipeline/terminals.csv'
+
+    airport: Iata
+    found: Spot | None
+
+    @classmethod
+    def columns(cls) -> list[str]:
+        return ['airport', *SPOT_COLUMNS.values()]
+
+    @classmethod
+    def cells(cls, row: dict[str, str]) -> dict[str, object]:
+        spot = None if row['lat'] == '' else {k: row[c] for k, c in SPOT_COLUMNS.items()}
+        return {'airport': row['airport'], 'found': spot}
+
+    def text(self) -> dict[str, object]:
+        spot = self.found
+        coords = ('', '', '') if spot is None else (number_text(spot.lat), number_text(spot.lon), spot.name)
+        out: dict[str, object] = {'airport': self.airport}
+        return out | dict(zip(SPOT_COLUMNS.values(), coords, strict=True))
+
+
+SPOT_COLUMNS = {'lat': 'lat', 'lon': 'lon', 'name': 'osm_name'}  # a Spot's fields, by column
+
+
 class Stop(Record):
     """A stop of public transport, as Transitous names it: its id, its name and where it is."""
 
@@ -2083,8 +2112,9 @@ class Stop(Record):
 
 
 class Station(CsvRow):
-    """The stop an airport's trips into a city start from (pipeline/measure.py), when Transitous knows one near it (its
-    columns stop_id, name, lat and lon, all empty when it knows none: those trips start at the airport's point)."""
+    """The stop the trips into a city start from of an airport with no known Terminal (pipeline/measure.py), when
+    Transitous knows one near it (its columns stop_id, name, lat and lon, all empty when it knows none: those trips
+    start at the airport's point)."""
 
     FILE = 'pipeline/stations.csv'
 
@@ -2146,7 +2176,7 @@ type Modes = Annotated[
 
 class Way(Record):
     """The quickest trip by public transport from an airport into a city that Transitous's route search found: how
-    long it takes from the airport's station to the city's point, the changes it makes, and the vehicles it takes, in
+    long it takes from the airport to the city's point, the changes it makes, and the vehicles it takes, in
     order."""
 
     model_config = ConfigDict(strict=False)  # a routed.csv row's text
@@ -2157,30 +2187,31 @@ class Way(Record):
 
 
 class Routed(CsvRow):
-    """The quickest trip by public transport from an airport into a festival city leaving on a Friday afternoon, as
-    Transitous's route search found it on a day (pipeline/measure.py) (its columns minutes, changes and modes, all
-    empty when it found none)."""
+    """The quickest trip by public transport from an airport into a festival city leaving in the afternoon, of the
+    days asked, as Transitous's route search found it on a day (pipeline/measure.py) (its columns minutes, changes and
+    modes, all empty when it found none), and where at the airport it starts."""
 
     FILE = 'pipeline/routed.csv'
 
     city: CityKey
     airport: Iata
+    start: TripStart
     found: Way | None
     on: Date
 
     @classmethod
     def columns(cls) -> list[str]:
-        return ['city', 'airport', 'minutes', 'changes', 'modes', 'on']
+        return ['city', 'airport', 'start', 'minutes', 'changes', 'modes', 'on']
 
     @classmethod
     def cells(cls, row: dict[str, str]) -> dict[str, object]:
         way = None if row['minutes'] == '' else {k: row[k] for k in WAY_COLUMNS}
-        return {'city': row['city'], 'airport': row['airport'], 'found': way, 'on': row['on']}
+        return {'city': row['city'], 'airport': row['airport'], 'start': row['start'], 'found': way, 'on': row['on']}
 
     def text(self) -> dict[str, object]:
         way = self.found
         cells: dict[str, object] = dict.fromkeys(WAY_COLUMNS, '') if way is None else way.model_dump(mode='json')
-        out: dict[str, object] = {'city': self.city, 'airport': self.airport}
+        out: dict[str, object] = {'city': self.city, 'airport': self.airport, 'start': self.start.value}
         return out | cells | {'on': self.on.isoformat()}
 
 

@@ -260,6 +260,12 @@ POINTS = (
         'each vehicle a trip by public transport from an airport into a festival city takes, as Transitous names it',
         'measure',
     ),
+    P(
+        'trip_start',
+        'TripStart',
+        'where at an airport a measured trip by public transport into a festival city starts',
+        'measure',
+    ),
 )
 
 ROWS: tuple[State, ...] = (
@@ -1295,19 +1301,23 @@ ROWS: tuple[State, ...] = (
     ),
     S('city_tier', 'not_served', 'no airport near enough to be worth a flight from home', KEPT),
     # ---- a ground trip's vehicles (measure.Way), Transitous's transit modes in lower case
-    S('ground_mode', 'tram', 'a tram', KEPT),
-    S('ground_mode', 'subway', 'an underground or metro train', KEPT),
-    S('ground_mode', 'ferry', 'a ferry', KEPT),
-    S('ground_mode', 'bus', 'a local bus', KEPT),
-    S('ground_mode', 'coach', 'a long-distance bus or an airport coach', KEPT),
-    S('ground_mode', 'highspeed_rail', 'a high-speed train (a TGV, an ICE)', KEPT),
-    S('ground_mode', 'long_distance', 'an intercity train', KEPT),
-    S('ground_mode', 'night_rail', 'a night train', KEPT),
-    S('ground_mode', 'regional_rail', 'a regional train', KEPT),
-    S('ground_mode', 'suburban', 'a suburban train (an S-Bahn, the RER)', KEPT),
-    S('ground_mode', 'funicular', 'a funicular', KEPT),
-    S('ground_mode', 'aerial_lift', 'a cable car or gondola', KEPT),
-    S('ground_mode', 'other', 'a vehicle of another kind', KEPT),
+    S('ground_mode', 'tram', 'a tram', VIEW, 'tram'),
+    S('ground_mode', 'subway', 'an underground or metro train', VIEW, 'metro'),
+    S('ground_mode', 'ferry', 'a ferry', VIEW, 'ferry'),
+    S('ground_mode', 'bus', 'a local bus', VIEW, 'bus'),
+    S('ground_mode', 'coach', 'a long-distance bus or an airport coach', VIEW, 'coach'),
+    S('ground_mode', 'highspeed_rail', 'a high-speed train (a TGV, an ICE)', VIEW, 'train'),
+    S('ground_mode', 'long_distance', 'an intercity train', VIEW, 'train'),
+    S('ground_mode', 'night_rail', 'a night train', VIEW, 'train'),
+    S('ground_mode', 'regional_rail', 'a regional train', VIEW, 'train'),
+    S('ground_mode', 'suburban', 'a suburban train (an S-Bahn, the RER)', VIEW, 'train'),
+    S('ground_mode', 'funicular', 'a funicular', VIEW, 'funicular'),
+    S('ground_mode', 'aerial_lift', 'a cable car or gondola', VIEW, 'cable car'),
+    S('ground_mode', 'other', "a vehicle of another kind (an airport's monorail)", VIEW, 'shuttle'),
+    # ---- where a measured ground trip starts (records.Routed): the site says the time of one from the terminal only
+    S('trip_start', 'terminal', "the airport's terminal, as OpenStreetMap has it", KEPT),
+    S('trip_start', 'station', 'the most used stop near the airport, which can be outside it', KEPT),
+    S('trip_start', 'point', "the airport's own point, which can be on a runway", KEPT),
     S('fare_family', 'direct', "home's cheapest fare on one ticket flies direct out", KEPT),
     S(
         'fare_family',
@@ -1490,6 +1500,7 @@ SITE_POINTS: tuple[PointName, ...] = (
     'fare_vendor',
     'fare_ticket',
     'fare_standing',
+    'ground_mode',
 )  # the site's
 
 

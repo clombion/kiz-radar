@@ -54,6 +54,7 @@ from pipeline.records import (
     Spelling,
     StayRow,
     Travel,
+    Way,
     day_of,
     now,
     today,
@@ -260,6 +261,10 @@ create table event_airports (
     airport text not null references airports(code) deferrable initially deferred,
     km integer not null check (km >= 0),
     rank integer not null check (rank >= 1),
+    minutes integer check (minutes >= 0),
+    changes integer check (changes >= 0),
+    modes text check (modes != ''),  -- its vehicles, in order: ground_mode states, comma-separated
+    check ((minutes is null) = (changes is null) and (minutes is null) = (modes is null)),
     primary key (event_id, airport),
     unique (event_id, rank)
 ) strict, without rowid;
@@ -734,6 +739,14 @@ def home_city(index: cities.Cities) -> City:
     return one_city(index, named, "airports.csv: the home airport's city")
 
 
+def trip(way: Way | None) -> dict[str, object]:
+    """A trip by public transport from an airport into a festival's city as event_airports has it: all null when none
+    is known."""
+    if way is None:
+        return {'minutes': None, 'changes': None, 'modes': None}
+    return {'minutes': way.minutes, 'changes': way.changes, 'modes': ','.join(way.modes)}
+
+
 def places(x: Transaction, index: cities.Cities) -> None:
     """The events, each with its title and venue as shown, its days, its city and the country it is in (its city's,
     else as listed), its nearest airport, how far it is from the home city and the day its stay flies back on; the
@@ -755,7 +768,7 @@ def places(x: Transaction, index: cities.Cities) -> None:
     stays: dict[int, tuple[airports.Stay, list[str]]] = {}
     home, day = airports.home(), today()
     base = home_city(index)
-    gateways = claims.gateways()
+    gateways, ground = claims.gateways(), airports.ground()
     for e in listed:
         city = index.of(e.city, e.country)
         p = airports.placed(city, to)
@@ -764,6 +777,7 @@ def places(x: Transaction, index: cities.Cities) -> None:
             flies = airports.flown(city, to, gateways.get(city.key), p.candidates)
             near += [
                 {'event_id': e.id, 'airport': c.airport, 'km': c.km, 'rank': rank}
+                | trip(ground.get((city.key, c.airport)))
                 for rank, c in enumerate(flies, start=1)
             ]
             if p.airport != home and away.out >= day:
@@ -1391,7 +1405,9 @@ DOCS = {
     'max_airport_km (event_airports). home = 1 is where flights leave from.',
     'event_airports': 'Each festival\u2019s airports: its city\u2019s decided ones, else all within max_airport_km, '
     'with km from the city, in their order (rank: the decision\u2019s, else the nearest first); events.airport is '
-    'the nearest. The site lists them under a festival\u2019s Getting there.',
+    'the nearest. minutes, changes and modes: the quickest trip by public transport from the airport\u2019s '
+    'terminal to the middle of the city on an afternoon, by Transitous; null when none of 4 hours or less is known. '
+    'The site lists them under a festival\u2019s Getting there.',
     'event_search_tokens': 'Each festival not started yet: the search of Google Flights for its stay (out on '
     'start_date, back on back_day), from home to its airports in their order, as travel/flights?tfs=<token>.',
     'airport_search_tokens': 'The same search to one of the festival\u2019s airports alone.',

@@ -7,7 +7,7 @@ import { money, shown } from './money.ts';
 import { priceToday } from './passes.tsx';
 import { type Goer, goersOf } from './plans.tsx';
 import { headline, type PriceLine } from './pricing.ts';
-import { EVENT, type EventRow, num, opt, str } from './rows.ts';
+import { EVENT, type EventRow, num, opt, states, str } from './rows.ts';
 import { KEY } from './states.ts';
 import { type Key, text } from './wording.ts';
 
@@ -26,6 +26,11 @@ export interface Option {
   readonly name: string;
   readonly city: string;
   readonly km: number;
+  // the quickest trip by public transport from its terminal into the festival's city: how long it takes, the changes
+  // it makes and its vehicles, in order; no minutes when none is known
+  readonly minutes: number | null;
+  readonly changes: number | null;
+  readonly modes: readonly Key<'ground_mode'>[];
 }
 
 // a price to compare: the amount in the visitor's currency as the page shows it, and as it is written ("~750 kr")
@@ -96,8 +101,17 @@ function details() {
     // none
     const options = new Map<number, Option[]>();
     for (const { event_id, ...at } of q(
-      { event_id: num, airport: str, name: str, city: str, km: num },
-      sql`SELECT ea.event_id, ea.airport, a.name, a.city, ea.km
+      {
+        event_id: num,
+        airport: str,
+        name: str,
+        city: str,
+        km: num,
+        minutes: opt(num),
+        changes: opt(num),
+        modes: states('ground_mode'),
+      },
+      sql`SELECT ea.event_id, ea.airport, a.name, a.city, ea.km, ea.minutes, ea.changes, ea.modes
       FROM event_airports ea JOIN airports a ON a.code = ea.airport
       WHERE a.home = 0 ORDER BY ea.event_id, ea.rank`,
     ))

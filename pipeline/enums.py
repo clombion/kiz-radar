@@ -59,6 +59,7 @@ type Point = Literal[
     'fare_family',
     'city_tier',
     'ground_mode',
+    'trip_start',
 ]
 
 
@@ -660,6 +661,15 @@ class GroundMode(StrEnum):
     FUNICULAR = 'funicular'
     AERIAL_LIFT = 'aerial_lift'
     OTHER = 'other'
+
+
+@unique
+class TripStart(StrEnum):
+    """the trip_start states"""
+
+    TERMINAL = 'terminal'
+    STATION = 'station'
+    POINT = 'point'
 
 
 @unique

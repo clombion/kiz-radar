@@ -15,7 +15,7 @@ import pipeline
 from pipeline import ROOT, claims, export, fare_store, prompt, site_settings, tickets_store
 from pipeline import db as sqlite_db
 from pipeline.db import Transaction
-from pipeline.records import ANSWERS, RECIPE, Airport, City, CsvRow, Place
+from pipeline.records import ANSWERS, RECIPE, Airport, City, CsvRow, Place, Routed
 
 EXPORT = export.path_in(ROOT / export.SOURCE)  # the repository's, whatever the data folder
 # when a step ran, which a second run changes and nothing else should: read without it (a column, or the rows a
@@ -77,8 +77,10 @@ def everything() -> None:
 
 
 def placed() -> None:
-    """Where the committed festivals are: the cities, the places Nominatim found, the airports, and the place claims."""
+    """Where the committed festivals are: the cities, the places Nominatim found, the airports, and the place claims;
+    no trip from an airport is measured."""
     committed(*(r.FILE for r in (City, Place, Airport)))
+    Routed.write([])
     place_claims()
 
 
