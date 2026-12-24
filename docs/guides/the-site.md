@@ -115,7 +115,7 @@ each is like.
 | -- | -- | -- |
 | Friends | who of the friends on the cards is going, or may go | no friend goes to either |
 | Full pass | what is really paid today, and how much cheaper one is | never; without a price, the card's reason |
-| Headliners | the best-known names | never |
+| Headliners: teachers, headliners: DJs | the three best-known of each, each name a link to their page | neither festival has announced any; with neither teachers nor DJs, one line says so |
 | From the home city | the distance, and how much closer one is | never |
 | Flight | the cheapest price seen, in the design with flight prices | neither has one, or the design is without |
 | Hotel | where the parties are | both say the same (it is then under everything) |
@@ -123,8 +123,8 @@ each is like.
 
 A pass is called cheaper from 5 % less, and a city closer from 100 km less: under that, they are about the same. The
 pass is the price with a promo code of ours when the code takes a percentage off (`percent_off`,
-[Plans and promo codes](plans-and-promos.md)), here and in the page's rows and order; the cards and the list keep the
-public price. A friend who only may go is said so and does not move a festival up.
+[Plans and promo codes](plans-and-promos.md)), with the code named under it, here and in the page's rows and order; the
+cards and the list keep the public price. A friend who only may go is said so and does not move a festival up.
 
 The two chosen are in the address with the search, so a reload, or a friend given the link, opens the same comparison.
 

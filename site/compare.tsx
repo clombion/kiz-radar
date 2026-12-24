@@ -53,7 +53,7 @@ const DAY_WORDS: Readonly<Record<At, string>> = {
 const dayChoices = (around: boolean): readonly (readonly [At, string])[] =>
   DAYS.filter((at) => around || at === 'all').map((at) => [at, DAY_WORDS[at]] as const);
 
-// a festival as a row: its days, its name, where it is, what its pass costs with our code when we have one, who of the
+// a festival as a row: its days, its name, where it is, what its pass costs, and with which code of ours, who of the
 // friends the cards name is going, and, in the order by distance, how far it is
 function days(e: Festival): JSX.Element {
   const { d1, m1, d2, m2 } = dayParts(e.start_date, e.end_date);
@@ -64,7 +64,7 @@ const price = (e: Festival): JSX.Element =>
   e.paid === null ? (
     <span class="muted">no pass price</span>
   ) : (
-    [<b>{e.paid.said}</b>, e.promo?.percent_off == null ? null : <small>with our code</small>]
+    [<b>{e.paid.said}</b>, e.promo?.percent_off == null ? null : <small>{`with ${e.promo.code}`}</small>]
   );
 
 export function compare({ qs }: ViewProps): JSX.Element {

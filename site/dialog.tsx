@@ -97,9 +97,10 @@ export function modal(): Modal & { readonly Dialog: (props: DialogProps) => JSX.
 }
 
 // A link out of a dialog: it goes once the dialog's history entry is gone, so the entry doesn't undo it (Modal.go).
-export const leaving = (m: Modal, href: string, words: JSX.Element): JSX.Element => (
+export const leaving = (m: Modal, href: string, words: JSX.Element, cls?: ClassName): JSX.Element => (
   <a
     href={href}
+    class={cls}
     onClick={(ev) => {
       ev.preventDefault();
       done(m.go(href), 'leaving a dialog');

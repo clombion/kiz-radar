@@ -114,7 +114,7 @@ test('an address with both opens their comparison: the key points, then everythi
   expect(versus(dialog, 'Friends')).toEqual(['Cédric & Christina are teaching', 'Cédric & Christina are going']);
   expect(versus(dialog, 'Full pass')?.map(spaced)).toEqual([
     expect.stringMatching(/^700 kr200 kr cheaper/u),
-    expect.stringMatching(/^900 krwith our code, 1 000 kr without/u),
+    expect.stringMatching(/^900 krwith FIXTURE10(?!.*1 000 kr)/u),
   ]);
   expect(versus(dialog, 'From ')?.map(spaced)).toEqual(['305 km1 000 km closer', '1 300 km']);
   expect(versus(dialog, 'Dates')).toBeNull();
@@ -129,6 +129,22 @@ test('an address with both opens their comparison: the key points, then everythi
   await back();
   expect(dialog.open).toBe(false);
   expect(chosenNames()).toContain(short(KUOF));
+});
+
+test('the best-known teachers and DJs are apart, and a name leads to its artist', async () => {
+  await app.open(compareHref({ a: KUOF, b: PRAGUE_GOLD }));
+  const dialog = comparison();
+  expect(versus(dialog, 'Headliners: teachers')).toHaveLength(2);
+  expect(versus(dialog, 'Headliners: DJs')).toHaveLength(2);
+  buttonOf(dialog, 'Compare everything').click();
+  await vi.waitUntil(() => versus(dialog, 'Teachers'));
+  const everyone = [...dialog.querySelectorAll<HTMLAnchorElement>('.in-full a.artist')];
+  const [first] = everyone;
+  if (first === undefined) throw new Error('no name of the line-up is a link');
+  first.click();
+  await expect.poll(() => location.hash).toBe(first.getAttribute('href'));
+  expect(dialog.open).toBe(false);
+  await expect.poll(() => said(theMain().querySelector('h1'))).toBe(said(first));
 });
 
 test('on the same weekend, about the same price is no advantage, and a price not known says why', async () => {
@@ -206,7 +222,7 @@ test('the orders: friends first, the pass as it is paid, the nearest', async () 
   await app.open(compareHref());
   choose('Sort by', 'pass');
   await expect.poll(names).toEqual([GLASGOW, KUOF, PARIS, PRAGUE_GOLD, KWANZA].map(short));
-  expect(spaced(said(row(PRAGUE_GOLD).lastElementChild?.previousElementSibling))).toBe('900 krwith our code');
+  expect(spaced(said(row(PRAGUE_GOLD).lastElementChild?.previousElementSibling))).toBe('900 krwith FIXTURE10');
   choose('Sort by', 'near');
   await expect.poll(() => names()[0]).toBe(short(KUOF));
   choose('Sort by', 'friends');

@@ -1,5 +1,5 @@
 // Two festivals side by side, over the page they are chosen on: whether both can be gone to, then the key points (the
-// friends going, the full pass as it is paid, the best-known names, how far each is, the hotel when it differs, what
+// friends going, the full pass as it is paid, the best-known teachers and DJs, how far each is, the hotel when it differs, what
 // only one of them mentions), and under them, when asked, everything else item by item. What sets the two apart is
 // pair.ts's; here it is worded. A quick view (dialog.tsx peek), wider than the others, whose links leave through it.
 import type { JSX } from 'kiz-jsx/jsx-runtime';
@@ -17,7 +17,7 @@ import { currency } from './money.ts';
 import { apart, cheaperBy, type Closeness, closeness, closerBy, samePrice } from './pair.ts';
 import { priceWords } from './passes.tsx';
 import { friendsSaid } from './plans.tsx';
-import { eventOnMapHref } from './routes.ts';
+import { artistHref, eventOnMapHref } from './routes.ts';
 import { num, state, str } from './rows.ts';
 import { KEY } from './states.ts';
 import { dayRange, flightsUrl, home, km, place, scrolling, shortTitle, weekDay } from './ui.ts';
@@ -61,10 +61,9 @@ function friends(e: Festival): JSX.Element {
 }
 function pass(e: Festival, other: Festival): JSX.Element {
   const less = cheaperBy(e, other);
-  const without = e.promo?.percent_off == null ? null : e.pass; // what it costs without our code
   return [
     e.paid === null ? none(priceWords(e.price) ?? '') : <b class="amount">{e.paid.said}</b>,
-    without === null ? null : <span class={['line', 'muted']}>{`with our code, ${without.said} without`}</span>,
+    e.promo?.percent_off == null ? null : <span class={['line', 'muted']}>{`with ${e.promo.code}`}</span>,
     less > 0 ? advantage(`${written(less, currency)} cheaper`) : null,
     e.ticket_page === null || e.ticket_page === '' ? null : (
       <span class="line">
@@ -75,6 +74,38 @@ function pass(e: Festival, other: Festival): JSX.Element {
       </span>
     ),
   ];
+}
+// who is on the line-up of either, in each role they have there (a couple is one act), the most booked first
+const NAMED = { event_id: num, id: num, display_name: str, role: state('role') } as const;
+const lineupOf = (two: Two) =>
+  q(
+    NAMED,
+    sql`SELECT ea.event_id, a.id, a.display_name, ea.role FROM event_artists ea JOIN artists a ON a.id = ea.artist_id
+    LEFT JOIN artist_stats st ON st.artist_id = a.id
+    WHERE ea.event_id IN (?, ?) AND ea.as_couple IS NULL ORDER BY st.bookings DESC, a.display_name`,
+    two.map((e) => e.id),
+  );
+type Named = ReturnType<typeof lineupOf>[number];
+const booked = (people: readonly Named[], e: Festival, role: Key<'role'>): Named[] =>
+  people.filter((p) => p.event_id === e.id && p.role === role);
+const artist = (p: Named): JSX.Element => leaving(dialog().m, artistHref(p.id), p.display_name, 'artist');
+const UNANNOUNCED = 'Not announced yet';
+const HEADLINERS = [
+  [KEY.role.TEACHER, 'Headliners: teachers'],
+  [KEY.role.DJ, 'Headliners: DJs'],
+] as const;
+const HEADS = 3; // of each, in the key points
+// the best-known teachers, then the best-known DJs, each when one of the two has announced some
+function headliners(two: Two, people: readonly Named[]): JSX.Element {
+  const shown = HEADLINERS.filter(([r]) => people.some((p) => p.role === r));
+  return shown.length === 0
+    ? row('Headliners', two, () => none(UNANNOUNCED))
+    : shown.map(([r, what]) =>
+        row(what, two, (e) => {
+          const names = booked(people, e, r).slice(0, HEADS);
+          return names.length === 0 ? none(UNANNOUNCED) : names.map((p) => <span class="line">{artist(p)}</span>);
+        }),
+      );
 }
 const atHome = (e: Festival): boolean => e.airport === home().code;
 const noFlight = (): string => `In ${home().city}, no flight needed`;
@@ -117,7 +148,7 @@ const flight = (two: Two): JSX.Element =>
   });
 
 const FULL_PASS = text('pass_kind', KEY.pass_kind.FULL);
-function keyPoints(two: Two): JSX.Element {
+function keyPoints(two: Two, people: readonly Named[]): JSX.Element {
   const [a, b] = two;
   const [onlyA, onlyB] = apart(PROGRAMME, a.features, b.features);
   const known = two.some((e) => {
@@ -127,12 +158,7 @@ function keyPoints(two: Two): JSX.Element {
   return [
     known ? row('Friends', two, friends) : null,
     row(samePrice(a, b) ? `${FULL_PASS}: about the same price` : FULL_PASS, two, pass),
-    row('Headliners', two, (e) =>
-      lines(
-        e.headliners.map((h) => h.name),
-        'Line-up not announced yet',
-      ),
-    ),
+    headliners(two, people),
     row(`From ${home().city}`, two, distance),
     flight(two),
     hotelOf(a) === hotelOf(b) ? null : row('Hotel', two, hotel),
@@ -175,27 +201,19 @@ function gettingThere(e: Festival): JSX.Element {
     ) : null,
   ];
 }
-const LINEUP = { event_id: num, display_name: str, role: state('role') } as const;
 const ROLES = where('role', 'view').filter((r) => r !== KEY.role.ORGANISER);
-function lineups(two: Two): JSX.Element {
-  const people = q(
-    LINEUP,
-    sql`SELECT ea.event_id, a.display_name, ea.role FROM event_artists ea JOIN artists a ON a.id = ea.artist_id
-    LEFT JOIN artist_stats st ON st.artist_id = a.id
-    WHERE ea.event_id IN (?, ?) AND ea.as_couple IS NULL ORDER BY st.bookings DESC, a.display_name`,
-    two.map((e) => e.id),
-  );
+function lineups(two: Two, people: readonly Named[]): JSX.Element {
   const shown = ROLES.filter((r) => people.some((p) => p.role === r));
   return shown.length === 0
-    ? row('Line-up', two, () => none('Not announced yet'))
+    ? row('Line-up', two, () => none(UNANNOUNCED))
     : shown.map((r) =>
         row(text('role', r), two, (e) => {
-          const names = people.filter((p) => p.event_id === e.id && p.role === r).map((p) => p.display_name);
-          return names.length === 0 ? none('Not announced yet') : names.join(', ');
+          const names = booked(people, e, r);
+          return names.length === 0 ? none(UNANNOUNCED) : names.map((p, i) => [i === 0 ? null : ', ', artist(p)]);
         }),
       );
 }
-function everything(two: Two): JSX.Element {
+function everything(two: Two, people: readonly Named[]): JSX.Element {
   const [a, b] = two;
   const [dancesA, dancesB, dances] = apart(DANCES, a.styles, b.styles);
   const [onlyA, onlyB, both] = apart(PROGRAMME, a.features, b.features);
@@ -209,7 +227,7 @@ function everything(two: Two): JSX.Element {
     hotelOf(a) === hotelOf(b) ? row('Hotel', two, hotel) : null,
     row('Getting there', two, gettingThere),
     <h2>Who is there</h2>,
-    lineups(two),
+    lineups(two, people),
     <h2>What it is like</h2>,
     dancesA.length + dancesB.length === 0
       ? null
@@ -252,7 +270,8 @@ const dialog = (): Peek => {
 };
 // Opens the comparison of two festivals, from the button that asked (from): the key points, until everything is asked.
 export function openCompared(two: Two, from?: Element | null): void {
-  const v = dialog();
+  const v = dialog(),
+    people = lineupOf(two);
   const [full, setFull] = createSignal(false);
   let details: HTMLDivElement | undefined, top: HTMLDivElement | undefined;
   const toggle = () => {
@@ -287,7 +306,7 @@ export function openCompared(two: Two, from?: Element | null): void {
           top = el;
         }}
       >
-        {keyPoints(two)}
+        {keyPoints(two, people)}
       </div>,
       <div
         ref={(el) => {
@@ -295,7 +314,7 @@ export function openCompared(two: Two, from?: Element | null): void {
         }}
         class="in-full"
       >
-        <Show when={full()}>{everything(two)}</Show>
+        <Show when={full()}>{everything(two, people)}</Show>
       </div>,
     ],
     foot: () => (
