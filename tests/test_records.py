@@ -122,6 +122,14 @@ STAY = {
     'last_night': '2026-11-22',
     'place': 'Scandic Holberg',
 }
+PROMO = {
+    'event_id': '18666',
+    'code': 'TEAM',
+    'offer': '10% off',
+    'percent_off': '10',
+    'event': 'Prague',
+    'note': '',
+}
 PLAN = {'person': 'cedric', 'event_id': '19033', 'status': 'going', 'event': 'KUOF 2026'}
 SEEDED = {
     'community': 'frost-lantern-river-maple',
@@ -151,6 +159,7 @@ SEEDED = {
         (records.Travel, TRAVEL, 'arrive', '2026-02-30'),
         (records.Travel, TRAVEL, 'arrive', '2026-11-24T08:00'),  # after it leaves
         (records.Travel, TRAVEL, 'arrive', ''),  # an airport without its time
+        *((records.Promo, PROMO, 'percent_off', off) for off in ('0', '100', '10%', '7.5')),
         (records.StayRow, STAY, 'first_night', '2026-11-23'),  # after the last
         (records.StayRow, STAY, 'last_night', '2026-11-31'),
         (records.StayRow, STAY, 'place', 'https://scandic.no/holberg'),
@@ -186,11 +195,11 @@ def test_a_csv_row_refuses_a_value_outside_its_column(
 ) -> None:
     """An airport is its IATA code, a country one countries.NAMES has, an artist the key a mention gives, a person's
     key a slug (the end of their page's address), a community four words, a travel's times real ones to the minute,
-    arriving before it leaves, an airport's code with its time, and a stay's nights real days, the first before the
-    last. A name a manager writes for someone who has not joined,
-    and where a member stays, is a name, never a link, an @handle or an email address, which would reach someone and
-    only they may give (the communities' rule 2). A hand edit that is none is refused where the audit reads the file,
-    not later by the step that uses it."""
+    arriving before it leaves, an airport's code with its time, a stay's nights real days, the first before the
+    last, and a promo code's percentage a whole one that leaves something to pay. A name a manager writes for
+    someone who has not joined, and where a member stays, is a name, never a link, an @handle or an email address,
+    which would reach someone and only they may give (the communities' rule 2). A hand edit that is none is refused
+    where the audit reads the file, not later by the step that uses it."""
     record.model_validate(record.cells(row))
     with pytest.raises(ValueError, match=column):
         record.model_validate(record.cells(row | {column: value}))

@@ -319,7 +319,8 @@ create table artist_countries (
 create table event_promos (
     event_id integer primary key references events(id) deferrable initially deferred,
     code text not null check (code != ''),
-    offer text check (offer != '')
+    offer text check (offer != ''),
+    percent_off integer check (percent_off between 1 and 99)
 ) strict;
 create table event_passes (
     event_id integer not null references events(id) deferrable initially deferred,
@@ -1028,7 +1029,12 @@ def features(x: Transaction) -> collections.defaultdict[int, set[str]]:
     x.insert(
         'event_promos',
         (
-            {'event_id': r.event_id, 'code': r.code.strip(), 'offer': r.offer and (r.offer.strip() or None)}
+            {
+                'event_id': r.event_id,
+                'code': r.code.strip(),
+                'offer': r.offer and (r.offer.strip() or None),
+                'percent_off': r.percent_off,
+            }
             for r in promos
         ),
     )
@@ -1539,7 +1545,7 @@ DOCS = {
     'rates': 'Exchange rates the site converts prices with: units of each currency per euro (European Central Bank, '
     'pipeline/rates.csv).',
     'event_promos': 'Promo codes for a festival, from pipeline/promo_codes.csv (ours, not kizomba-world’s): the code, '
-    'and what it gives when known.',
+    'what it gives when known, and percent_off, how much of the full pass it takes off when it is that.',
     'people': 'People who share their festival plans (pipeline/people.csv, ours): featured ones are named on festival '
     'cards, the others counted; home, the city they live in when they said (cities): the Friends tab lists the '
     'people near a place by it.',

@@ -112,6 +112,7 @@ What the page shows, and how, is in [The site: a community's page](the-site.md#a
 ## Promo codes
 
 `pipeline/promo_codes.csv` has one row per festival edition: the `event_id` (the SQL page's `event_rows.id`), the
-`code`, an optional `offer` such as "10% off", and the festival's name and a note for people reading the file. A
+`code`, an optional `offer` such as "10% off", the `percent_off` as a number (`10`) when the code takes that much off
+the full pass, empty when it gives anything else, and the festival's name and a note for people reading the file. A
 festival with a code gets the "Promo code" highlight, its opened card shows the code with a Copy button, and searching
 the code finds it. A code belongs to one edition, so next year's needs a row of its own.

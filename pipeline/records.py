@@ -2305,6 +2305,8 @@ class Promo(CsvRow):
     event_id: int
     code: str
     offer: Blank[str]  # what it gives, when known
+    # how much it takes off the full pass, in percent; none when it gives anything else
+    percent_off: Blank[Annotated[int, Field(ge=1, le=99)]]
     event: str
     note: str
 
