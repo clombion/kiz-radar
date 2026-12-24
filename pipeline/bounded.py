@@ -1,12 +1,17 @@
 """Running a function in a process of its own, for a time at most: what a pattern someone drafted may never end (a
 regular expression that backtracks, in Python or in a page) can't be stopped from the process it runs in. A run past its
-time is killed with every process it started, a browser's among them."""
+time is killed with every process it started, a browser's among them.
 
+That process, and all it starts, has none of its caller's secrets in its environment (SECRET): it runs what a stranger
+wrote, a page's scripts among it."""
+
+import contextlib
 import multiprocessing
 import os
+import re
 import signal
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from multiprocessing.process import BaseProcess
 from typing import TYPE_CHECKING, cast
 
@@ -15,6 +20,19 @@ if TYPE_CHECKING:
 
 SPARE = 30  # s: past its time by this much, a run whose caller is gone is ended by the system
 CLOSING = 10  # s: how long a run that gave its result may take to end
+SECRET = re.compile(r'KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL', re.IGNORECASE)  # an environment variable that holds one
+
+
+@contextlib.contextmanager
+def without_secrets() -> Generator[None]:
+    """This process's environment without its secrets, for the process started within to take."""
+    held = {name: value for name, value in os.environ.items() if SECRET.search(name)}
+    for name in held:
+        del os.environ[name]
+    try:
+        yield
+    finally:
+        os.environ.update(held)
 
 
 def run[*Ts, R](fn: Callable[[*Ts], R], *args: *Ts, seconds: int) -> R:
@@ -24,7 +42,8 @@ def run[*Ts, R](fn: Callable[[*Ts], R], *args: *Ts, seconds: int) -> R:
     context = multiprocessing.get_context('spawn')
     ours, theirs = cast('tuple[Connection[None, R], Connection[R, None]]', context.Pipe(duplex=False))
     process = context.Process(target=work, args=(theirs, seconds + SPARE, fn, args))
-    process.start()
+    with without_secrets():
+        process.start()
     theirs.close()
     try:
         if not ours.poll(seconds):
