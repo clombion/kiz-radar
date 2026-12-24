@@ -80,7 +80,7 @@ test('from a weekend’s line to its festivals, and back to the same line', asyn
   await app.open(festivalsHref({ when: 'year' }));
   compareLink('Compare, Weekend of 20–22 November')?.click();
   await expect.poll(names).toEqual([short(PARIS), short(KUOF)]);
-  expect(address()).toBe('at=2026-11-20');
+  expect(address()).toBe('at=weekend&from=2026-11-20');
   expect(bar()).toBe('Tap two festivals');
   expect(document.title).toBe('Compare festivals · Kiz Radar');
   buttonOf(theMain(), '‹ Back').click();
@@ -91,12 +91,12 @@ test('from a weekend’s line to its festivals, and back to the same line', asyn
 });
 
 test('two are chosen, a third replaces neither, and × takes one off', async () => {
-  await app.open(compareHref({ at: 'year' }));
+  await app.open(compareHref());
   row(KUOF).click();
   await expect.poll(bar).toBe(`${short(KUOF)}×Tap another one`);
   row(GLASGOW).click();
   await expect.poll(bar).toBe(`${short(KUOF)}×${short(GLASGOW)}×Compare`);
-  expect(address()).toBe(`at=year&a=${KUOF}&b=${GLASGOW}`);
+  expect(address()).toBe(`a=${KUOF}&b=${GLASGOW}`);
   row(PARIS).click();
   await expect.poll(bar).toContain('Two are chosen. Remove one with × to choose another.');
   expect(chosenNames()).toEqual([short(GLASGOW), short(KUOF)]);
@@ -165,15 +165,20 @@ test('alone in a search, it says the search is dropped', async () => {
   );
 });
 
-test('once one is chosen, the days can be the four weeks around it, until none is', async () => {
-  await app.open(compareHref({ at: 'year' }));
-  const offered = () => [...select('When').options].map((o) => o.text).filter((o) => o.startsWith('Within'));
-  expect(offered()).toEqual([]);
+test('the days are those around the festival chosen: its weekend, its month, four weeks, or all', async () => {
+  await app.open(compareHref());
+  const offered = () => [...select('When').options].map((o) => o.text);
+  expect(offered()).toEqual(['All festivals']); // around none yet
   row(GLASGOW).click();
-  await expect.poll(offered).toEqual(['Within 4 weeks']);
-  choose('When', 'near');
+  await expect.poll(offered).toEqual(['Same weekend', 'Same month', 'Within 4 weeks', 'All festivals']);
+  choose('When', 'weekend');
+  await expect.poll(names).toEqual([short(GLASGOW)]);
+  choose('When', 'month');
   await expect.poll(names).toEqual([short(GLASGOW), short(PARIS), short(KUOF)]);
-  expect(address()).toBe(`at=near&a=${GLASGOW}`);
+  expect(said(theMain().querySelector('.compare-sum p'))).toBe('3 festivals November 2026');
+  choose('When', 'near');
+  await expect.poll(address).toBe(`at=near&a=${GLASGOW}`);
+  expect(names()).toEqual([short(GLASGOW), short(PARIS), short(KUOF)]);
   row(KUOF).click();
   await expect.poll(chosenNames).toEqual([short(GLASGOW), short(KUOF)]);
   buttonOf(theMain(), 'Compare').click();
@@ -181,24 +186,24 @@ test('once one is chosen, the days can be the four weeks around it, until none i
   await back();
   row(KUOF).click();
   row(GLASGOW).click();
-  await expect.poll(offered).toEqual([]);
-  expect(select('When').value).toBe('months');
+  await expect.poll(offered).toEqual(['All festivals']);
+  expect(names()).toHaveLength(5);
 });
 
 test('a name typed is found past the weekend, which clearing it gives back', async () => {
-  await app.open(compareHref({ at: '2026-11-20' }));
+  await app.open(compareHref({ at: 'weekend', from: '2026-11-20' }));
   await type('glasgow');
   await expect.poll(names).toEqual([short(GLASGOW)]);
-  expect(select('When').value).toBe('months');
+  expect(select('When').value).toBe('all');
   await type('');
   await expect.poll(names).toEqual([short(PARIS), short(KUOF)]);
   await type('no such festival');
   await expect.poll(names).toEqual([]);
-  expect(said(theMain())).toContain('No festival like that in the coming year.');
+  expect(said(theMain())).toContain('No festival like that.');
 });
 
 test('the orders: friends first, the pass as it is paid, the nearest', async () => {
-  await app.open(compareHref({ at: 'year' }));
+  await app.open(compareHref());
   choose('Order', 'pass');
   await expect.poll(names).toEqual([GLASGOW, KUOF, PARIS, PRAGUE_GOLD, KWANZA].map(short));
   expect(spaced(said(row(PRAGUE_GOLD).lastElementChild?.previousElementSibling))).toBe('900 krwith our code');
@@ -215,13 +220,13 @@ test('an open card of the list compares its festival with others, with the list�
   const card = cardTitled(titleOf(KUOF));
   card.querySelector<HTMLElement>('button[aria-expanded]')?.click();
   const link = await vi.waitUntil(() => [...card.querySelectorAll('a')].find((a) => said(a) === 'Compare with…'));
-  expect(link.getAttribute('href')).toBe(compareHref({ at: '2026-11-20', a: KUOF }));
+  expect(link.getAttribute('href')).toBe(compareHref({ at: 'weekend', from: '2026-11-20', a: KUOF }));
   link.click();
   await expect.poll(chosenNames).toEqual([short(KUOF)]);
 });
 
 test('a choice draws the rows again holding no more, and keeps the focus on the row used', async () => {
-  await app.open(compareHref({ at: 'year' }));
+  await app.open(compareHref());
   row(KUOF).focus();
   row(KUOF).click();
   await expect.poll(chosenNames).toEqual([short(KUOF)]);
@@ -236,7 +241,7 @@ test('a choice draws the rows again holding no more, and keeps the focus on the 
 test.each([375, 1200])('nothing is wider than a %ipx page, the filters behind a button on a phone', async (width) => {
   const phone = width === 375;
   await atWidth(width);
-  await app.open(compareHref({ at: 'year', a: KUOF, b: PRAGUE_GOLD }));
+  await app.open(compareHref({ a: KUOF, b: PRAGUE_GOLD }));
   const dialog = comparison();
   expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
   await back();

@@ -42,12 +42,14 @@ const ids = (s: Partial<Picking>) =>
 
 describe('what the page lists', () => {
   it.each<[string, Partial<Picking>, number[]]>([
-    ['the next three months', {}, [1, 2, 3]],
-    ['the next year', { at: 'year' }, [1, 2, 3, 4]],
-    ['a month', { at: '2026-11' }, [1, 2, 3]],
-    ['a weekend, by its Friday', { at: '2026-11-06' }, [1, 2]],
-    ['four weeks around the one chosen', { at: 'near', a: 3 }, [1, 2, 3]],
-    ['a country', { at: 'year', country: 'FR' }, [4]],
+    ['all of them', {}, [1, 2, 3, 4]],
+    ['the weekend it was opened from', { at: 'weekend', from: '2026-11-06' }, [1, 2]],
+    ['that weekend’s month', { at: 'month', from: '2026-11-06' }, [1, 2, 3]],
+    ['four weeks around that weekend', { at: 'near', from: '2026-11-06' }, [1, 2, 3]],
+    ['the weekend of the one chosen, wherever it was opened from', { at: 'weekend', from: '2026-11-06', a: 4 }, [4]],
+    ['the month of the one chosen', { at: 'month', a: 3 }, [1, 2, 3]],
+    ['four weeks around the one chosen', { at: 'near', a: 4 }, [4]],
+    ['a country', { country: 'FR' }, [4]],
   ])('%s', (_, s, kept) => {
     expect(ids(s)).toEqual(kept);
   });
@@ -58,7 +60,7 @@ describe('what the page lists', () => {
     ['pass', [2, 4, 1, 3]], // no price: last
     ['near', [3, 1, 2, 4]],
   ])('in order by %s', (by, order) => {
-    expect(ids({ at: 'year', by })).toEqual(order);
+    expect(ids({ by })).toEqual(order);
   });
 
   it('a friend who only may go does not move a festival up', () => {
@@ -68,12 +70,11 @@ describe('what the page lists', () => {
   });
 
   it('a name typed, accents or not, is looked for past the weekend chosen, until other days are', () => {
-    expect(ids({ at: '2026-11-06', text: 'festival 3' })).toEqual([3]);
+    expect(ids({ at: 'weekend', from: '2026-11-06', text: 'festival 3' })).toEqual([3]);
     expect(ids({ text: 'evora' })).toEqual([1]);
-    expect(ids({ at: '2027-06-04', text: 'fado' })).toEqual([1, 4]);
-    expect(ids({ at: '2026-11-06', text: 'fado', days: '2027-06' })).toEqual([4]);
     expect(ids({ at: 'near', a: 1, text: 'fado' })).toEqual([1, 4]);
-    expect(daysOf({ ...PICKING, at: '2026-11-06', text: ' ' }, DAY)).toBe('2026-11-06');
+    expect(ids({ at: 'near', a: 4, text: 'fado', days: 'month' })).toEqual([4]);
+    expect(daysOf({ ...PICKING, at: 'weekend', text: ' ' })).toBe('weekend');
   });
 });
 
@@ -85,16 +86,16 @@ test('a tap chooses, a second takes off, and a third festival replaces neither',
   expect(tap(1, 2, 2)).toEqual({ a: 1, b: 0 });
   expect(tap(1, 2, 3)).toBeNull();
   // the days around the one chosen go with the last one
-  const near = { ...PICKING, at: 'near', a: 1 };
-  expect(tapped(near, 1)).toEqual({ a: 0, b: 0, at: 'months' });
+  const near = { ...PICKING, at: 'near', a: 1 } as const;
+  expect(tapped(near, 1)).toEqual({ a: 0, b: 0, at: 'all', days: '' });
   expect(tapped({ ...near, b: 2 }, 1)).toEqual({ a: 2, b: 0 });
-  expect(tapped({ ...near, at: '2026-11', days: 'near' }, 1)).toEqual({ a: 0, b: 0, days: '' });
+  expect(tapped({ ...near, from: '2026-11-06' }, 1)).toEqual({ a: 0, b: 0 });
 });
 
 test('an address gives the choices the page has, naming the others, and one festival chosen twice once', () => {
   const read = (qs: string) => readPicking(qs, ALL, { countries: ['PT', 'FR'], kind: 'without', day: DAY });
-  expect(read('at=2026-11-06&a=1&b=2&by=pass')).toEqual({
-    state: { ...PICKING, at: '2026-11-06', a: 1, b: 2, by: 'pass' },
+  expect(read('at=weekend&from=2026-11-06&a=1&b=2&by=pass')).toEqual({
+    state: { ...PICKING, at: 'weekend', from: '2026-11-06', a: 1, b: 2, by: 'pass' },
     dropped: [],
   });
   expect(read('a=1&b=1').state).toEqual({ ...PICKING, a: 1 });
@@ -102,7 +103,7 @@ test('an address gives the choices the page has, naming the others, and one fest
   expect(read('at=near&a=1')).toEqual({ state: { ...PICKING, at: 'near', a: 1 }, dropped: [] });
   expect(read('at=near').state).toEqual(PICKING); // around none
   expect(read('at=near').dropped).toHaveLength(1);
-  const { state, dropped } = read('at=2026-12-04&a=99');
+  const { state, dropped } = read('from=2026-12-04&a=99');
   expect(state).toEqual(PICKING);
   expect(dropped).toHaveLength(2);
 });
@@ -110,16 +111,28 @@ test('an address gives the choices the page has, naming the others, and one fest
 describe('what a Compare button opens the page with', () => {
   const cheap = { ...DEFAULTS, price: 'cheap', sort: 'pass' } as const;
   it('beside several festivals, the search and their weekend', () => {
-    expect(opening([ONE, TWO], '2026-11-06', cheap)).toEqual({ at: '2026-11-06', price: 'cheap', by: 'pass' });
-    expect(opening([ONE, TWO], '2026-11-06')).toEqual({ at: '2026-11-06' });
+    expect(opening([ONE, TWO], '2026-11-06', cheap)).toEqual({
+      at: 'weekend',
+      from: '2026-11-06',
+      price: 'cheap',
+      by: 'pass',
+    });
+    expect(opening([ONE, TWO], '2026-11-06')).toEqual({ at: 'weekend', from: '2026-11-06' });
+    expect(opening([ONE, TWO], '')).toEqual({}); // a list with no weekends: all days
   });
   it('beside one, that festival chosen among its whole month, with no filter', () => {
-    expect(opening([ONE], '2026-11-06', cheap)).toEqual({ at: '2026-11', by: 'pass', a: 1, alone: 'search' });
-    expect(opening([ONE], '2026-11-06')).toEqual({ at: '2026-11', a: 1, alone: 'weekend' });
+    expect(opening([ONE], '2026-11-06', cheap)).toEqual({
+      at: 'month',
+      from: '2026-11-06',
+      by: 'pass',
+      a: 1,
+      alone: 'search',
+    });
+    expect(opening([ONE], '2026-11-06')).toEqual({ at: 'month', from: '2026-11-06', a: 1, alone: 'weekend' });
   });
   it('on a festival’s own card, that festival chosen, on its weekend', () => {
-    expect(openingOn(TWO, ALL, DAY)).toEqual({ at: '2026-11-06', a: 2 });
-    expect(openingOn(FOUR, ALL, DAY)).toEqual({ at: '2027-06', a: 4, alone: 'weekend' });
+    expect(openingOn(TWO, ALL, DAY)).toEqual({ at: 'weekend', from: '2026-11-06', a: 2 });
+    expect(openingOn(FOUR, ALL, DAY)).toEqual({ at: 'month', from: '2027-06-04', a: 4, alone: 'weekend' });
   });
   it('it is always an address the page reads whole', () => {
     for (const { from, festivals } of weekendsOf(ALL, DAY)) {

@@ -13,8 +13,9 @@ import { CHECKED, isWith, ofTrip, PRICES, withPhrase } from './finder.ts';
 import { mode } from './mode.ts';
 import { createDerived, Redrawn, type ViewProps } from './mount.tsx';
 import {
-  type Days,
-  daysIn,
+  type At,
+  centreOf,
+  DAYS,
   daysOf,
   listed,
   NO_FILTER,
@@ -41,14 +42,16 @@ const ORDER_WORDS: Readonly<Record<Order, string>> = {
 };
 const ORDER = ORDERS.map((v) => [v, ORDER_WORDS[v]] as const);
 
-// the days there are to choose, those around the festival chosen among them once one is (near), and their words
-const dayChoices = ({ months, weekends }: Days, one: boolean): readonly (readonly [string, string, string?])[] => [
-  ['months', 'Next 3 months'],
-  ['year', 'Next year'],
-  ...(one ? [['near', 'Within 4 weeks'] as const] : []),
-  ...weekends.map((w) => [w.from, `Weekend of ${weekendDays(w.from, w.to)}`, 'A weekend'] as const),
-  ...months.map((m) => [m, monthYear(`${m}-01`), 'A month'] as const),
-];
+// the days there are to choose, around the first festival chosen or the weekend the page was opened from: with neither,
+// all of them alone
+const DAY_WORDS: Readonly<Record<At, string>> = {
+  weekend: 'Same weekend',
+  month: 'Same month',
+  near: 'Within 4 weeks',
+  all: 'All festivals',
+};
+const dayChoices = (around: boolean): readonly (readonly [At, string])[] =>
+  DAYS.filter((at) => around || at === 'all').map((at) => [at, DAY_WORDS[at]] as const);
 
 // a festival as a row: its days, its name, where it is, what its pass costs with our code when we have one, who of the
 // friends the cards name is going, and, in the order by distance, how far it is
@@ -112,15 +115,22 @@ export function compare({ qs }: ViewProps): JSX.Element {
     queueMicrotask(() => comparison(null)); // once this draw is done: opening it draws, which an effect must not
   });
 
-  const inDays = daysIn(all, day);
-  const oneChosen = createMemo(() => s().a !== 0);
-  const WHEN = createMemo(() => dayChoices(inDays, oneChosen()));
-  const whenWords = (at: string): string => WHEN().find(([v]) => v === at)?.[1] ?? '';
+  const around = createMemo(() => s().a !== 0 || s().from !== '');
+  const WHEN = createMemo(() => dayChoices(around()));
+  // the days listed, named: the weekend or the month they are; nothing for all of them, or for days around none
+  const listedDays = (now: Readonly<Picking>): string => {
+    const at = daysOf(now),
+      centre = centreOf(all, now, day);
+    if (at === 'all' || centre === null) return '';
+    if (at === 'near') return DAY_WORDS.near;
+    if (at === 'month') return monthYear(centre.start_date);
+    return centre.weekend === undefined ? '' : `Weekend of ${weekendDays(centre.weekend.from, centre.weekend.to)}`;
+  };
   const PRICE = priceShort(PRICES[design.kind].price);
   const WHERE = places(destinations);
   const summary = (now: Readonly<Picking>): string =>
     [
-      whenWords(daysOf(now, day)),
+      listedDays(now),
       now.country === '' ? '' : countryName(now.country),
       now.price === '' ? '' : PRICE_SHORT[now.price].toLowerCase(),
     ]
@@ -142,11 +152,11 @@ export function compare({ qs }: ViewProps): JSX.Element {
       ? [tag('', ofTrip(now.price) ? 'No flight price too' : 'No pass price yet too', () => search({ unchecked: 0 }))]
       : []),
   ];
-  const why = ({ alone, at }: Readonly<Picking>): string => {
-    const [one, more] = alone === 'search' ? ['matches your search', ', anywhere, at any price'] : ['is on', ''];
-    return at === 'months' || at === 'year'
-      ? `Only one festival ${one}, so here is everything in the ${whenWords(at).toLowerCase()}${more}.`
-      : `Only one festival ${one} that weekend, so here is all of ${whenWords(at)}${more}.`;
+  const why = (now: Readonly<Picking>): string => {
+    const [one, more] = now.alone === 'search' ? ['matches your search', ', anywhere, at any price'] : ['is on', ''];
+    return now.at === 'all'
+      ? `Only one festival ${one}, so here are all festivals${more}.`
+      : `Only one festival ${one} that weekend, so here is all of ${listedDays(now)}${more}.`;
   };
 
   const rowOf = (e: Festival): JSX.Element => {
@@ -229,9 +239,9 @@ export function compare({ qs }: ViewProps): JSX.Element {
           <span>When</span>
           <Show when={WHEN()} keyed>
             {(when) =>
-              choices(when, daysOf(first, day), (at) => search(s().text.trim() === '' ? { at } : { at, days: at }), {
+              choices(when, daysOf(first), (at) => search(s().text.trim() === '' ? { at } : { at, days: at }), {
                 class: 'plain',
-                kept: () => daysOf(s(), day),
+                kept: () => daysOf(s()),
               })
             }
           </Show>
@@ -263,12 +273,12 @@ export function compare({ qs }: ViewProps): JSX.Element {
         <Show when={drawn().rows.length === 0}>
           <p class="empty">
             {drawn().wider === 0 ? (
-              'No festival like that in the coming year.'
+              'No festival like that.'
             ) : (
               <>
                 {'No festival fits all of that. '}
                 <button type="button" class="link" onClick={() => search(WIDEST)}>
-                  {`Show the ${drawn().wider} in the coming year, anywhere, at any price`}
+                  {`Show the ${drawn().wider} on any date, anywhere, at any price`}
                 </button>
               </>
             )}
@@ -300,5 +310,5 @@ export function compare({ qs }: ViewProps): JSX.Element {
     </div>
   );
 }
-const WIDEST = { ...NO_FILTER, at: 'year', days: 'year' } as const;
+const WIDEST = { ...NO_FILTER, at: 'all', days: '' } as const;
 const LINEUPS = [0, 10, 20] as const;

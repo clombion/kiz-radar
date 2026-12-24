@@ -118,7 +118,7 @@ export const readChoices = (
 // the days a time ahead runs to from a day, which a festival must start within (months, year), or the days a festival
 // must be on, one of them at least (weekend)
 const DAYS_AHEAD = { months: 91, year: 365 } as const;
-export const within = (e: Pick<Festival, 'start_date' | 'end_date'>, when: When, day: string): boolean =>
+const within = (e: Pick<Festival, 'start_date' | 'end_date'>, when: When, day: string): boolean =>
   when === 'weekend' ? meets(e, weekendOf(day)) : e.start_date <= addDays(day, DAYS_AHEAD[when]);
 
 // Whether a festival is under a price limit: a full pass under it; one with no pass price yet only when asked for;

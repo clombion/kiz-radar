@@ -12,7 +12,6 @@ import {
   type Sort,
   type Weekend,
   weekendsOf,
-  within,
 } from './finder.ts';
 import { fold } from './fold.ts';
 import type { Mode } from './mode.ts';
@@ -23,24 +22,27 @@ const { when: _when, sort: _sort, ...NO_FILTER } = DEFAULTS;
 export { NO_FILTER };
 
 // The page's choices: the list's filters, copied, so that changing them here leaves the list as it was. at is the days:
-// the next three months, the next year, a month (2027-01), a weekend by its Friday (2027-01-15), or, once a festival is
-// chosen, the four weeks before and after the first one chosen (near). A name typed
-// (text) looks further than one weekend or month (daysOf), until other days are chosen while it is there (days). a and
-// b are the two chosen, by id, 0 for none; alone says that the page was opened for a festival alone in its search or
-// on its weekend, until a choice changes what is listed.
+// the same weekend, the same month or within four weeks of the first festival chosen, or, with none chosen, of the
+// weekend the page was opened from (from, by its Friday, 2027-01-15; none when empty); or all of them. A name typed
+// (text) is looked for among all, until other days are chosen while it is there (days). a and b are the two chosen, by
+// id, 0 for none; alone says that the page was opened for a festival alone in its search or on its weekend, until a
+// choice changes what is listed.
+export type At = 'weekend' | 'month' | 'near' | 'all';
 export type Order = 'friends' | 'date' | 'pass' | 'near';
 export type Picking = Filters & {
-  at: string;
+  at: At;
+  from: string;
   by: Order;
   text: string;
-  days: string;
+  days: At | '';
   a: number;
   b: number;
   alone: '' | 'search' | 'weekend';
 };
 export const PICKING: Readonly<Picking> = {
   ...NO_FILTER,
-  at: 'months',
+  at: 'all',
+  from: '',
   by: 'date',
   text: '',
   days: '',
@@ -50,17 +52,9 @@ export const PICKING: Readonly<Picking> = {
 };
 export const ORDERS: readonly Order[] = ['friends', 'date', 'pass', 'near'];
 
-// the days there are to choose: the months and the weekends the festivals start in, the soonest first
-export interface Days {
-  readonly months: readonly string[];
-  readonly weekends: readonly Weekend<Festival>[];
-}
 const monthOf = (e: Pick<Festival, 'start_date'>): string => e.start_date.slice(0, 7);
-export const daysIn = (all: readonly Festival[], day: string): Days => ({
-  months: [...new Set(all.map(monthOf))].sort(),
-  weekends: weekendsOf(all, day),
-});
 
+export const DAYS: readonly At[] = ['weekend', 'month', 'near', 'all'];
 // the choices an address gives, what it asked that the page has not named; a festival chosen twice is chosen once
 export function readPicking(
   qs: string,
@@ -71,33 +65,43 @@ export function readPicking(
     day,
   }: { readonly countries: readonly string[]; readonly kind: Mode['kind']; readonly day: string },
 ): { state: Picking; dropped: string[] } {
-  const { months, weekends } = daysIn(all, day);
-  const ids = [0, ...all.map((e) => e.id)];
-  const asked = new URLSearchParams(qs),
-    one = ['a', 'b'].some((k) => ids.includes(Number(asked.get(k) ?? 0), 1)); // a festival chosen, which near is around
-  const at = ['months', 'year', ...(one ? ['near'] : []), ...months, ...weekends.map((w) => w.from)];
+  const ids = [0, ...all.map((e) => e.id)],
+    from = ['', ...weekendsOf(all, day).map((w) => w.from)];
   const { sort: _order, when: _ahead, ...filters } = allowedChoices(countries, kind);
   const { state, dropped } = readState(qs, PICKING, {
     ...filters,
-    at,
+    at: DAYS,
+    from,
     by: ORDERS,
-    days: ['', ...at],
+    days: ['', ...DAYS],
     a: ids,
     b: ids,
     alone: ['', 'search', 'weekend'],
   });
-  const a = state.a === 0 ? state.b : state.a;
-  return { state: { ...state, a, b: state.b === a ? 0 : state.b }, dropped };
+  const a = state.a === 0 ? state.b : state.a,
+    chosen = { ...state, a, b: state.b === a ? 0 : state.b };
+  // days around neither a festival nor a weekend are all of them
+  if (state.at === 'all' || a !== 0 || state.from !== '') return { state: chosen, dropped };
+  return { state: { ...chosen, at: 'all', days: '' }, dropped: [...dropped, `at=${state.at}`] };
 }
 
-// The days listed: those chosen; while a name is typed, those chosen since, else the next three months, or the next
-// year from days that lie past them.
-export function daysOf(s: Readonly<Picking>, day: string): string {
-  if (s.text.trim() === '' || s.at === 'months' || s.at === 'year') return s.at;
-  if (s.days !== '') return s.days;
-  if (s.at === 'near') return 'year';
-  const starts = s.at.length === 7 ? `${s.at}-01` : s.at;
-  return within({ start_date: starts, end_date: starts }, 'months', day) ? 'months' : 'year';
+// the days listed: those chosen; while a name is typed, those chosen since, else all
+export function daysOf({ at, days, text }: Readonly<Picking>): At {
+  if (text.trim() === '') return at;
+  return days === '' ? 'all' : days;
+}
+// What the days are around: the first festival chosen, else the weekend the page was opened from, by the day it starts
+// and its weekend; null for neither.
+export function centreOf(
+  all: readonly Festival[],
+  { a, from }: Readonly<Picking>,
+  day: string,
+): { readonly start_date: string; readonly weekend: Weekend<Festival> | undefined } | null {
+  const one = all.find((e) => e.id === a),
+    weekends = weekendsOf(all, day);
+  if (one !== undefined)
+    return { start_date: one.start_date, weekend: weekends.find((w) => w.festivals.includes(one)) };
+  return from === '' ? null : { start_date: from, weekend: weekends.find((w) => w.from === from) };
 }
 
 // someone named on the cards who is going: who only may go is said so, and counts for nothing here
@@ -113,15 +117,13 @@ const IN_ORDER: Readonly<Record<Order, (a: Festival, b: Festival) => number>> = 
   near: (a, b) => least(a.home_km) - least(b.home_km),
 };
 
-// the festivals of the days listed, one of them the days around the festival chosen
-function on(all: readonly Festival[], at: string, chosen: number, day: string): readonly Festival[] {
-  if (at === 'months' || at === 'year') return all.filter((e) => within(e, at, day));
-  if (at === 'near') {
-    const one = all.find((e) => e.id === chosen);
-    return one === undefined ? [] : all.filter((e) => closeBy(one, e));
-  }
-  if (at.length === 7) return all.filter((e) => monthOf(e) === at);
-  return weekendsOf(all, day).find((w) => w.from === at)?.festivals ?? [];
+// the festivals of the days listed
+function on(all: readonly Festival[], s: Readonly<Picking>, day: string): readonly Festival[] {
+  const at = daysOf(s),
+    centre = centreOf(all, s, day);
+  if (at === 'all' || centre === null) return all;
+  if (at === 'weekend') return centre.weekend?.festivals ?? [];
+  return all.filter((e) => (at === 'month' ? monthOf(e) === monthOf(centre) : closeBy(centre, e)));
 }
 
 // The festivals the choices keep, in their order: those with every word typed in their name, their city or their
@@ -141,9 +143,8 @@ export function listed(
     readonly where: (e: Festival) => string;
   },
 ): Festival[] {
-  const at = daysOf(s, day);
   const typed = fold(s.text).split(' ').filter(Boolean);
-  return on(all, at, s.a, day)
+  return on(all, s, day)
     .filter((e) => {
       const said = fold(`${e.title} ${e.city ?? ''} ${where(e)}`);
       return fits(e, s, { max, trip }) && typed.every((word) => said.includes(word));
@@ -152,34 +153,35 @@ export function listed(
 }
 
 // What a tap on a festival chooses: it, taken off when it is chosen already; null when two others are, and stay. With
-// none left, there are no days around one to list: the next three months are.
-export function tapped(s: Pick<Picking, 'a' | 'b' | 'at' | 'days'>, id: number): Partial<Picking> | null {
+// none left, nor a weekend the page was opened from, there is nothing to list the days around: all are.
+export function tapped(s: Pick<Picking, 'a' | 'b' | 'at' | 'days' | 'from'>, id: number): Partial<Picking> | null {
   const { a, b } = s;
-  if (id === a && b === 0)
-    return { a: 0, b: 0, ...(s.at === 'near' && { at: 'months' }), ...(s.days === 'near' && { days: '' }) };
+  if (id === a && b === 0) return { a: 0, b: 0, ...(s.from === '' && { at: 'all', days: '' }) };
   if (id === a) return { a: b, b: 0 };
   if (id === b) return { a, b: 0 };
   if (a === 0) return { a: id, b: 0 };
   return b === 0 ? { a, b: id } : null;
 }
 
-// What a Compare button opens the page with: the list's search and the days of the festivals it is beside (at), with
-// the one it is on chosen (chosen). Beside a single festival there is nothing to compare it with, so it is chosen, and
-// the page lists its whole month, or the days asked, with every filter dropped, and says so (alone).
+// What a Compare button opens the page with: the list's search and the weekend of the festivals it is beside, by its
+// Friday (empty beside a list with no weekends: all days), with the one it is on chosen (chosen). Beside a single
+// festival there is nothing to compare it with, so it is chosen, and the page lists its whole month, or all days, with
+// every filter dropped, and says so (alone).
 const BY: Readonly<Record<Sort, Order>> = { date: 'date', pass: 'pass', trip: 'pass' };
 export function opening(
   beside: readonly Festival[],
-  at: string,
+  from: string,
   { when: _ahead, sort, ...filters }: Readonly<Choices> = DEFAULTS,
   chosen?: Festival,
 ): Params {
   const one = chosen ?? (beside.length === 1 ? beside[0] : undefined);
+  const days = (at: At): Pick<Picking, 'at' | 'from'> => ({ at: from === '' ? 'all' : at, from });
   const now: Picking =
     beside.length > 1 || one === undefined
-      ? { ...PICKING, ...filters, at, by: BY[sort], a: chosen?.id ?? 0 }
+      ? { ...PICKING, ...filters, ...days('weekend'), by: BY[sort], a: chosen?.id ?? 0 }
       : {
           ...PICKING,
-          at: at === 'months' || at === 'year' ? at : monthOf(one),
+          ...days('month'),
           by: BY[sort],
           a: one.id,
           alone: Object.keys(changed(filters, NO_FILTER)).length > 0 ? 'search' : 'weekend',
@@ -189,7 +191,7 @@ export function opening(
 // the same for a festival's own card: its weekend, among the festivals the list keeps, or all of them
 export function openingOn(e: Festival, all: readonly Festival[], day: string, s?: Readonly<Choices>): Params {
   const weekend = weekendsOf(all, day).find((w) => w.festivals.some((x) => x.id === e.id));
-  return opening(weekend?.festivals ?? [e], weekend?.from ?? 'months', s, e);
+  return opening(weekend?.festivals ?? [e], weekend?.from ?? '', s, e);
 }
 
 // How close in time two festivals are, the first of these that holds: they share a day, so only one of them can be gone
@@ -197,7 +199,8 @@ export function openingOn(e: Festival, all: readonly Festival[], day: string, s?
 // (weeks); or further (far).
 export type Closeness = 'weekend' | 'month' | 'weeks' | 'far';
 const CLOSE_DAYS = 28;
-const closeBy = (a: Festival, b: Festival): boolean =>
+type Starts = Pick<Festival, 'start_date'>;
+const closeBy = (a: Starts, b: Starts): boolean =>
   b.start_date >= addDays(a.start_date, -CLOSE_DAYS) && b.start_date <= addDays(a.start_date, CLOSE_DAYS);
 export function closeness(a: Festival, b: Festival): Closeness {
   if (meets(a, { from: b.start_date, to: b.end_date })) return 'weekend';

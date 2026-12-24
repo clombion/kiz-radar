@@ -154,7 +154,7 @@ const ORDER_WORDS: Readonly<Record<Sort, string>> = {
 // and a Compare that opens the page two are chosen on, with this search and that weekend already set; the same line
 // above a whole list in another order, with the days it is of (LIST_OF)
 interface Head {
-  readonly at: string; // the days it opens that page on
+  readonly from: string; // the weekend it opens that page on, by its Friday; empty for none
   readonly key: string; // the place to come back to (return.tsx)
   readonly words: string;
   readonly festivals: readonly Festival[];
@@ -165,7 +165,7 @@ const LIST_OF: Readonly<Record<When, string>> = {
   year: 'Next year',
 };
 const ofWeekend = ({ from, to, festivals: of }: Weekend<Festival>): Head => ({
-  at: from,
+  from,
   key: from,
   words: `Weekend of ${weekendDays(from, to)}`,
   festivals: of,
@@ -181,7 +181,7 @@ const headOf = (h: Head, now: Readonly<Choices>, drawn: (key: string, el: HTMLEl
       <h2>{h.words}</h2>
       <p>{plural(h.festivals.length, 'festival')}</p>
     </div>
-    {compareLink(opening(h.festivals, h.at, now), 'Compare', {
+    {compareLink(opening(h.festivals, h.from, now), 'Compare', {
       button: true,
       label: `Compare, ${h.words}`,
       left: h.key,
@@ -498,11 +498,11 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
         });
       // the soonest first, under a line for each weekend, drawn with its first festival; in any other order, the cards
       // under one line; as many as reach the place the visitor left, when they come back to it
-      const at = now.when === 'weekend' ? weekendOf(today()).from : now.when;
+      const from = now.when === 'weekend' ? weekendOf(today()).from : '';
       const heads =
         now.sort === 'date'
           ? weekendsOf(rows, today()).map(ofWeekend)
-          : [{ at, key: LIST, words: LIST_OF[now.when], festivals: rows }];
+          : [{ from, key: LIST, words: LIST_OF[now.when], festivals: rows }];
       const inOrder = heads.flatMap((h) => h.festivals);
       const above = new Map(heads.map((h) => [h.festivals[0], h]));
       const returned = heads.find((h) => h.key === backTo)?.festivals[0];
