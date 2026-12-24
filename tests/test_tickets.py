@@ -1764,6 +1764,27 @@ def test_a_run_reads_every_page_in_the_same_browsers(
     assert used[0] is used[1]
 
 
+def test_a_page_read_stays_where_a_run_says_and_the_read_is_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read writes what it always did, in a folder that stays instead of one that goes; it does nothing more."""
+    folders: list[Path] = []
+
+    def attempt(page: str, site: tickets_store.Site, source: tickets_reading.Live, *, visible: bool | None) -> Read:
+        assert source.archive is not None
+        _ = source.archive.html.write_text('<p>x</p>')
+        folders.append(source.archive.folder)
+        return entry(ROWS)
+
+    monkeypatch.setattr(tickets_reading, 'attempt', attempt)
+    gone = tickets_reading.snapshotted(7, PAGE, SITE, Browsers())
+    stays = tickets_reading.snapshotted(7, PAGE, SITE, Browsers(pages_in=tmp_path / 'pages'))
+    assert gone == stays == (entry(ROWS), None)
+    assert not folders[0].exists()
+    assert folders[1] == tmp_path / 'pages' / '7'
+    assert (folders[1] / 'page.html').exists()
+
+
 def overloaded(asked: list[int]) -> Callable[[object, tickets_state.Festival, Read, object], Declined]:
     """tickets.models_read, the models too busy to read: each festival asked about goes in asked."""
 

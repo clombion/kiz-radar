@@ -614,7 +614,12 @@ def unreadable(db: sqlite_db.Reader, ids: set[int]) -> str | None:
 
 
 def cmd_run(
-    db: sqlite_db.Reader, ids: set[int] | None = None, limit: int | None = None, parts: Sequence[Part] = PARTS
+    db: sqlite_db.Reader,
+    ids: set[int] | None = None,
+    limit: int | None = None,
+    parts: Sequence[Part] = PARTS,
+    *,
+    pages_in: Path | None = None,
 ) -> None:
     """Re-read what is due and retry failures, first-read with the models what needs it (at most limit festivals),
     and make again, from their latest logged rows, the first reads of festivals now past that follow another prompt
@@ -624,7 +629,7 @@ def cmd_run(
     and each site whose recipe is broken."""
     if ids and (why := unreadable(db, ids)):
         sys.exit(why)
-    failed = read_all(db, ids, limit, parts) if {'pages', 'models'} & set(parts) else None
+    failed = read_all(db, ids, limit, parts, pages_in) if {'pages', 'models'} & set(parts) else None
     if 'repairs' in parts:
         from pipeline import tickets_monthly
 
@@ -635,10 +640,12 @@ def cmd_run(
         sys.exit(failed)
 
 
-def read_all(db: sqlite_db.Reader, ids: set[int] | None, limit: int | None, parts: Sequence[Part]) -> str | None:
+def read_all(
+    db: sqlite_db.Reader, ids: set[int] | None, limit: int | None, parts: Sequence[Part], pages_in: Path | None
+) -> str | None:
     """The run's page reads and first reads (cmd_run), of the parts named: what it fails with, if anything."""
     day = today()
-    with Browsers() as browsers:
+    with Browsers(pages_in=pages_in) as browsers:
         run = Run(db, day, browsers, limit, parts)
         for f in (f for f in festivals(db, day) if not ids or f.id in ids):
             run.first_reads(run.reread(f))
@@ -663,6 +670,7 @@ class Args(argparse.Namespace):
     only: set[int] | None = None
     limit: int | None = None
     part: Part | None = None
+    pages_in: Path | None = None
     file: Path = Path()
     action: str = ''
     site: str = ''
@@ -733,6 +741,11 @@ def parser() -> argparse.ArgumentParser:
         '--part',
         choices=PARTS,
         help='only the page reads (no key needed), the first reads by the models, or the repairs asked of them',
+    )
+    _ = run.add_argument(
+        '--pages-in',
+        type=Path,
+        help='a folder where the pages read stay once the run is over, one folder a festival',
     )
     br = sub.add_parser(
         'broken',
@@ -855,7 +868,7 @@ def on_export(db: sqlite_db.Reader, a: Args) -> None:
         case 'broken' | 'snapshots' | 'sift', _:
             cmd_monthly(db, a)
         case _:
-            cmd_run(db, a.only, a.limit, (a.part,) if a.part else PARTS)
+            cmd_run(db, a.only, a.limit, (a.part,) if a.part else PARTS, pages_in=a.pages_in)
 
 
 if __name__ == '__main__':

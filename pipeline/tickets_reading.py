@@ -151,10 +151,15 @@ class Live:
 
 
 @contextlib.contextmanager
-def recording(browsers: 'Browsers') -> Generator[Live]:
-    """The web, keeping what a read fetches in a folder of its own until the read is kept (Live.kept) or left."""
+def recording(browsers: 'Browsers', stays: Path | None = None) -> Generator[Live]:
+    """The web, keeping what a read fetches in a folder of its own until the read is kept (Live.kept) or left; or in
+    this folder, where it stays."""
     from pipeline.read_page import Archive
 
+    if stays:
+        stays.mkdir(parents=True, exist_ok=True)
+        yield Live(browsers, Archive(stays))
+        return
     with tempfile.TemporaryDirectory() as folder:
         yield Live(browsers, Archive(Path(folder)))
 
@@ -589,8 +594,9 @@ def snapshotted(
     event_id: int, page: str, site: Site, browsers: 'Browsers', *, visible: bool | None = None
 ) -> tuple[LogEntry | Declined, Path | None]:
     """A read of the festival's page from the web, as attempt() makes it, and where its snapshot is kept when it
-    broke its recipe (a layout_broken read); None when it did not."""
-    with recording(browsers) as live:
+    broke its recipe (a layout_broken read); None when it did not. What it fetched stays in the festival's folder of the
+    browsers' pages_in, when they have one."""
+    with recording(browsers, browsers.pages_in and browsers.pages_in / str(event_id)) as live:
         entry = attempt(page, site, live, visible=visible)
         if isinstance(entry, Declined) or entry.status != Status.LAYOUT_BROKEN:
             return entry, None

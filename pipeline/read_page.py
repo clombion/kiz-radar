@@ -73,10 +73,11 @@ class Browsers(contextlib.AbstractContextManager['Browsers']):
     """The Chromiums one run reads its pages with, each started at the first page that needs it and closed with the run,
     every page in a context of its own (no cookies shared between pages): a headless one, a visible one, and for pages
     read again from their archive one that reaches nothing (OFFLINE). NoBrowserError when one would not start; path is
-    the Chromium to run (default: see the module's notes)."""
+    the Chromium to run (default: see the module's notes); pages_in, a folder where the ticket pages they read stay once
+    the run is over (tickets_reading.snapshotted), None for none."""
 
-    def __init__(self, path: str | None = None) -> None:
-        self.path = path
+    def __init__(self, path: str | None = None, pages_in: Path | None = None) -> None:
+        self.path, self.pages_in = path, pages_in
         self.started: dict[tuple[bool, bool], Browser] = {}
         self.driver: Playwright | None = None
 
@@ -193,6 +194,12 @@ def page_text(
 ROWS_JS = (Path(__file__).parent / 'rows.js').read_text(encoding='utf-8').split('export default ', 1)[1]
 
 
+def rows_in(page: 'Page', recipe: PageRecipe) -> list[dict[str, str | None]]:
+    """The ticket rows a page recipe reads in an open page (ROWS_JS), the whole text of each at ''."""
+    fields = recipe.fields.model_dump(mode='json', by_alias=True) | {'': {'css': None}}
+    return RAW.validate_python(cast('object', page.evaluate(ROWS_JS, [recipe.row, fields])))
+
+
 def rows(
     url: str, recipe: PageRecipe, browsers: Browsers, *, visible: bool | None = None, archive: Archive | None = None
 ) -> tuple[int | None, str, list[dict[str, str | None]], str]:
@@ -212,9 +219,7 @@ def rows(
             if archive and not archive.replay:
                 files.write(archive.html, page.content())
                 files.write(archive.text, text)
-            fields = recipe.fields.model_dump(mode='json', by_alias=True) | {'': {'css': None}}
-            found = cast('object', page.evaluate(ROWS_JS, [recipe.row, fields]))
-            raw = RAW.validate_python(found)
+            raw = rows_in(page, recipe)
         except Error as e:
             raise RecipeError(why(e)) from e
         return status, title, raw, '' if raw else text
