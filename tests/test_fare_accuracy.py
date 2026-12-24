@@ -26,6 +26,7 @@ def searched(
     mode: FareMode = FareMode.ANY,
     vendor: FareVendor = FareVendor.GOOGLE,
     ticket: FareTicket = FareTicket.ONE_TICKET,
+    nights: int = 3,
 ) -> Search:
     offers = (
         () if price is None else (Offer(price=price, ticket=ticket, stops_out=stops, stops_back=None, airlines=()),)
@@ -36,6 +37,7 @@ def searched(
         origin=origin,
         airport=airport,
         depart=FRIDAY,
+        back=FRIDAY + dt.timedelta(days=nights),
         mode=mode,
         vendor=vendor,
         outcome=FareOutcome.OFFERS if offers else FareOutcome.NONE,
@@ -47,13 +49,14 @@ def week(n: int, hours: int = 0) -> dt.datetime:
     return MONDAY + dt.timedelta(weeks=n, hours=hours)
 
 
-def test_a_pair_is_a_weekend_searched_from_home_and_another_city_the_same_day_for_the_same_flights() -> None:
+def test_a_pair_is_a_trip_searched_from_home_and_another_city_the_same_day_for_the_same_flights() -> None:
     history = [
         searched('BGO', 200, week(0)),
         searched('OSL', 150, week(0, 1)),  # paired
         searched('SVG', 190, week(0, 2)),  # paired too
         searched('TRD', 170, week(1)),  # no search from home that day
         searched('OSL', 160, week(0, 3), airport='GLA'),  # nor of that airport
+        searched('OSL', 155, week(0, 4), nights=4),  # nor back that day
         searched('BGO', 100, week(2), stops=0, mode=FareMode.DIRECT),
         searched('OSL', 120, week(2, 1)),  # not for the same flights
         searched('OSL', 130, week(2, 2), mode=FareMode.DIRECT),  # paired, direct out from home

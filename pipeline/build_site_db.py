@@ -32,7 +32,7 @@ from pipeline import (
     enums,
     export,
     fare_store,
-    fare_weekends,
+    fare_trips,
     files,
     flight_link,
     review,
@@ -516,7 +516,7 @@ create view event_searches as
 create view airport_searches as
     select a.event_id, a.airport, a.token
     from airport_search_tokens a join event_searches s on s.event_id = a.event_id;
--- what the searches from home say of the flight of a festival's stay to one of its airports (fare_weekends standing),
+-- what the searches from home say of the flight of a festival's stay to one of its airports (fare_trips standing),
 -- written only when the site may show flight prices (pipeline/site.toml): a price on one ticket, resold naming the
 -- airlines flying it when it is a reseller's; and a cheaper self-transfer at the reseller
 create table fare_checks (
@@ -594,7 +594,7 @@ TABLES = sqlite_db.declared(
             'fare_priced': FareStanding.PRICED,
             'fare_listed': FareStanding.LISTED,
             'fare_no_flight': FareStanding.NO_FLIGHT,
-            'fresh_days': fare_weekends.FRESH_DAYS,
+            'fresh_days': fare_trips.FRESH_DAYS,
             'teacher': Role.TEACHER,
             'taxi_dancers': Feature.TAXI_DANCERS,
             'listed': enums.Listing.LISTED,
@@ -784,23 +784,21 @@ def airlines(offer: Offer) -> str:
 
 
 def fare_checks(x: Transaction, history: Sequence[Search]) -> None:
-    """What the fare history says of each trip the site links to (fare_weekends current), where a search said
-    something. Its searches are of a Friday and the Monday after it, so of the stays of exactly those days."""
-    nights = dt.timedelta(days=fare_weekends.NIGHTS)
+    """What the fare history says of each trip the site links to (fare_trips current), where a search said
+    something."""
     trips = x.rows(
         Flown,
         'select distinct a.airport, s.out_day, s.back_day from airport_searches a'
         ' join event_searches s on s.event_id = a.event_id',
     )
-    live = {(t.airport, t.out_day): True for t in trips if t.back_day == t.out_day + nights}
-    found = fare_weekends.current(history, live).values()
+    found = fare_trips.current(history, [fare_trips.Trip(t.airport, t.out_day, t.back_day) for t in trips]).values()
     x.insert(
         'fare_checks',
         (
             {
-                'airport': c.airport,
-                'out_day': c.friday.isoformat(),
-                'back_day': (c.friday + nights).isoformat(),
+                'airport': c.trip.airport,
+                'out_day': c.trip.out.isoformat(),
+                'back_day': c.trip.back.isoformat(),
                 'standing': c.standing.state,
                 'searched_at': searched.at.isoformat(),
                 'price': None if c.fare is None else c.fare.offer.price,
@@ -1503,7 +1501,7 @@ DOCS = {
     'out_day and back on back_day, a festival\u2019s stay: a price in euros for one adult on one ticket (resold: the '
     'airlines flying it, when it is a reseller\u2019s), or none; transfer_price: a cheaper trip on separate tickets. '
     'Empty while the site shows no flight price.',
-    'fresh_checks': f'The fare_checks made in the last {fare_weekends.FRESH_DAYS} days, of a trip still to take: '
+    'fresh_checks': f'The fare_checks made in the last {fare_trips.FRESH_DAYS} days, of a trip still to take: '
     'those the site shows.',
     'prices_until': 'The last day fresh_checks has a price; null when it has none.',
     'artist_stats': 'Per artist with bookings of their own: bookings (as '

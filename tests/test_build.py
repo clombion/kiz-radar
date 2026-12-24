@@ -25,7 +25,7 @@ from pipeline import (
     claims,
     countries,
     enums,
-    fare_weekends,
+    fare_trips,
     flight_link,
     site_settings,
 )
@@ -1044,13 +1044,13 @@ def test_a_decided_city_is_searched_at_its_gateways_alone_the_first_for_any_flig
             )
         ]
     )
-    friday = airports.weekend_friday(today() + dt.timedelta(days=30))
-    oslo = fare_weekends.Listed(city='Oslo', country='Norway', start_date=friday.isoformat())
-    assert {a: first for (a, _), first in fare_weekends.weekends_of([oslo], today()).items()} == {
+    start, end = (f'{today() + dt.timedelta(days=d)} 20:00:00' for d in (30, 33))
+    oslo = fare_trips.Listed(city='Oslo', country='Norway', start_date=start, end_date=end)
+    assert {t.airport: first for t, first in fare_trips.trips_of([oslo], today()).items()} == {
         'TRF': True,
         'OSL': False,
     }
-    glasgow = fare_weekends.Listed(city='Glasgow', country='United Kingdom', start_date=friday.isoformat())
-    near = fare_weekends.weekends_of([glasgow], today())
+    glasgow = fare_trips.Listed(city='Glasgow', country='United Kingdom', start_date=start, end_date=end)
+    near = fare_trips.trips_of([glasgow], today())
     assert len(near) > 1  # undecided: every airport within MAX_AIRPORT_KM
     assert sum(near.values()) == 1  # its nearest alone for any flight

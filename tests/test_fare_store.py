@@ -29,6 +29,7 @@ def search(airport: str, outcome: FareOutcome = FareOutcome.OFFERS, **fields: ob
             'origin': 'BGO',
             'airport': airport,
             'depart': FRIDAY,
+            'back': FRIDAY + dt.timedelta(days=4),
             'mode': FareMode.ANY,
             'vendor': FareVendor.GOOGLE,
             'outcome': outcome,
@@ -82,6 +83,20 @@ def test_a_column_an_older_file_lacks_reads_as_its_field_s_default() -> None:
     none = search('LIS', FareOutcome.NONE)
     raw('older.parquet', [{k: v for k, v in columns(none).items() if k in older.names}], older)
     assert fare_store.read() == [none]
+
+
+def test_a_search_of_a_file_from_before_the_day_back_was_kept_is_back_on_the_monday() -> None:
+    older = pa.schema([f for f in fare_store.SCHEMA if f.name != 'back'])
+    raw('older.parquet', [{k: v for k, v in columns(search('LIS')).items() if k != 'back'}], older)
+    later = search('OSL', at=AT + dt.timedelta(days=1))
+    fare_store.write(fare_store.run_file(later.at), [later])
+    assert [(s.airport, (s.back - s.depart).days) for s in fare_store.read()] == [('LIS', 3), ('OSL', 4)]
+    assert fare_store.refused() == []
+
+
+def test_a_search_flies_back_after_it_flies_out() -> None:
+    with pytest.raises(ValidationError, match='flies out on 2026-12-11 and back on 2026-12-11'):
+        _ = search('LIS', back=FRIDAY)
 
 
 @pytest.mark.parametrize(

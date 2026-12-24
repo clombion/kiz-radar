@@ -4,8 +4,9 @@ under pipeline/fare_offers/, named by when the run began. A run writes its file 
 is over, its file is never written again, so the history only grows, and two runs never touch one file.
 
 The files' columns are the record's fields (SCHEMA, from records.Search), compressed with zstd, and they are read as one
-dataset with that schema: a column an older file lacks reads as empty, and its field takes its default. The audit reads
-each file through the record (refused).
+dataset with that schema: a column an older file lacks reads as empty, and its field takes its default. A file from
+before a search kept its day back lacks that column: each of its searches was of a Friday, back on the Monday
+(FRIDAY_TO_MONDAY). The audit reads each file through the record (refused).
 """
 
 import datetime as dt
@@ -28,6 +29,7 @@ from pipeline import data, files
 from pipeline.records import Search, errors
 
 FOLDER = 'pipeline/fare_offers'
+FRIDAY_TO_MONDAY = dt.timedelta(days=3)  # how long the trips were of a file with no day back (parsed)
 SCALARS: Mapping[type, pa.DataType] = {
     str: pa.string(),
     int: pa.int64(),
@@ -109,8 +111,11 @@ def rows(paths: list[Path]) -> list[dict[str, object]]:
 
 
 def parsed(row: Mapping[str, object]) -> Search:
-    """A file's row as its record: an empty column of a field with a default (one an older file lacks) takes it."""
+    """A file's row as its record: an empty column of a field with a default (one an older file lacks) takes it, and
+    an empty day back, which none but an older file's is, is the Monday after the day out."""
     fields = Search.model_fields
+    if row['back'] is None and isinstance(out := row['depart'], dt.date):
+        row = {**row, 'back': out + FRIDAY_TO_MONDAY}
     return Search.model_validate(
         {k: v for k, v in row.items() if v is not None or fields[k].is_required()}, strict=False
     )

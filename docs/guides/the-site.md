@@ -85,9 +85,9 @@ in `pipeline/site.toml` says what the build may publish, and the data says which
 
 To switch, change that line, commit it and let **Publish site** run; to switch back, change it back. With
 `"when_fresh"`, a site whose fare searches stop goes back to the design without flight prices by itself, the day after
-its last price turns 14 days old (`FRESH_DAYS` in `pipeline/fare_weekends.py`; `prices_until` in `site.json` is that
-last day) or its trip has left. The searches are of a Friday to the Monday after it, so only a festival whose stay has
-exactly those days gets a price.
+its last price turns 14 days old (`FRESH_DAYS` in `pipeline/fare_trips.py`; `prices_until` in `site.json` is that last
+day) or its trip has left. A search is of the trip the festival's links open: out on its first day, back the day after
+its last.
 
 With flight prices, the pages say more, and nothing they say without them goes away:
 

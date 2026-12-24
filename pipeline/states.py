@@ -239,13 +239,13 @@ POINTS = (
     P(
         'fare_standing',
         'FareStanding',
-        'each festival weekend (an airport and its Friday), by what its searches from home say of its fare',
-        'fare_weekends standing',
+        'each festival trip (an airport, and the days out and back), by what its searches from home say of its fare',
+        'fare_trips standing',
     ),
     P(
         'fare_family',
         'FareFamily',
-        "each pair of searches (home's and another city's of one weekend), by the flight home's fare takes",
+        "each pair of searches (home's and another city's of one trip), by the flight home's fare takes",
         'fare_accuracy',
     ),
     P(
@@ -1195,19 +1195,19 @@ ROWS: tuple[State, ...] = (
     S('model', 'claude-sonnet-5-5', 'a model of the first read and of what a ticket page shows', KEPT),
     S('model', 'claude-haiku-5-5', 'the extraction passes and the merge review', KEPT),
     # ---- fare searches (pipeline/fares.py, kept in pipeline/fare_offers/)
-    S('fare_mode', 'any', 'any flight, the cheapest first: every festival weekend', KEPT),
+    S('fare_mode', 'any', 'any flight, the cheapest first: every festival trip', KEPT),
     S(
         'fare_mode',
         'direct',
         'direct flights alone: kept from when an airport beside a festival’s nearest was searched so, which says no '
-        'flight of no weekend (fare_weekends taught)',
+        'flight of no trip (fare_trips taught)',
         KEPT,
     ),
     S(
         'fare_vendor',
         'google',
         "Google Flights' outbound page as a plain request got it, through fli: kept from when it was read so; its none "
-        'was no proof of no flight, as it listed none for most weekends a browser found priced',
+        'was no proof of no flight, as it listed none for most trips a browser found priced',
         KEPT,
     ),
     S(
@@ -1229,7 +1229,7 @@ ROWS: tuple[State, ...] = (
         'fare_outcome',
         'none',
         "the vendor listed no flight: Google an answer saying it has no way out, Kiwi's answer no trip; Google's none "
-        "alone is no proof of no flight (fare_weekends taught); an outbound page's none keeps the nearby dates it "
+        "alone is no proof of no flight (fare_trips taught); an outbound page's none keeps the nearby dates it "
         'priced, deciding nothing',
         KEPT,
     ),
@@ -1254,7 +1254,7 @@ ROWS: tuple[State, ...] = (
         VIEW,
         'self-transfer, separate tickets',
     ),
-    # ---- a festival weekend's fare (pipeline/fare_weekends.py standing): its latest search from home that says one of
+    # ---- a festival trip's fare (pipeline/fare_trips.py standing): its latest search from home that says one of
     # the first three, with the reseller's search asked with it, else whether it was searched. A site showing flight
     # prices says the first three's words, with when the search was, and nothing of the other two
     S(
@@ -1278,7 +1278,7 @@ ROWS: tuple[State, ...] = (
         'fare_standing',
         'no_flight',
         "no flight: Google's page, for any flight, listed none, and the reseller's search asked with it found none, "
-        'for a weekend near enough that airlines have its flights on sale (fare_weekends.SCHEDULED_DAYS): one further '
+        'for a trip near enough that airlines have its flights on sale (fare_trips.SCHEDULED_DAYS): one further '
         'on may lack a flight that will fly',
         NOTE,
         'no flight found on these dates\u00a0· checked {ago}',
@@ -1288,7 +1288,7 @@ ROWS: tuple[State, ...] = (
         'unanswered',
         "searched from home, and no search said any of the above: each failed, or Google's page listed no flight and "
         "the reseller's search asked with it failed, was never made (as for every no price kept before the fare "
-        'history was), or found none on a search for direct flights alone or for a weekend further ahead than '
+        'history was), or found none on a search for direct flights alone or for a trip further ahead than '
         'airlines have its flights on sale',
         KEPT,
     ),

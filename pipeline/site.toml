@@ -2,7 +2,7 @@
 
 # Whether the site shows flight prices. "off": the build publishes no fare, and the site is the design without them.
 # "when_fresh": it publishes each fare the site can show, and the site is the design with flight prices while one of them
-# was seen in the last 14 days (pipeline/fare_weekends.py FRESH_DAYS), else the design without them.
+# was seen in the last 14 days (pipeline/fare_trips.py FRESH_DAYS), else the design without them.
 flight_prices = "off"
 
 # The price steps of a full pass, a fixed amount in each currency the site shows, never converted from another: a

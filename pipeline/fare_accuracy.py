@@ -1,7 +1,7 @@
 """How well home's fare predicts another city's: the report of the pairs of the fare history (pipeline/fares.py
 PAIR_SHARE), written to pipeline/fare_accuracy.md, which Refresh fares commits.
 
-A pair is a weekend searched from home and from another city on one day, for the same flights, each with a fare on one
+A pair is a trip searched from home and from another city on one day, for the same flights, each with a fare on one
 ticket (the cheapest). The model is home's fare plus an offset, one for each city and family (whether home's fare flies
 direct out, fare_family): the median of the city's price less home's. It is scored as it would be used, on weeks it has
 not seen: each week's pairs are predicted by the offset of the pairs of the weeks before (ISO weeks, by the day of the
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pipeline import airports, data, files
 from pipeline.enums import FareFamily, FareOutcome, FareTicket
 from pipeline.fare_store import FOLDER
-from pipeline.fare_weekends import GOOGLE, cheapest
+from pipeline.fare_trips import GOOGLE, cheapest, of
 from pipeline.records import Search
 from pipeline.reference import table
 
@@ -34,7 +34,7 @@ SHOWN_N = 20  # pairs scored, at least
 
 @dataclass(frozen=True)
 class Pair:
-    """A weekend's fares from home and from another city, searched on one day."""
+    """A trip's fares from home and from another city, searched on one day."""
 
     origin: str
     day: dt.date
@@ -54,16 +54,14 @@ def pairable(s: Search) -> bool:
 
 
 def pairs(history: Iterable[Search]) -> list[Pair]:
-    """The pairs of the history: each search from another city with a fare, and the search from home of its weekend,
+    """The pairs of the history: each search from another city with a fare, and the search from home of its trip,
     flights and day, with a fare too (the latest that day): both pairable."""
     home = airports.home()
     priced = [s for s in history if pairable(s)]
-    from_home = {
-        (s.airport, s.depart, s.mode, s.at.date()): s for s in sorted(priced, key=lambda s: s.at) if s.origin == home
-    }
+    from_home = {(of(s), s.mode, s.at.date()): s for s in sorted(priced, key=lambda s: s.at) if s.origin == home}
     out: list[Pair] = []
     for s in priced:
-        h = from_home.get((s.airport, s.depart, s.mode, s.at.date())) if s.origin != home else None
+        h = from_home.get((of(s), s.mode, s.at.date())) if s.origin != home else None
         mine, theirs = cheapest(h, FareTicket.ONE_TICKET), cheapest(s, FareTicket.ONE_TICKET)
         if mine is None or theirs is None:
             continue
@@ -115,7 +113,7 @@ def report(found: Sequence[Pair]) -> str:
         f'# Fare accuracy\n\n<!-- written by pipeline/fare_accuracy.py from {FOLDER}/: mise run fares -- accuracy -->'
     )
     how = (
-        f"How well home's fare ({airports.home()}) plus an offset predicts another city's, for the same weekend and "
+        f"How well home's fare ({airports.home()}) plus an offset predicts another city's, for the same trip and "
         "flights searched the same day (pipeline/fare_accuracy.py). Each week's pairs are predicted from the weeks "
         f'before it. Shown on the site once at least {SHOWN_N} pairs are scored and {SHOWN_SHARE:.0%} are within '
         f'€{SHOWN_EUR}.'

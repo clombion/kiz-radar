@@ -9,9 +9,9 @@ import pytest
 from pydantic import BaseModel
 
 import pipeline
-from pipeline import build_site_db, fare_store, site_settings
+from pipeline import build_site_db, fare_store, fare_trips, fares, site_settings
 from pipeline import db as sqlite_db
-from pipeline.enums import FareMode, FareOutcome, FareStanding, FareTicket, FareVendor
+from pipeline.enums import FareMode, FareOutcome, FareStanding, FareTicket, FareVendor, Listing
 from pipeline.records import Offer, Search, StatusRow, digest, today
 from tests import exports
 
@@ -53,6 +53,7 @@ def search(
         origin=HOME,
         airport=trip.airport,
         depart=trip.out_day,
+        back=trip.back_day,
         mode=FareMode.ANY,
         vendor=vendor,
         outcome=outcome,
@@ -80,9 +81,9 @@ def linked(site_db: Path) -> list[Trip]:
 def test_what_a_search_said_of_a_trip_the_site_links_to_is_published(
     site_db: Path, data_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    weekends = [t for t in linked(site_db) if t.back_day - t.out_day == dt.timedelta(days=3)]
-    longer = next(t for t in linked(site_db) if t.back_day - t.out_day > dt.timedelta(days=3))
-    priced, listed, resold, old = weekends[:4]
+    priced, listed, resold, old = linked(site_db)[:4]
+    longer = next(t for t in linked(site_db)[4:] if t.back_day - t.out_day > dt.timedelta(days=3))
+    other = longer.model_copy(update={'back_day': longer.back_day + dt.timedelta(days=1)})  # of days no festival's
     asked = search(resold, 2, outcome=FareOutcome.NONE)
     elsewhere = priced.model_copy(update={'airport': HOME})  # a trip no festival's
     exports.everything()
@@ -96,7 +97,8 @@ def test_what_a_search_said_of_a_trip_the_site_links_to_is_published(
             asked,
             search(resold, 2, offer(350), offer(290, FareTicket.SELF_TRANSFER), of=asked),
             search(old, 15, offer(90)),
-            search(longer, 1, offer(70)),
+            search(longer, 1, offer(270)),
+            search(other, 1, offer(70)),
             search(elsewhere, 1, offer(60)),
         ],
     )
@@ -118,17 +120,61 @@ def test_what_a_search_said_of_a_trip_the_site_links_to_is_published(
         check(priced, FareStanding.PRICED, 208, one),
         check(listed, FareStanding.LISTED, None, none),
         check(resold, FareStanding.PRICED, 350, one | by),
+        check(longer, FareStanding.PRICED, 270, one),
     }
     with sqlite_db.opened(out, 'rw') as db:
-        # the stay of a longer festival is searched by no search, which is of a Friday to the Monday after it
         assert set(db.rows(Check, 'select * from fare_checks')) == fresh | {check(old, FareStanding.PRICED, 90, one)}
         assert set(db.rows(Check, 'select * from fresh_checks')) == fresh
-        # the last day with a price is the reseller's, seen two days ago; the day after it none is left
-        assert page.prices_until == today() + dt.timedelta(days=12)
-        for days, prices in ((11, 2), (12, 1), (13, 0)):
+        # the last day with a price is the longer stay's, seen yesterday; the day after it none is left
+        assert page.prices_until == today() + dt.timedelta(days=13)
+        for days, prices in ((11, 3), (12, 2), (13, 1), (14, 0)):
             with db.transaction() as x:
                 x.execute('update today set day = ?', [(today() + dt.timedelta(days=days)).isoformat()])
             assert db.value(int, 'select count(price) from fresh_checks') == prices, days
+
+
+def test_the_searching_and_the_site_agree_on_every_trip(
+    site_db: Path, data_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The trips searched are those the site links to, and one is due exactly when the site shows nothing of it."""
+    day = today()
+    with sqlite_db.opened(site_db, 'ro') as db:
+        trips = db.rows(
+            Trip,
+            'select distinct a.airport, s.out_day, s.back_day from airport_searches a'
+            ' join event_searches s on s.event_id = a.event_id order by s.out_day, a.airport',
+        )
+    ages = (None, 0, 13, 14, 15, 16)
+    aged = [(t, ages[i % len(ages)]) for i, t in enumerate(trips)]
+    history = [search(t, age, offer(100)) for t, age in aged if age is not None]
+    exports.everything()
+    for path in fare_store.kept():
+        path.unlink()
+    fare_store.write(fare_store.run_file(dt.datetime.combine(day, dt.time(9), dt.UTC)), history)
+    allowed = site_settings.read().model_copy(update={'flight_prices': 'when_fresh'})
+    monkeypatch.setattr(site_settings, 'read', lambda: allowed)
+    out = data_folder / 'site.sqlite'
+    _ = build_site_db.build(exports.EXPORT, out)
+    with sqlite_db.opened(out, 'ro') as db:
+        shown = {
+            fare_trips.Trip(t.airport, t.out_day, t.back_day)
+            for t in db.rows(Trip, 'select airport, out_day, back_day from fresh_checks')
+        }
+    with sqlite_db.opened(exports.EXPORT, 'ro') as db:
+        listed = db.rows(fare_trips.Listed, fare_trips.LISTED.format(events='events'), (Listing.LISTED,))
+    searched = fare_trips.trips_of(listed, day)
+
+    def of_the_export(_: dt.date) -> fare_trips.Trips:
+        return searched
+
+    monkeypatch.setattr(fare_trips, 'trips', of_the_export)
+    queue = fares.queue(history=history)
+    sold = [q for q in queue if (q.trip.back - day).days <= fares.SELLS_DAYS]
+    # a trip leaving today is linked to and no longer searched
+    linked_to = {fare_trips.Trip(t.airport, t.out_day, t.back_day) for t in trips if t.out_day > day}
+    assert {q.trip for q in queue} == linked_to
+    assert len(shown) > len(ages)
+    assert {q.trip for q in sold if q.due} == {q.trip for q in sold} - shown
 
 
 def test_no_fare_is_published_while_flight_prices_are_off(site_db: Path) -> None:

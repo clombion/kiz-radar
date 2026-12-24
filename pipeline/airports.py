@@ -1,7 +1,7 @@
 """The airports a festival can fly to (records.Airport), and the flight a trip to it takes: from home (the airport
 marked home), to an airport within MAX_AIRPORT_KM of its city (pipeline/cities.py; its candidates, the nearest first).
-A fare is searched for the Friday of its weekend (weekend_friday); the site's links to a search of its flights are for
-its stay (stay). The one rule for the site's events and for the weekends fares searches."""
+Its flights are those of its stay (stay): the one rule for the site's links to a search of them and for the trips
+pipeline/fares.py searches."""
 
 import argparse
 import csv
@@ -20,7 +20,6 @@ from pipeline.records import Airport, City, Record, Routed, Way, day_of, today
 
 MAX_AIRPORT_KM = 250
 MOST_MINUTES = 240  # the longest trip by public transport into a city an airport is a gateway with
-FRIDAY, LATEST_START = 4, 3  # a Friday's weekday; a trip leaves on the Friday after a start this many days before
 NOON = dt.time(12)  # a festival that ends before it ends in the night before: its last party, run over
 DAY = dt.timedelta(days=1)
 
@@ -59,9 +58,9 @@ def flown(
     city: City, to: Sequence[Airport], gateways: Sequence[str] | None, near: Sequence[Candidate]
 ) -> list[Candidate]:
     """The airports a festival in city flies to: its decision's gateways (claims.gateways) when it has one, in its
-    order, each with how far it is; else every airport near enough (near), the nearest first. Each is searched for
-    any flight, the first as the festival's nearest, the others less often (fare_weekends); the site lists them in
-    this order, and its search of them all compares them in it."""
+    order, each with how far it is; else every airport near enough (near), the nearest first. Each is searched for any
+    flight, the first as the festival's nearest, the others after every festival's first (pipeline/fares.py); the site
+    lists them in this order, and its search of them all compares them in it."""
     if gateways is None:
         return list(near)
     by_code = {a.code: a for a in to}
@@ -94,12 +93,6 @@ def ground() -> dict[tuple[str, str], Way]:
         for r in Routed.read()
         if r.start == TripStart.TERMINAL and r.found is not None and r.found.minutes <= MOST_MINUTES
     }
-
-
-def weekend_friday(start: dt.date) -> dt.date:
-    """The Friday a Fri→Mon trip would leave on: the event's own Friday, or the next one for a Wed/Thu start."""
-    off = (FRIDAY - start.weekday()) % 7
-    return start + dt.timedelta(days=off if off <= LATEST_START else off - 7)
 
 
 class Stay(NamedTuple):

@@ -1,4 +1,4 @@
-"""When a festival weekend's fare is searched again, what each search keeps, and the fares the site shows."""
+"""When a festival trip's fare is searched again, what each search keeps, and the fares the site shows."""
 
 import datetime as dt
 import json
@@ -10,13 +10,14 @@ from typing import cast
 import pytest
 from pydantic import BaseModel
 
-from pipeline import ROOT, fare_accuracy, fare_store, fare_weekends, fares, google_search, web
+from pipeline import ROOT, fare_accuracy, fare_store, fare_trips, fares, google_search, web
 from pipeline.calls import Declined
 from pipeline.enums import CallCause, FareMode, FareOutcome, FareStanding, FareTicket, FareVendor
+from pipeline.fare_trips import Trip
 from pipeline.records import Offer, Search, digest, now, today
 from tests.fakes import no_wait
 
-FRIDAY = dt.date(2026, 11, 6)  # a festival weekend's
+FRIDAY = dt.date(2026, 11, 6)  # a festival trip's
 PAGES = Path(__file__).parent / 'pages'
 HOME = 'BGO'  # the committed airports' home
 BACKFILL = 'pipeline/fare_jobs.csv@abc123'  # a search kept before the fare history was, read back from
@@ -25,30 +26,17 @@ BACKFILL = 'pipeline/fare_jobs.csv@abc123'  # a search kept before the fare hist
 pytestmark = pytest.mark.usefixtures('home_airports')
 
 
-def test_closer_weekends_are_searched_more_often() -> None:
-    assert [fares.interval(d) for d in (4, 35, 36, 91, 120, 182, 200, 330)] == [7, 7, 14, 14, 28, 28, 42, 42]
-
-
-def test_weekends_google_doesnt_sell_yet_wait() -> None:
-    assert fares.interval(331) is None
-
-
-def test_weekdays_spread_over_the_week() -> None:
-    friday = dt.date(2026, 11, 6)
-    days = [
-        fares.weekday_of(a, friday + dt.timedelta(weeks=w)) for a in ('OSL', 'GLA', 'LIS', 'BCN') for w in range(20)
-    ]
-    assert set(days) == set(range(7))
-    assert max(days.count(d) for d in range(7)) < 25
-
-
 def offer(price: float, ticket: FareTicket = FareTicket.ONE_TICKET, stops: int = 1) -> Offer:
     return Offer(price=price, ticket=ticket, stops_out=stops, stops_back=None, airlines=('KLM',))
 
 
+def trip(airport: str, out: dt.date, nights: int = 3) -> Trip:
+    return Trip(airport, out, out + dt.timedelta(days=nights))
+
+
 def kept(
     airport: str,
-    friday: dt.date,
+    out: dt.date,
     at: dt.datetime,
     outcome: FareOutcome = FareOutcome.OFFERS,
     *,
@@ -57,15 +45,17 @@ def kept(
     vendor: FareVendor = FareVendor.GOOGLE,
     origin: str = HOME,
     asked_with: str | None = None,
+    nights: int = 3,
 ) -> Search:
     """A search of the history."""
     found = (offer(80),) if offers is None and outcome == FareOutcome.OFFERS else offers or ()
     return Search(
-        id=digest(f'{origin} {airport} {friday} {mode} {vendor} {at}'),
+        id=digest(f'{origin} {airport} {out} {nights} {mode} {vendor} {at}'),
         at=at,
         origin=origin,
         airport=airport,
-        depart=friday,
+        depart=out,
+        back=out + dt.timedelta(days=nights),
         mode=mode,
         vendor=vendor,
         outcome=outcome,
@@ -75,9 +65,9 @@ def kept(
     )
 
 
-def copied(airport: str, friday: dt.date, at: dt.datetime) -> Search:
+def copied(airport: str, out: dt.date, at: dt.datetime) -> Search:
     """A no price kept before the fare history was."""
-    return kept(airport, friday, at, FareOutcome.NONE).model_copy(update={'backfill': BACKFILL})
+    return kept(airport, out, at, FareOutcome.NONE).model_copy(update={'backfill': BACKFILL})
 
 
 def resold(google: Search, outcome: FareOutcome = FareOutcome.NONE, *offers: Offer) -> Search:
@@ -92,38 +82,101 @@ def resold(google: Search, outcome: FareOutcome = FareOutcome.NONE, *offers: Off
         vendor=FareVendor.KIWI,
         origin=google.origin,
         asked_with=google.id,
+        nights=(google.back - google.depart).days,
     )
 
 
-def one_weekend(today: dt.date) -> dict[tuple[str, dt.date], bool]:
-    return {('GLA', FRIDAY): True}
-
-
-def first_in_queue(monkeypatch: pytest.MonkeyPatch, history: Sequence[Search], day: dt.date) -> fares.Weekend:
-    monkeypatch.setattr(fare_weekends, 'weekends', one_weekend)
-    return fares.queue(dt.datetime.combine(day, dt.time(6), dt.UTC), history)[0]
-
-
-def test_never_searched_is_due_any_day(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert first_in_queue(monkeypatch, [], dt.date(2026, 10, 26)).due
-
-
-def test_due_again_on_its_own_weekday_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    # GLA on 6 Nov is weekly; searched a week before its weekday in the week of 26 Oct
-    its_day = dt.date(2026, 10, 26) + dt.timedelta(days=fares.weekday_of('GLA', FRIDAY))
-    last = dt.datetime.combine(its_day - dt.timedelta(days=7), dt.time(6), dt.UTC)
-    history = [kept('GLA', FRIDAY, last)]
-
-    def due(day: dt.date) -> bool:
-        return first_in_queue(monkeypatch, history, day).due
-
-    assert due(its_day)
-    assert not due(its_day + dt.timedelta(days=1))  # a day late is not its weekday
-    assert due(its_day + dt.timedelta(days=8))  # past twice the interval: no longer waits for its day
-
-
-# ----- a weekend's standing: what its searches from home say of its fare
+# ----- when a trip is searched again
 AT = dt.datetime(2026, 10, 27, 6, tzinfo=dt.UTC)  # when a fare was found
+LYON = trip('LYS', FRIDAY)
+
+
+def due(history: Sequence[Search], days: int, asked: Trip = LYON) -> bool:
+    """Whether a trip is due this many days of the calendar after AT."""
+    st = fare_trips.standings(history).get(asked, fare_trips.NOT_ASKED)
+    return fares.due(asked, st, AT.date() + dt.timedelta(days=days))
+
+
+def test_a_trip_is_due_once_what_is_known_of_it_is_no_longer_fresh() -> None:
+    assert due([], 0)  # never searched
+    for said in (FareOutcome.OFFERS, FareOutcome.LISTED):
+        found = [kept('LYS', FRIDAY, AT, said)]
+        assert [due(found, d) for d in (0, 1, 14, 15, 30)] == [False, False, False, True, True]
+    none = kept('LYS', FRIDAY, AT, FareOutcome.NONE)
+    assert [due([none, resold(none)], d) for d in (14, 15)] == [False, True]  # no flight is an answer too
+
+
+def test_a_trip_is_of_its_days_so_another_stay_s_search_says_nothing_of_it() -> None:
+    longer = trip('LYS', FRIDAY, nights=4)
+    history = [kept('LYS', FRIDAY, AT, nights=4)]
+    assert (due(history, 1, longer), due(history, 1)) == (False, True)
+    found = fare_trips.current(history, [longer, LYON])
+    assert [found[t].standing.state for t in (longer, LYON)] == [FareStanding.PRICED, FareStanding.NOT_ASKED]
+
+
+def test_a_trip_google_does_not_sell_yet_is_not_due_whatever_its_searches() -> None:
+    """Its flight back is what Google sells last."""
+    out = AT.date() + dt.timedelta(days=fares.SELLS_DAYS - 3)
+    failed = kept('GLA', out, AT - dt.timedelta(days=7), FareOutcome.FAILED)
+    for history in ([], [failed]):
+        assert [due(history, 0, trip('GLA', out, nights)) for nights in (3, 4)] == [True, False]
+
+
+def test_a_trip_whose_latest_searches_taught_nothing_waits_a_doubling_wait_up_to_the_days_a_fare_is_fresh() -> None:
+    def waits(n: int) -> int:
+        """The days after the last of n searches with no answer, a day apart, that the trip is first due."""
+        tried = [kept('LYS', FRIDAY, AT - dt.timedelta(days=i), FareOutcome.FAILED) for i in range(n)]
+        return next(d for d in range(1, 30) if due(tried, d))
+
+    assert [waits(n) for n in (1, 2, 3, 4, 5, 9)] == [1, 2, 4, 8, 14, 14]
+    # what an earlier search said stands while it is fresh, and then the wait since the latest counts
+    priced = kept('LYS', FRIDAY, AT)
+    failed = kept('LYS', FRIDAY, AT + dt.timedelta(days=3), FareOutcome.FAILED)
+    assert [due([priced, failed], d) for d in (4, 14, 15)] == [False, False, True]
+    again = kept('LYS', FRIDAY, AT + dt.timedelta(days=15), FareOutcome.FAILED)
+    assert [due([priced, failed, again], d) for d in (16, 17)] == [False, True]
+    # the wait is in days of the calendar: a search that failed late in a day's run is due in the next day's, earlier
+    late = kept('LYS', FRIDAY, AT.replace(hour=23), FareOutcome.FAILED)
+    assert [due([late], d) for d in (0, 1)] == [False, True]
+
+
+def test_the_nearest_festivals_go_first_each_one_s_first_airport_before_any_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def ahead(days: int) -> dt.date:
+        return AT.date() + dt.timedelta(days=days)
+
+    monkeypatch.setattr(
+        fare_trips,
+        'trips',
+        only(
+            {
+                trip('OPO', ahead(92)): True,
+                trip('ABZ', ahead(10)): False,
+                trip('LIS', ahead(91)): True,
+                trip('GLA', ahead(10), nights=5): True,
+                trip('BCN', ahead(5)): True,
+                trip('PRG', ahead(40)): True,
+                trip('FAO', ahead(92)): False,
+            }
+        ),
+    )
+    fresh = kept('BCN', ahead(5), AT - dt.timedelta(days=14))
+    stale = kept('LIS', ahead(91), AT - dt.timedelta(days=15))
+    failed = kept('PRG', ahead(40), AT - dt.timedelta(days=1), FareOutcome.FAILED)
+    q = fares.queue(AT, [fresh, stale, failed])
+    assert [(w.trip.airport, w.due, w.nearest, w.age, w.tries) for w in q] == [
+        ('GLA', True, True, None, 0),
+        ('PRG', True, True, None, 1),
+        ('LIS', True, True, 15, 0),
+        ('ABZ', True, False, None, 0),  # an extra, sooner than two of them
+        ('OPO', True, True, None, 0),  # further on than airlines have on sale
+        ('FAO', True, False, None, 0),
+        ('BCN', False, True, 14, 0),
+    ]
+
+
+# ----- a trip's standing: what its searches from home say of its fare
 ONE, SPLIT = offer(300), offer(250, FareTicket.SELF_TRANSFER)
 
 
@@ -158,8 +211,8 @@ ONE, SPLIT = offer(300), offer(250, FareTicket.SELF_TRANSFER)
         'failed',
     ],
 )
-@pytest.mark.parametrize('vendor', sorted(fare_weekends.GOOGLE))
-def test_a_search_and_the_reseller_s_asked_with_it_give_their_weekend_s_standing(
+@pytest.mark.parametrize('vendor', sorted(fare_trips.GOOGLE))
+def test_a_search_and_the_reseller_s_asked_with_it_give_their_trip_s_standing(
     google: FareOutcome, kiwi: FareOutcome | tuple[Offer, ...] | None, expected: FareStanding, vendor: FareVendor
 ) -> None:
     """Alike for each reader of Google's: the outbound page kept from before, and the browser's answer."""
@@ -169,26 +222,26 @@ def test_a_search_and_the_reseller_s_asked_with_it_give_their_weekend_s_standing
         if kiwi is None
         else [g, resold(g, FareOutcome.OFFERS, *kiwi) if isinstance(kiwi, tuple) else resold(g, kiwi)]
     )
-    st = fare_weekends.standings(history)[('LYS', FRIDAY)]
+    st = fare_trips.standings(history)[trip('LYS', FRIDAY)]
     assert st.state == expected
     assert st.searched == (None if expected == FareStanding.UNANSWERED else g)  # checked by the search that taught
-    fare = fare_weekends.current(history, {('LYS', FRIDAY): True})[('LYS', FRIDAY)].fare
+    fare = fare_trips.current(history, {trip('LYS', FRIDAY): True})[trip('LYS', FRIDAY)].fare
     assert (fare is not None) == (expected == FareStanding.PRICED)  # a fare exactly when priced
 
 
 def test_google_s_searches_are_its_two_readers_and_no_other_vendor_s() -> None:
-    assert set(FareVendor) - {FareVendor.KIWI} == fare_weekends.GOOGLE
+    assert set(FareVendor) - {FareVendor.KIWI} == fare_trips.GOOGLE
 
 
-@pytest.mark.parametrize('vendor', sorted(fare_weekends.GOOGLE))
+@pytest.mark.parametrize('vendor', sorted(fare_trips.GOOGLE))
 def test_either_reader_s_search_is_google_s_wherever_google_s_searches_are_read(vendor: FareVendor) -> None:
     """From home, the reseller's search asked with it (named, or paired by time when kept before it was named), a
     pair's search, and whether a run got an answer: each reads both readers' searches as Google's."""
     g = kept('GLA', FRIDAY, AT, FareOutcome.NONE, vendor=vendor)
     named, timed = resold(g), resold(g).model_copy(update={'asked_with': None})
-    assert fare_weekends.from_home([named, g]) == [g]
-    assert fare_weekends.resellers([g, named]) == {g.id: named}
-    assert fare_weekends.resellers([g, timed]) == {g.id: timed}
+    assert fare_trips.from_home([named, g]) == [g]
+    assert fare_trips.resellers([g, named]) == {g.id: named}
+    assert fare_trips.resellers([g, timed]) == {g.id: timed}
     assert fare_accuracy.pairable(kept('GLA', FRIDAY, AT, vendor=vendor))
     assert not fare_accuracy.pairable(kept('GLA', FRIDAY, AT, vendor=FareVendor.KIWI))
 
@@ -199,21 +252,21 @@ def test_either_reader_s_search_is_google_s_wherever_google_s_searches_are_read(
     assert failed(kept('GLA', FRIDAY, AT, FareOutcome.FAILED, vendor=vendor), named)
 
 
-def test_an_empty_page_and_the_reseller_s_none_say_no_flight_only_of_a_weekend_airlines_have_on_sale() -> None:
-    """Airlines have their flights on sale SCHEDULED_DAYS ahead: a weekend further on may lack one that will fly."""
+def test_an_empty_page_and_the_reseller_s_none_say_no_flight_only_of_a_trip_airlines_have_on_sale() -> None:
+    """Airlines have their flights on sale SCHEDULED_DAYS ahead: a trip further on may lack one that will fly."""
 
     def taught(days: int) -> FareStanding | None:
         g = kept('NBJ', AT.date() + dt.timedelta(days=days), AT, FareOutcome.NONE)
-        return fare_weekends.taught(fare_weekends.Ask(g, resold(g)))
+        return fare_trips.taught(fare_trips.Ask(g, resold(g)))
 
-    on_sale = fare_weekends.SCHEDULED_DAYS
+    on_sale = fare_trips.SCHEDULED_DAYS
     assert [taught(on_sale), taught(on_sale + 1)] == [FareStanding.NO_FLIGHT, None]
-    # further on, it teaches nothing: an earlier fare stays the weekend's, and a weekend with none is unanswered
+    # further on, it teaches nothing: an earlier fare stays the trip's, and a trip with none is unanswered
     far = AT.date() + dt.timedelta(days=178)
     first, none = kept('NBJ', far, AT - dt.timedelta(days=7)), kept('NBJ', far, AT, FareOutcome.NONE)
-    st = fare_weekends.standings([first, none, resold(none)])[('NBJ', far)]
+    st = fare_trips.standings([first, none, resold(none)])[trip('NBJ', far)]
     assert (st.state, st.searched, st.since) == (FareStanding.PRICED, first, (none,))
-    alone = fare_weekends.standings([none, resold(none)])[('NBJ', far)]
+    alone = fare_trips.standings([none, resold(none)])[trip('NBJ', far)]
     assert (alone.state, alone.since) == (FareStanding.UNANSWERED, (none,))
 
 
@@ -230,43 +283,43 @@ def test_an_empty_page_and_the_reseller_s_none_say_no_flight_only_of_a_weekend_a
 def test_a_search_for_direct_flights_alone_teaches_priced_or_listed_and_never_no_flight(
     google: FareOutcome, kiwi: FareOutcome | tuple[Offer, ...] | None, expected: FareStanding | None
 ) -> None:
-    """The history's searches of an extra for direct flights alone: a flight with stops may fly a weekend that has no
+    """The history's searches of an extra for direct flights alone: a flight with stops may fly a trip that has no
     direct one."""
     g = kept('ABZ', FRIDAY, AT, google, mode=FareMode.DIRECT)
     k = None if kiwi is None else resold(g, FareOutcome.OFFERS, *kiwi) if isinstance(kiwi, tuple) else resold(g, kiwi)
-    assert fare_weekends.taught(fare_weekends.Ask(g, k)) == expected
+    assert fare_trips.taught(fare_trips.Ask(g, k)) == expected
 
 
-def test_a_weekend_never_searched_is_not_asked() -> None:
-    st = fare_weekends.current([], {('LYS', FRIDAY): True})[('LYS', FRIDAY)].standing
+def test_a_trip_never_searched_is_not_asked() -> None:
+    st = fare_trips.current([], {trip('LYS', FRIDAY): True})[trip('LYS', FRIDAY)].standing
     assert (st.state, st.answer, st.since, st.searched) == (FareStanding.NOT_ASKED, None, (), None)
-    assert fare_weekends.standing([]) == fare_weekends.NOT_ASKED
+    assert fare_trips.standing([]) == fare_trips.NOT_ASKED
 
 
-def test_a_weekend_stands_at_its_latest_search_that_taught_one_with_those_since_that_taught_nothing() -> None:
+def test_a_trip_stands_at_its_latest_search_that_taught_one_with_those_since_that_taught_nothing() -> None:
     first = kept('LYS', FRIDAY, AT)
     empty = kept('LYS', FRIDAY, AT + dt.timedelta(days=1), FareOutcome.NONE)
     failed = kept('LYS', FRIDAY, AT + dt.timedelta(days=2), FareOutcome.FAILED)
     history = [first, empty, resold(empty, FareOutcome.FAILED), failed]
-    st = fare_weekends.standings(history)[('LYS', FRIDAY)]
+    st = fare_trips.standings(history)[trip('LYS', FRIDAY)]
     assert (st.state, st.since, st.searched) == (FareStanding.PRICED, (empty, failed), first)
     # an empty page with the reseller's none says no flight, and so it stands
     none = kept('LYS', FRIDAY, AT + dt.timedelta(days=3), FareOutcome.NONE)
-    later = fare_weekends.standings([*history, none, resold(none)])[('LYS', FRIDAY)]
+    later = fare_trips.standings([*history, none, resold(none)])[trip('LYS', FRIDAY)]
     assert (later.state, later.since) == (FareStanding.NO_FLIGHT, ())
-    fare = fare_weekends.current([*history, none, resold(none)], {('LYS', FRIDAY): True})[('LYS', FRIDAY)].fare
+    fare = fare_trips.current([*history, none, resold(none)], {trip('LYS', FRIDAY): True})[trip('LYS', FRIDAY)].fare
     assert fare is None  # its fare is that of the search it stands at
-    # searched from another city, it is no search of this weekend; for direct flights alone, one with none teaches
+    # searched from another city, it is no search of this trip; for direct flights alone, one with none teaches
     # nothing, and one with a fare prices it
     oslo = kept('LYS', FRIDAY, AT + dt.timedelta(days=4), origin='OSL')
-    assert fare_weekends.standings([*history, oslo])[('LYS', FRIDAY)] == st
+    assert fare_trips.standings([*history, oslo])[trip('LYS', FRIDAY)] == st
     direct = kept('LYS', FRIDAY, AT + dt.timedelta(days=4), FareOutcome.NONE, mode=FareMode.DIRECT)
-    known = fare_weekends.standings([*history, direct, resold(direct)])[('LYS', FRIDAY)]
+    known = fare_trips.standings([*history, direct, resold(direct)])[trip('LYS', FRIDAY)]
     assert (known.state, known.since, known.searched) == (FareStanding.PRICED, (empty, failed, direct), first)
-    alone = fare_weekends.standings([direct, resold(direct)])[('LYS', FRIDAY)]
+    alone = fare_trips.standings([direct, resold(direct)])[trip('LYS', FRIDAY)]
     assert (alone.state, alone.since, alone.searched) == (FareStanding.UNANSWERED, (direct,), None)
     flown = kept('LYS', FRIDAY, AT + dt.timedelta(days=5), offers=(offer(120, stops=0),), mode=FareMode.DIRECT)
-    lyon = fare_weekends.current([direct, resold(direct), flown], {('LYS', FRIDAY): False})[('LYS', FRIDAY)]
+    lyon = fare_trips.current([direct, resold(direct), flown], {trip('LYS', FRIDAY): False})[trip('LYS', FRIDAY)]
     assert (lyon.standing.state, lyon.fare and lyon.fare.offer.price) == (FareStanding.PRICED, 120)
 
 
@@ -274,7 +327,7 @@ def test_an_empty_page_takes_the_reseller_s_fare_on_one_ticket_asked_with_it() -
     """Bergen to Lyon, 18 to 21 December: Google's page, as read, listed no flight; a browser was shown flights."""
     empty = kept('LYS', FRIDAY, AT, FareOutcome.NONE).model_copy(update={'nearby': 8})
     history = [empty, resold(empty, FareOutcome.OFFERS, offer(333), offer(290, FareTicket.SELF_TRANSFER))]
-    lyon = fare_weekends.current(history, {('LYS', FRIDAY): True})[('LYS', FRIDAY)]
+    lyon = fare_trips.current(history, {trip('LYS', FRIDAY): True})[trip('LYS', FRIDAY)]
     assert lyon.fare is not None
     assert lyon.transfer is not None
     assert (lyon.standing.state, lyon.fare.offer.price, lyon.fare.search.vendor) == (
@@ -285,101 +338,8 @@ def test_an_empty_page_takes_the_reseller_s_fare_on_one_ticket_asked_with_it() -
     assert lyon.transfer.offer.price == 290
 
 
-# ----- when a weekend is searched again
-def test_a_weekend_whose_latest_searches_taught_nothing_waits_a_doubling_wait_up_to_its_interval(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    day = dt.date(2026, 10, 26)  # GLA on 6 Nov is weekly
-
-    def tried(n: int, answered: bool) -> list[Search]:
-        """n searches with no answer, a day apart, the last the day before day; one that answered a week before."""
-        before = [kept('GLA', FRIDAY, dt.datetime.combine(day - dt.timedelta(days=8), dt.time(6), dt.UTC))]
-        return [
-            *(before if answered else []),
-            *(
-                kept(
-                    'GLA',
-                    FRIDAY,
-                    dt.datetime.combine(day - dt.timedelta(days=n - i), dt.time(6), dt.UTC),
-                    FareOutcome.FAILED,
-                )
-                for i in range(n)
-            ),
-        ]
-
-    def waits(n: int, *, answered: bool = False) -> int:
-        """The days after its latest search the weekend is first due."""
-        history = tried(n, answered)
-        last = history[-1].at.date()
-        w = next(d for d in range(1, 30) if first_in_queue(monkeypatch, history, last + dt.timedelta(days=d)).due)
-        assert first_in_queue(monkeypatch, history, last + dt.timedelta(days=w)).again
-        return w
-
-    assert [waits(n) for n in (1, 2, 3, 4, 5, 9)] == [1, 2, 4, 7, 7, 7]  # doubling, at most its interval: weekly
-    assert [waits(n, answered=True) for n in (1, 2, 3)] == [1, 2, 4]  # since its latest answer
-    assert fares.backoff(3, 28) == 4
-    # the wait is in days of the calendar: a search that failed late in a day's run is due in the next day's, earlier
-    late = kept('GLA', FRIDAY, dt.datetime.combine(day, dt.time(7, 10), dt.UTC), FareOutcome.FAILED)
-    next_run = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(5, 41), dt.UTC)
-    assert fares.queue(next_run, [late])[0].due
-    assert not fares.queue(next_run - dt.timedelta(days=1), [late])[0].due  # not the same day
-    # an answer ends the wait: due on its interval again, on its weekday
-    its_day = day + dt.timedelta(days=fares.weekday_of('GLA', FRIDAY))
-    answer = kept('GLA', FRIDAY, dt.datetime.combine(its_day - dt.timedelta(days=7), dt.time(6), dt.UTC))
-    failures = [s.model_copy(update={'at': s.at - dt.timedelta(days=10)}) for s in tried(3, answered=False)]
-    w = first_in_queue(monkeypatch, [*failures, answer], its_day)
-    assert (w.due, w.again, w.tries) == (True, False, 0)
-    assert not first_in_queue(monkeypatch, [*failures, answer], its_day + dt.timedelta(days=1)).due
-
-
-def test_a_weekend_google_does_not_sell_yet_is_not_due_whatever_its_searches(monkeypatch: pytest.MonkeyPatch) -> None:
-    far = dt.date(2026, 10, 27) + dt.timedelta(days=fares.SELLS_DAYS + 10)
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('GLA', far): True}))
-    failed = kept('GLA', far, dt.datetime(2026, 10, 20, 6, tzinfo=dt.UTC), FareOutcome.FAILED)
-    for history in ([], [failed]):
-        assert not fares.queue(dt.datetime(2026, 10, 27, 6, tzinfo=dt.UTC), history)[0].due
-
-
-def test_the_nearest_airports_weekends_go_first_due_on_their_interval_then_after_their_wait_then_the_extras(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    day = dt.date(2026, 10, 26) + dt.timedelta(days=fares.weekday_of('GLA', FRIDAY))  # GLA's weekday
-    assert fares.weekday_of('BCN', FRIDAY) != day.weekday()
-    at = dt.datetime.combine(day, dt.time(6), dt.UTC)
-    history = [
-        kept('GLA', FRIDAY, at - dt.timedelta(days=7)),  # due on its weekday
-        kept('BCN', FRIDAY, at - dt.timedelta(days=13)),  # the more overdue, not by twice its interval
-        kept('BCN', FRIDAY, at - dt.timedelta(days=1), FareOutcome.FAILED),  # due after its wait
-        copied('OPO', FRIDAY, at - dt.timedelta(days=1)),  # a no price kept before the history: due after its wait
-        kept('PIK', FRIDAY, at - dt.timedelta(days=1), FareOutcome.FAILED),  # an extra due after its wait
-    ]
-    monkeypatch.setattr(
-        fare_weekends,
-        'weekends',
-        only(
-            {
-                ('BCN', FRIDAY): True,
-                ('GLA', FRIDAY): True,
-                ('OPO', FRIDAY): True,
-                ('ABZ', FRIDAY): False,
-                ('PIK', FRIDAY): False,
-                ('LIS', FRIDAY): True,
-            }
-        ),
-    )
-    q = fares.queue(at, history)
-    assert [(w.airport, w.due, w.again, w.nearest) for w in q] == [
-        ('LIS', True, False, True),  # never searched
-        ('GLA', True, False, True),
-        ('OPO', True, True, True),
-        ('BCN', True, True, True),
-        ('ABZ', True, False, False),  # an extra, never searched
-        ('PIK', True, True, False),
-    ]
-    assert [(w.airport, w.age, w.tries) for w in q[2:4]] == [('OPO', None, 1), ('BCN', 13, 1)]
-
-
 SOON = today() + dt.timedelta(days=10)  # due, weekly, never searched
+SOON_DAYS = f'{SOON} to {SOON + dt.timedelta(days=3)}'  # as the plan says them
 # a search Google gave no answer to, as the run's browser says it (pipeline/google_search.py answered)
 NO_ANSWER = Declined(
     CallCause.TRANSIENT, 'no GetShoppingResults answer within 45 s (HTTP 200): https://www.google.com/travel/flights'
@@ -387,10 +347,10 @@ NO_ANSWER = Declined(
 
 
 @pytest.fixture
-def weekends(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Two festival weekends due, no wait between searches, no pairs (test_pairs sets them), and a reseller with no
+def trips(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Two festival trips due, no wait between searches, no pairs (test_pairs sets them), and a reseller with no
     trip, which keeps the airports it was asked for."""
-    monkeypatch.setattr(fare_weekends, 'weekends', two_weekends)
+    monkeypatch.setattr(fare_trips, 'trips', two_trips)
     monkeypatch.setattr('time.sleep', no_wait)
     monkeypatch.setattr(fares, 'PAIR_SHARE', 0)
     resold: list[str] = []
@@ -403,8 +363,8 @@ def weekends(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return resold
 
 
-def two_weekends(_: dt.date) -> dict[tuple[str, dt.date], bool]:
-    return {('GLA', SOON): True, ('LIS', SOON): True}
+def two_trips(_: dt.date) -> dict[Trip, bool]:
+    return {trip('GLA', SOON): True, trip('LIS', SOON): True}
 
 
 type Google = Callable[[google_search.Reader, fares.Asked], Search | Declined]
@@ -429,22 +389,25 @@ def kept_now() -> list[Search]:
 
 
 def test_a_refresh_keeps_every_search_with_its_offers_in_the_run_s_file(
-    weekends: list[str], monkeypatch: pytest.MonkeyPatch
+    trips: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(fares, 'google', answering({'GLA': (offer(80), offer(95, stops=0)), 'LIS': ()}))
     monkeypatch.setattr('sys.argv', ['fares', 'refresh'])
     fares.main()
-    assert weekends == ['GLA', 'LIS']  # the reseller asked of each weekend Google answered
+    assert trips == ['GLA', 'LIS']  # the reseller asked of each trip Google answered
     found = {s.airport: s for s in kept_now() if s.vendor == FareVendor.GOOGLE_CHROME}
     assert len(fare_store.kept()) == 1  # the run's file
     assert [o.price for o in found['GLA'].offers] == [80, 95]
     assert found['LIS'].outcome == FareOutcome.NONE
-    live = fare_weekends.current(kept_now(), two_weekends(today()))
-    assert {k: c.fare and c.fare.offer.price for k, c in live.items()} == {('GLA', SOON): 80, ('LIS', SOON): None}
+    live = fare_trips.current(kept_now(), two_trips(today()))
+    assert {k: c.fare and c.fare.offer.price for k, c in live.items()} == {
+        trip('GLA', SOON): 80,
+        trip('LIS', SOON): None,
+    }
 
 
 def test_a_search_with_no_answer_is_kept_as_failed_and_named_and_fails_no_run(
-    weekends: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    trips: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     broke = NO_ANSWER
     monkeypatch.setattr(fares, 'google', answering({'GLA': (offer(80),), 'LIS': broke}))
@@ -452,14 +415,14 @@ def test_a_search_with_no_answer_is_kept_as_failed_and_named_and_fails_no_run(
     assert capsys.readouterr().out.splitlines()[-1].startswith('1 searches gave no answer (transient 1): BGO→LIS')
     found = {s.airport: s for s in kept_now() if s.vendor == FareVendor.GOOGLE_CHROME}
     assert (found['LIS'].outcome, found['LIS'].note) == (FareOutcome.FAILED, broke.why)
-    assert weekends == ['GLA']  # the reseller is not asked of a search Google gave no answer to
-    assert [w.airport for w in fares.queue(now() + dt.timedelta(days=1)) if w.due] == ['LIS']  # tried the next run
+    assert trips == ['GLA']  # the reseller is not asked of a search Google gave no answer to
+    assert [w.trip.airport for w in fares.queue(now() + dt.timedelta(days=1)) if w.due] == ['LIS']  # tried the next run
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_a_search_google_gave_no_page_counts_in_no_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     broke = NO_ANSWER
-    monkeypatch.setattr(fare_weekends, 'weekends', five_weekends)
+    monkeypatch.setattr(fare_trips, 'trips', five_trips)
     found = {'AMS': broke, 'BCN': (offer(80),), 'GLA': broke, 'LIS': (offer(90),), 'PRG': (offer(95),)}
     monkeypatch.setattr(fares, 'google', answering(found))
     fares.refresh(budget=3, max_seconds=fares.MAX_SECONDS)
@@ -472,25 +435,25 @@ def test_a_search_google_gave_no_page_counts_in_no_budget(monkeypatch: pytest.Mo
     ]
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_a_run_fails_when_google_gives_no_page_to_any_of_its_searches(monkeypatch: pytest.MonkeyPatch) -> None:
     broke = NO_ANSWER
     monkeypatch.setattr(fares, 'google', answering({'GLA': broke, 'LIS': broke}))
     with pytest.raises(SystemExit, match=r'2 searches gave no answer \(transient 2\)'):
         fares.refresh(budget=5, max_seconds=fares.MAX_SECONDS)  # two in a row, fewer than stop a run
     # a run whose every page is empty fails nothing: each is an answer of Google's server
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('AMS', SOON): True, ('BCN', SOON): True}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip('AMS', SOON): True, trip('BCN', SOON): True}))
     monkeypatch.setattr(fares, 'google', answering({'AMS': (), 'BCN': ()}))
     fares.refresh(budget=5, max_seconds=fares.MAX_SECONDS)
     assert {(s.vendor, s.outcome) for s in kept_now() if s.airport in {'AMS', 'BCN'}} == {
         (FareVendor.GOOGLE_CHROME, FareOutcome.NONE),
         (FareVendor.KIWI, FareOutcome.NONE),
     }
-    monkeypatch.setattr(fare_weekends, 'weekends', only({}))
+    monkeypatch.setattr(fare_trips, 'trips', only({}))
     fares.refresh(budget=5, max_seconds=fares.MAX_SECONDS)  # nor does a run with nothing due
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 @pytest.mark.parametrize(
     ('declined', 'tries'),
     [
@@ -512,7 +475,7 @@ def test_a_run_google_stopped_fails_though_a_search_answered(
     declined: Declined, tries: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     due = ['AMS', 'GLA', 'LIS', 'OSL', 'PRG', 'ROM']  # searched in this order, all never searched
-    monkeypatch.setattr(fare_weekends, 'weekends', only({(a, SOON): True for a in due}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip(a, SOON): True for a in due}))
     asked: list[str] = []
 
     def google(reader: google_search.Reader, a: fares.Asked) -> Search | Declined:
@@ -526,7 +489,7 @@ def test_a_run_google_stopped_fails_though_a_search_answered(
     assert len(set(asked)) < len(due)  # the rest waits
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_the_reseller_is_asked_a_few_seconds_after_google_and_the_next_search_waits_longer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -537,7 +500,7 @@ def test_the_reseller_is_asked_a_few_seconds_after_google_and_the_next_search_wa
     assert waits == [fares.KIWI_PAUSE, fares.PAUSE] * 2
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_a_refused_search_is_tried_once_more_then_the_rest_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     tries: list[str] = []
 
@@ -548,20 +511,20 @@ def test_a_refused_search_is_tried_once_more_then_the_rest_waits(monkeypatch: py
     monkeypatch.setattr(fares, 'google', refused)
     with pytest.raises(SystemExit, match='Google refused the search'):
         fares.refresh(budget=5, max_seconds=fares.MAX_SECONDS)
-    assert len(tries) == 2  # the first weekend, twice; the second waits
+    assert len(tries) == 2  # the first trip, twice; the second waits
     assert [s.outcome for s in kept_now()] == [FareOutcome.FAILED]
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_a_run_stops_after_google_gives_no_answer_to_a_few_searches_in_a_row(monkeypatch: pytest.MonkeyPatch) -> None:
     """A search Google gives no answer to counts in no budget: the run stops after MOST_DECLINED in a row rather than
     asking for its whole queue."""
     due = ['GLA', 'LIS', 'OSL', 'CDG', 'MAD', 'ROM']
 
-    def weekends(_: dt.date) -> fare_weekends.Weekends:
-        return {(a, SOON): True for a in due}
+    def trips(_: dt.date) -> fare_trips.Trips:
+        return {trip(a, SOON): True for a in due}
 
-    monkeypatch.setattr(fare_weekends, 'weekends', weekends)
+    monkeypatch.setattr(fare_trips, 'trips', trips)
     tries: list[str] = []
 
     def blank(reader: google_search.Reader, asked: fares.Asked) -> Declined:
@@ -574,12 +537,12 @@ def test_a_run_stops_after_google_gives_no_answer_to_a_few_searches_in_a_row(mon
     assert len(tries) == fares.MOST_DECLINED < len(due)
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_error_13_stops_no_run_and_ends_no_streak_of_searches_with_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     """Error 13 says Google's server answered: a run whose searches it ends after an answer goes on through its queue,
     and fails nothing."""
     due = ['AMS', 'GLA', 'LIS', 'OSL', 'PRG', 'ROM']
-    monkeypatch.setattr(fare_weekends, 'weekends', only({(a, SOON): True for a in due}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip(a, SOON): True for a in due}))
     error_13 = Declined(CallCause.TRANSIENT, google_search.INTERNAL)
     asked: list[str] = []
 
@@ -592,11 +555,11 @@ def test_error_13_stops_no_run_and_ends_no_streak_of_searches_with_no_answer(mon
     assert asked == ['AMS', *[a for a in due[1:] for _ in range(2)]]  # each of the rest tried twice, none left
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_searches_with_no_answer_between_error_13_make_a_streak(monkeypatch: pytest.MonkeyPatch) -> None:
     """No answer, error 13, no answer, error 13, no answer: three in a row, and the run stops before ROM."""
     due = ['AMS', 'GLA', 'LIS', 'OSL', 'PRG', 'ROM']
-    monkeypatch.setattr(fare_weekends, 'weekends', only({(a, SOON): True for a in due}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip(a, SOON): True for a in due}))
     error_13 = Declined(CallCause.TRANSIENT, google_search.INTERNAL)
     asked: list[str] = []
     answers = answering(
@@ -634,7 +597,7 @@ def test_a_streak_of_searches_with_no_answer(in_a_row: int, declined: Declined |
     assert fares.streaked(in_a_row, declined) == after
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_google_s_error_13_is_tried_once_more_after_the_pause_and_then_kept_as_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -657,7 +620,7 @@ def test_google_s_error_13_is_tried_once_more_after_the_pause_and_then_kept_as_f
     assert google_s == [('GLA', FareOutcome.OFFERS, None), ('LIS', FareOutcome.FAILED, google_search.INTERNAL)]
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 @pytest.mark.parametrize(
     ('third', 'stopped'),
     [(Declined(CallCause.TRANSIENT, google_search.REFUSED), True), (None, False)],
@@ -755,7 +718,7 @@ def test_the_last_search_a_run_starts_ends_within_the_job_s_time(monkeypatch: py
 
     monkeypatch.setattr(fares, 'google', google)
     monkeypatch.setattr(web, 'post', post)
-    found = fares.searched(cast('google_search.Reader', None), fares.Asked(HOME, 'GLA', SOON), resold=True)
+    found = fares.searched(cast('google_search.Reader', None), fares.Asked(HOME, *trip('GLA', SOON)), resold=True)
     assert [s.outcome for s in found.searches] == [FareOutcome.OFFERS, FareOutcome.FAILED]
     assert sum(took) + fares.PAUSE <= fares.WORST_SECONDS
     workflow = (ROOT / '.github' / 'workflows' / 'fares.yml').read_text()
@@ -782,7 +745,7 @@ class KilledError(Exception):
     """A run stopped where it stood (the runner's timeout, a crash)."""
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_a_run_stopped_half_way_keeps_the_searches_it_made(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[str] = []
 
@@ -801,44 +764,44 @@ def test_a_run_stopped_half_way_keeps_the_searches_it_made(monkeypatch: pytest.M
     ]
 
 
-@pytest.mark.usefixtures('weekends')
-def test_the_plan_lists_the_weekends_due(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.usefixtures('trips')
+def test_the_plan_lists_the_trips_due(capsys: pytest.CaptureFixture[str]) -> None:
     fares.plan()
     out = capsys.readouterr().out
-    assert out.startswith('2 of 2 festival weekends due today\n')
-    assert f'GLA {SOON}: 10 days away, every 7 days, never searched' in out
+    assert out.startswith('2 of 2 festival trips due today\n')
+    assert f'GLA {SOON_DAYS}: 10 days away, never searched' in out
 
 
 def test_the_plan_names_an_extra_after_the_nearest(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('ABZ', SOON): False, ('GLA', SOON): True}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip('ABZ', SOON): False, trip('GLA', SOON): True}))
     fares.plan()
     assert capsys.readouterr().out.splitlines()[1:] == [
-        f'GLA {SOON}: 10 days away, every 7 days, never searched',
-        f'ABZ {SOON}: 10 days away, every 14 days, an extra, never searched',
+        f'GLA {SOON_DAYS}: 10 days away, never searched',
+        f'ABZ {SOON_DAYS}: 10 days away, an extra, never searched',
     ]
 
 
-@pytest.mark.usefixtures('weekends')
-def test_the_plan_says_how_many_of_a_weekend_s_latest_searches_taught_nothing(
+@pytest.mark.usefixtures('trips')
+def test_the_plan_says_how_many_of_a_trip_s_latest_searches_taught_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    answered = now() - dt.timedelta(days=4)
+    answered = now() - dt.timedelta(days=20)
     fare_store.write(
         fare_store.run_file(answered),
         [
             kept('LIS', SOON, answered),
-            copied('LIS', SOON, answered + dt.timedelta(days=1)),
-            kept('LIS', SOON, answered + dt.timedelta(days=2), FareOutcome.FAILED),
+            copied('LIS', SOON, answered + dt.timedelta(days=17)),
+            kept('LIS', SOON, answered + dt.timedelta(days=18), FareOutcome.FAILED),
             copied('GLA', SOON, answered + dt.timedelta(days=1)),
         ],
     )
     fares.plan()
     out = capsys.readouterr().out.splitlines()
     assert out[1:] == [
-        f'GLA {SOON}: 10 days away, every 7 days, 1 search that taught nothing, none that taught one',
-        f'LIS {SOON}: 10 days away, every 7 days, taught 4 days ago, 2 searches that taught nothing since',
+        f'GLA {SOON_DAYS}: 10 days away, 1 search that taught nothing, none that taught one',
+        f'LIS {SOON_DAYS}: 10 days away, taught 20 days ago, 2 searches that taught nothing since',
     ]
 
 
@@ -852,11 +815,11 @@ def test_show_lists_the_searches_kept_the_latest_first(capsys: pytest.CaptureFix
         fares.main()
     assert capsys.readouterr().out.splitlines() == [
         '2 searches kept, the latest 1',
-        f'2026-10-28 06:00 google BGO→GLA {FRIDAY} any: none',
+        f'2026-10-28 06:00 google BGO→GLA {FRIDAY} to {FRIDAY + dt.timedelta(days=3)} any: none',
     ]
     fares.show('LIS', HOME, 5)
     assert capsys.readouterr().out.splitlines()[1:] == [
-        f'2026-10-27 06:00 google BGO→LIS {FRIDAY} any: offers',
+        f'2026-10-27 06:00 google BGO→LIS {FRIDAY} to {FRIDAY + dt.timedelta(days=3)} any: offers',
         '    221 EUR, one_ticket, stops 1 out: KLM',
         '    300 EUR, one_ticket, stops 1 out: KLM',
     ]
@@ -867,11 +830,11 @@ type Answer = tuple[google_search.Row, ...] | Declined
 
 
 def answer(monkeypatch: pytest.MonkeyPatch, rows: Answer) -> google_search.Reader:
-    """The run's browser, answering the search for GLA on FRIDAY, back NIGHTS later, with these ways out; asked
+    """The run's browser, answering the search for GLA on FRIDAY, back three days later, with these ways out; asked
     anything else, the test fails."""
 
-    def search(_reader: google_search.Reader, origin: str, airport: str, friday: dt.date, back: dt.date) -> Answer:
-        assert (origin, airport, friday, back) == (HOME, 'GLA', FRIDAY, FRIDAY + dt.timedelta(days=3))
+    def search(_reader: google_search.Reader, origin: str, airport: str, out: dt.date, back: dt.date) -> Answer:
+        assert (origin, airport, out, back) == (HOME, *trip('GLA', FRIDAY))
         return rows
 
     monkeypatch.setattr(google_search.Reader, 'search', search)
@@ -895,7 +858,7 @@ def test_a_search_keeps_each_way_out_priced_as_an_offer_on_one_ticket(
     expected: tuple[FareOutcome, list[tuple[float, int, None]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    found = fares.google(answer(monkeypatch, rows), fares.Asked(HOME, 'GLA', FRIDAY))
+    found = fares.google(answer(monkeypatch, rows), fares.Asked(HOME, *trip('GLA', FRIDAY)))
     assert isinstance(found, Search)
     assert (found.outcome, [(o.price, o.stops_out, o.stops_back) for o in found.offers]) == expected
     assert {o.ticket for o in found.offers} <= {FareTicket.ONE_TICKET}
@@ -904,7 +867,7 @@ def test_a_search_keeps_each_way_out_priced_as_an_offer_on_one_ticket(
 
 def test_a_search_google_gave_no_answer_to_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     refused = Declined(CallCause.TRANSIENT, google_search.REFUSED)
-    assert fares.google(answer(monkeypatch, refused), fares.Asked(HOME, 'GLA', FRIDAY)) == refused
+    assert fares.google(answer(monkeypatch, refused), fares.Asked(HOME, *trip('GLA', FRIDAY))) == refused
 
 
 @pytest.mark.parametrize(
@@ -951,7 +914,7 @@ def test_only_an_empty_outbound_page_of_google_s_prices_nearby_dates(vendor: Far
 
 
 def test_empty_pages_count_in_the_budget_and_not_among_the_searches_in_a_row_with_no_page(
-    weekends: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    trips: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     asked = pairing(monkeypatch)
 
@@ -965,38 +928,38 @@ def test_empty_pages_count_in_the_budget_and_not_among_the_searches_in_a_row_wit
     fares.refresh(budget=6, max_seconds=fares.MAX_SECONDS)  # four from home, two kept for pairs; no search failed
     home = [a.airport for a in asked if a.origin == HOME]
     assert home == ['AMS', 'BCN', 'GLA', 'LIS']  # three with no price in a row, and the run goes on to its budget
-    assert weekends == home  # the reseller asked of each page Google gave
+    assert trips == home  # the reseller asked of each page Google gave
     assert [a.airport for a in asked if a.origin != HOME] == ['LIS']  # a pair is of a page Google priced alone
     assert capsys.readouterr().out.splitlines()[-1] == (
         '4 searches, 2 of them listing no flight, and 1 pairs; '
-        'of 5 festival weekends, 1 priced, 1 listed, 2 no_flight, 0 unanswered, 1 not_asked'
+        'of 5 festival trips, 1 priced, 1 listed, 2 no_flight, 0 unanswered, 1 not_asked'
     )
 
 
-# ----- pairs: a weekend searched from home searched from another city too
-def only(these: fare_weekends.Weekends) -> Callable[[dt.date], fare_weekends.Weekends]:
-    """fare_weekends.weekends, giving these festival weekends whatever the day."""
+# ----- pairs: a trip searched from home searched from another city too
+def only(these: fare_trips.Trips) -> Callable[[dt.date], fare_trips.Trips]:
+    """fare_trips.trips, giving these festival trips whatever the day."""
 
-    def weekends(_: dt.date) -> fare_weekends.Weekends:
+    def trips(_: dt.date) -> fare_trips.Trips:
         return these
 
-    return weekends
+    return trips
 
 
-def five_weekends(_: dt.date) -> dict[tuple[str, dt.date], bool]:
-    """Five festival weekends due, each to its nearest airport."""
-    return {(a, SOON): True for a in ('AMS', 'BCN', 'GLA', 'LIS', 'PRG')}
+def five_trips(_: dt.date) -> dict[Trip, bool]:
+    """Five festival trips due, each to its nearest airport."""
+    return {trip(a, SOON): True for a in ('AMS', 'BCN', 'GLA', 'LIS', 'PRG')}
 
 
 def pairing(monkeypatch: pytest.MonkeyPatch) -> list[fares.Asked]:
-    """Five festival weekends due, a quarter of the budget for pairs; the searches asked of Google, to be kept."""
+    """Five festival trips due, a quarter of the budget for pairs; the searches asked of Google, to be kept."""
     monkeypatch.setattr(fares, 'PAIR_SHARE', 0.25)
-    monkeypatch.setattr(fare_weekends, 'weekends', five_weekends)
+    monkeypatch.setattr(fare_trips, 'trips', five_trips)
     return []
 
 
 def test_pairs_take_a_quarter_of_the_budget_after_the_searches_from_home(
-    weekends: list[str], monkeypatch: pytest.MonkeyPatch
+    trips: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked = pairing(monkeypatch)
     broke = NO_ANSWER
@@ -1004,7 +967,7 @@ def test_pairs_take_a_quarter_of_the_budget_after_the_searches_from_home(
     def google(reader: google_search.Reader, a: fares.Asked) -> Search | Declined:
         asked.append(a)
         if a.airport == 'AMS' and a.origin == HOME:
-            return broke  # a weekend Google gave no answer to from home is paired with nothing
+            return broke  # a trip Google gave no answer to from home is paired with nothing
         return fares.search(a, FareVendor.GOOGLE_CHROME, (offer(100),))
 
     monkeypatch.setattr(fares, 'google', google)
@@ -1012,16 +975,16 @@ def test_pairs_take_a_quarter_of_the_budget_after_the_searches_from_home(
     home = [a for a in asked if a.origin == HOME]
     assert [a.airport for a in home] == ['AMS', 'BCN', 'GLA', 'LIS', 'PRG']  # all there were
     day = now().date()
-    assert asked[len(home) :] == [fares.Asked(fares.pair_origin(a, day), a.airport, a.friday) for a in home[1:3]]
-    assert weekends == ['BCN', 'GLA', 'LIS', 'PRG']  # the reseller asked of home's alone
+    assert asked[len(home) :] == [fares.Asked(fares.pair_origin(a, day), a.airport, a.out, a.back) for a in home[1:3]]
+    assert trips == ['BCN', 'GLA', 'LIS', 'PRG']  # the reseller asked of home's alone
     kept = [s for s in kept_now() if s.origin != HOME]
     assert [(s.airport, s.outcome) for s in kept] == [('BCN', FareOutcome.OFFERS), ('GLA', FareOutcome.OFFERS)]
-    # with fewer searches than weekends due, the pairs' share is kept for them: three answered from home, one pair
+    # with fewer searches than trips due, the pairs' share is kept for them: three answered from home, one pair
     asked.clear()
     monkeypatch.setattr(
-        fare_weekends,
-        'weekends',
-        only({(a, SOON + dt.timedelta(days=7)): True for a in ('MAD', 'NCE', 'OPO', 'MUC')}),
+        fare_trips,
+        'trips',
+        only({trip(a, SOON + dt.timedelta(days=7)): True for a in ('MAD', 'NCE', 'OPO', 'MUC')}),
     )
     monkeypatch.setattr(fares, 'google', answering(dict.fromkeys(('MAD', 'NCE', 'OPO', 'MUC'), (offer(100),))))
     fares.refresh(budget=4, max_seconds=fares.MAX_SECONDS)
@@ -1032,16 +995,16 @@ def test_pairs_take_a_quarter_of_the_budget_after_the_searches_from_home(
         (True, 'NCE'),
         (False, 'MAD'),
     ]
-    searched = fare_weekends.current(kept_now(), five_weekends(day))[('BCN', SOON)].standing.searched
+    searched = fare_trips.current(kept_now(), five_trips(day))[trip('BCN', SOON)].standing.searched
     assert searched is not None
     assert searched.origin == HOME
 
 
 def test_an_extra_airport_and_its_pair_are_searched_for_any_flight(
-    weekends: list[str], monkeypatch: pytest.MonkeyPatch
+    trips: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(fares, 'PAIR_SHARE', 0.25)
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('ABZ', SOON): False}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip('ABZ', SOON): False}))
 
     def address(_origin: str, _airport: str, _out: dt.date, _back: dt.date) -> str:
         return 'https://www.google.com/travel/flights'
@@ -1062,7 +1025,7 @@ def test_an_extra_airport_and_its_pair_are_searched_for_any_flight(
 def test_pairs_are_mostly_from_oslo_and_a_few_from_stavanger_and_trondheim() -> None:
     day = dt.date(2026, 11, 9)
     origins = [
-        fares.pair_origin(fares.Asked(HOME, a, SOON + dt.timedelta(weeks=w)), day)
+        fares.pair_origin(fares.Asked(HOME, *trip(a, SOON + dt.timedelta(weeks=w))), day)
         for a in ('GLA', 'LIS', 'BCN', 'PRG', 'AMS')
         for w in range(20)
     ]
@@ -1070,34 +1033,31 @@ def test_pairs_are_mostly_from_oslo_and_a_few_from_stavanger_and_trondheim() -> 
     assert origins.count('OSL') > origins.count('SVG') + origins.count('TRD')
 
 
-def test_a_weekend_to_the_city_a_pair_would_leave_from_is_not_paired(
-    weekends: list[str], monkeypatch: pytest.MonkeyPatch
+def test_a_trip_to_the_city_a_pair_would_leave_from_is_not_paired(
+    trips: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     day = now().date()
-    friday = next(
+    out = next(
         f
         for f in (SOON + dt.timedelta(weeks=w) for w in range(50))
-        if fares.pair_origin(fares.Asked(HOME, 'OSL', f), day) == 'OSL'
+        if fares.pair_origin(fares.Asked(HOME, *trip('OSL', f)), day) == 'OSL'
     )
     monkeypatch.setattr(fares, 'PAIR_SHARE', 0.25)
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('OSL', friday): True}))
+    monkeypatch.setattr(fare_trips, 'trips', only({trip('OSL', out): True}))
     monkeypatch.setattr(fares, 'google', answering({'OSL': (offer(60),)}))
     fares.refresh(budget=4, max_seconds=fares.MAX_SECONDS)
     assert [s.origin for s in kept_now() if s.vendor == FareVendor.GOOGLE_CHROME] == [HOME]
 
 
 # ----- a festival's other airports
-def three_airports(_: dt.date) -> dict[tuple[str, dt.date], bool]:
-    """Glasgow's weekend: GLA its nearest, PIK and ABZ beside it; and Lisbon's, LIS its nearest."""
-    return {('GLA', SOON): True, ('PIK', SOON): False, ('ABZ', SOON): False, ('LIS', SOON): True}
+def three_airports(_: dt.date) -> dict[Trip, bool]:
+    """Glasgow's trip: GLA its nearest, PIK and ABZ beside it; and Lisbon's, LIS its nearest."""
+    return {trip('GLA', SOON): True, trip('PIK', SOON): False, trip('ABZ', SOON): False, trip('LIS', SOON): True}
 
 
-@pytest.mark.usefixtures('weekends')
-def test_the_other_airports_are_searched_less_often_and_after_every_nearest_due(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert [fares.interval(d, nearest=False) for d in (4, 36, 120, 200, 331)] == [14, 28, 56, 84, None]
-    monkeypatch.setattr(fare_weekends, 'weekends', three_airports)
+@pytest.mark.usefixtures('trips')
+def test_the_other_airports_are_searched_after_every_nearest_due(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fare_trips, 'trips', three_airports)
     asked: list[str] = []
 
     def google(reader: google_search.Reader, a: fares.Asked) -> Search:
@@ -1107,60 +1067,39 @@ def test_the_other_airports_are_searched_less_often_and_after_every_nearest_due(
     monkeypatch.setattr(fares, 'google', google)
     fares.refresh(budget=3, max_seconds=fares.MAX_SECONDS)
     assert asked == ['GLA', 'LIS', 'ABZ']  # the two nearest first, then one extra, within the budget of three
-    known = fare_weekends.standings(kept_now())
+    known = fare_trips.standings(kept_now())
     assert {k: st.state for k, st in known.items()} == dict.fromkeys(
-        [('GLA', SOON), ('LIS', SOON), ('ABZ', SOON)], FareStanding.PRICED
+        [trip('GLA', SOON), trip('LIS', SOON), trip('ABZ', SOON)], FareStanding.PRICED
     )
 
 
-def two_aberdeen_weekends(_: dt.date) -> dict[tuple[str, dt.date], bool]:
-    """Glasgow's weekend and the next: GLA their nearest, ABZ beside it."""
+def two_aberdeen_trips(_: dt.date) -> dict[Trip, bool]:
+    """Glasgow's trip and the next: GLA their nearest, ABZ beside it."""
     nxt = SOON + dt.timedelta(days=7)
-    return {('GLA', SOON): True, ('ABZ', SOON): False, ('GLA', nxt): True, ('ABZ', nxt): False}
-
-
-def test_an_extra_s_weekend_with_no_flight_is_searched_again_on_its_interval_and_its_other_weekends_too(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # 75 days away: every 14 days for a nearest, 28 for an extra, and still so 34 days later, its weekday's latest
-    far = SOON + dt.timedelta(days=65)
-    none = kept('ABZ', far, now(), FareOutcome.NONE)
-    history = [none, resold(none)]
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('ABZ', far): False, ('ABZ', SOON): False}))
-    assert fare_weekends.standings(history)[('ABZ', far)].state == FareStanding.NO_FLIGHT
-
-    def due(days: int) -> dict[dt.date, bool]:
-        return {w.friday: w.due for w in fares.queue(now() + dt.timedelta(days=days), history)}
-
-    assert due(1) == {far: False, SOON: True}  # stood at, as any answer is; its other weekend never searched
-    its_day = next(d for d in range(28, 35) if (now() + dt.timedelta(days=d)).weekday() == fares.weekday_of('ABZ', far))
-    assert (due(its_day - 1)[far], due(its_day)[far]) == (False, True)  # on its weekday once 28 days have passed
-    # an airport that becomes a festival's nearest is searched as the nearest
-    monkeypatch.setattr(fare_weekends, 'weekends', only({('ABZ', far): True}))
-    assert [(w.airport, w.nearest, w.every) for w in fares.queue(now(), history)] == [('ABZ', True, 14)]
+    return {trip('GLA', SOON): True, trip('ABZ', SOON): False, trip('GLA', nxt): True, trip('ABZ', nxt): False}
 
 
 def test_an_extra_s_search_for_direct_flights_alone_that_found_none_is_a_try_and_its_fare_stays(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A weekend the history searched for direct flights alone: one with none taught nothing, so it is due after its
-    wait, after the nearest, and an earlier fare stays the card's."""
+    """A trip the history searched for direct flights alone: one with none taught nothing, so the earlier fare stays the
+    card's, and as that is no longer fresh the trip is due after its wait."""
     earlier = kept('ABZ', SOON, now() - dt.timedelta(days=20), offers=(offer(240),))
     direct = kept('ABZ', SOON, now() - dt.timedelta(days=1), FareOutcome.NONE, mode=FareMode.DIRECT)
     history = [earlier, direct, resold(direct)]
-    monkeypatch.setattr(fare_weekends, 'weekends', two_aberdeen_weekends)
-    abz = fare_weekends.current(history, two_aberdeen_weekends(today()))[('ABZ', SOON)]
+    monkeypatch.setattr(fare_trips, 'trips', two_aberdeen_trips)
+    abz = fare_trips.current(history, two_aberdeen_trips(today()))[trip('ABZ', SOON)]
     assert (abz.standing.state, abz.standing.since, abz.fare and abz.fare.offer.price) == (
         FareStanding.PRICED,
         (direct,),
         240,
     )
     q = fares.queue(now(), history)
-    assert [(w.airport, w.due, w.again) for w in q if w.due] == [
-        ('GLA', True, False),
-        ('GLA', True, False),
-        ('ABZ', True, False),  # its other weekend, never searched
-        ('ABZ', True, True),
+    assert [(w.trip.airport, w.age, w.tries) for w in q if w.due] == [
+        ('GLA', None, 0),
+        ('GLA', None, 0),
+        ('ABZ', 20, 1),
+        ('ABZ', None, 0),  # its other trip, never searched
     ]
 
 
@@ -1240,8 +1179,8 @@ def test_a_reseller_s_trip_that_cannot_be_read_is_left_out_and_the_others_kept()
     assert [(o.price, o.airlines) for o in found] == [(140.0, ('SAS', 'SAS')), (90.0, ('Wizz', 'easyJet'))]
 
 
-@pytest.mark.usefixtures('weekends')
-def test_a_reseller_is_asked_each_weekend_the_same_and_priced_where_google_lists_no_price(
+@pytest.mark.usefixtures('trips')
+def test_a_reseller_is_asked_each_trip_the_same_and_priced_where_google_lists_no_price(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: list[dict[str, object]] = []
@@ -1251,12 +1190,12 @@ def test_a_reseller_is_asked_each_weekend_the_same_and_priced_where_google_lists
         sent.append(Sent.model_validate_json(body).params.arguments)
         return resold_answer((438, 0, ('Widerøe', 'Widerøe'))).encode()
 
-    monkeypatch.setattr(fare_weekends, 'weekends', three_airports)
+    monkeypatch.setattr(fare_trips, 'trips', three_airports)
     monkeypatch.setattr(fares, 'google', answering({'GLA': (), 'LIS': (), 'PIK': (), 'ABZ': 'listed'}))
     monkeypatch.setattr(web, 'post', post)
     fares.refresh(budget=9, max_seconds=fares.MAX_SECONDS)
-    # the reseller asked of each weekend searched, the same, an extra's too: any flight, Friday to Monday
-    monday = SOON + dt.timedelta(days=fare_weekends.NIGHTS)
+    # the reseller asked of each trip searched, the same, an extra's too: any flight, Friday to Monday
+    monday = SOON + dt.timedelta(days=3)
     assert sent == [
         {
             'flyFrom': HOME,
@@ -1268,8 +1207,8 @@ def test_a_reseller_is_asked_each_weekend_the_same_and_priced_where_google_lists
         }
         for airport in ('GLA', 'LIS', 'ABZ', 'PIK')
     ]
-    live = fare_weekends.current(kept_now(), three_airports(today()))
-    abz = live[('ABZ', SOON)]
+    live = fare_trips.current(kept_now(), three_airports(today()))
+    abz = live[trip('ABZ', SOON)]
     assert abz.fare is not None
     assert (abz.fare.offer.price, abz.fare.search.vendor, abz.fare.offer.airlines) == (
         438,
@@ -1279,7 +1218,7 @@ def test_a_reseller_is_asked_each_weekend_the_same_and_priced_where_google_lists
     assert abz.standing.state == FareStanding.PRICED
 
 
-@pytest.mark.usefixtures('weekends')
+@pytest.mark.usefixtures('trips')
 def test_a_reseller_that_fails_is_kept_as_failed_and_the_run_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     def down(address: web.Https, body: bytes, headers: Mapping[str, str]) -> Declined:
         return Declined(CallCause.TRANSIENT, 'mcp.kiwi.com: HTTP 503')
@@ -1291,11 +1230,11 @@ def test_a_reseller_that_fails_is_kept_as_failed_and_the_run_goes_on(monkeypatch
     assert [(s.airport, s.outcome, s.note) for s in kiwi] == [
         (a, FareOutcome.FAILED, 'mcp.kiwi.com: HTTP 503') for a in ('GLA', 'LIS')
     ]
-    assert fare_weekends.current(kept_now(), two_weekends(today()))[('GLA', SOON)].fare is None
+    assert fare_trips.current(kept_now(), two_trips(today()))[trip('GLA', SOON)].fare is None
 
 
 # ----- the fares the site shows
-def test_the_card_s_fare_is_the_cheapest_on_one_ticket_of_the_weekend_s_latest_search() -> None:
+def test_the_card_s_fare_is_the_cheapest_on_one_ticket_of_the_trip_s_latest_search() -> None:
     later = AT + dt.timedelta(days=7)
     history = [
         kept('LIS', FRIDAY, AT, offers=(offer(100),)),
@@ -1306,11 +1245,12 @@ def test_the_card_s_fare_is_the_cheapest_on_one_ticket_of_the_weekend_s_latest_s
         kept('PRG', FRIDAY, AT, offers=(offer(95),)),
         kept('PRG', FRIDAY, later, FareOutcome.NONE),  # an empty page alone: the price stays
         kept('OSL', FRIDAY, later, FareOutcome.FAILED),
-        kept('BCN', FRIDAY, AT, offers=(offer(70),)),  # a weekend no festival has any more
+        kept('BCN', FRIDAY, AT, offers=(offer(70),)),  # a trip no festival has any more
         kept('LIS', FRIDAY, later + dt.timedelta(hours=1), origin='OSL', offers=(offer(60),)),  # not from home
     ]
-    live = fare_weekends.current(
-        history, dict.fromkeys([('LIS', FRIDAY), ('GLA', FRIDAY), ('PRG', FRIDAY), ('OSL', FRIDAY)], True)
+    live = fare_trips.current(
+        history,
+        dict.fromkeys([trip('LIS', FRIDAY), trip('GLA', FRIDAY), trip('PRG', FRIDAY), trip('OSL', FRIDAY)], True),
     )
     assert {k[0]: c.fare and c.fare.offer.price for k, c in live.items()} == {
         'LIS': 150,
@@ -1324,7 +1264,7 @@ def test_the_flights_add_a_reseller_s_self_transfer_only_when_it_is_cheaper_than
     def with_resold(google: tuple[Offer, ...], trips: tuple[Offer, ...]) -> float | None:
         g = kept('LIS', FRIDAY, AT, offers=google or None, outcome=FareOutcome.OFFERS if google else FareOutcome.NONE)
         history = [g, resold(g, FareOutcome.OFFERS, *trips)]
-        t = fare_weekends.current(history, {('LIS', FRIDAY): True})[('LIS', FRIDAY)].transfer
+        t = fare_trips.current(history, {trip('LIS', FRIDAY): True})[trip('LIS', FRIDAY)].transfer
         return t and t.offer.price
 
     split = (offer(300, FareTicket.SELF_TRANSFER), offer(180, FareTicket.SELF_TRANSFER), offer(150))
@@ -1339,11 +1279,11 @@ def test_a_reseller_s_fare_is_taken_only_with_the_google_search_it_was_asked_wit
     later = AT + dt.timedelta(days=7)
     g = kept('ABZ', FRIDAY, AT, FareOutcome.LISTED, mode=FareMode.DIRECT)
     history = [g, resold(g, FareOutcome.OFFERS, offer(438), offer(300, FareTicket.SELF_TRANSFER))]
-    found = fare_weekends.current(history, {('ABZ', FRIDAY): False})[('ABZ', FRIDAY)]
+    found = fare_trips.current(history, {trip('ABZ', FRIDAY): False})[trip('ABZ', FRIDAY)]
     assert found.fare is not None
     assert found.fare.offer.price == 438  # on one ticket
     newer = [*history, kept('ABZ', FRIDAY, later, FareOutcome.LISTED, mode=FareMode.DIRECT)]
-    found = fare_weekends.current(newer, {('ABZ', FRIDAY): False})[('ABZ', FRIDAY)]
+    found = fare_trips.current(newer, {trip('ABZ', FRIDAY): False})[trip('ABZ', FRIDAY)]
     assert (found.standing.state, found.fare) == (FareStanding.LISTED, None)  # the reseller's asked with the older
 
 
@@ -1351,13 +1291,13 @@ def test_a_reseller_s_search_is_paired_with_the_search_it_names_else_by_time() -
     later = AT + dt.timedelta(minutes=1)
     first, second = kept('ABZ', FRIDAY, AT, FareOutcome.LISTED), kept('ABZ', FRIDAY, later, FareOutcome.LISTED)
     named = kept('ABZ', FRIDAY, later, vendor=FareVendor.KIWI, asked_with=first.id)
-    assert fare_weekends.resellers([first, second, named]) == {first.id: named}  # not the latest before it
+    assert fare_trips.resellers([first, second, named]) == {first.id: named}  # not the latest before it
     # one kept before a reseller's search named its: Google's made last before it, from and to the same, alike
     timed = kept('ABZ', FRIDAY, later + dt.timedelta(seconds=3), vendor=FareVendor.KIWI)
     other = kept('ABZ', FRIDAY, later, FareOutcome.LISTED, mode=FareMode.DIRECT)
     elsewhere = kept('ABZ', FRIDAY, later, FareOutcome.LISTED, origin='OSL')
-    assert fare_weekends.resellers([first, second, other, elsewhere, timed]) == {second.id: timed}
-    assert fare_weekends.resellers([timed, second.model_copy(update={'at': timed.at + dt.timedelta(seconds=1)})]) == {}
+    assert fare_trips.resellers([first, second, other, elsewhere, timed]) == {second.id: timed}
+    assert fare_trips.resellers([timed, second.model_copy(update={'at': timed.at + dt.timedelta(seconds=1)})]) == {}
 
 
 def test_only_a_reseller_s_search_is_asked_with_another(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1369,7 +1309,7 @@ def test_only_a_reseller_s_search_is_asked_with_another(monkeypatch: pytest.Monk
         return resold_answer().encode()
 
     monkeypatch.setattr(web, 'post', post)
-    resold = fares.kiwi(fares.Asked(HOME, 'ABZ', FRIDAY), google)
+    resold = fares.kiwi(fares.Asked(HOME, *trip('ABZ', FRIDAY)), google)
     assert (resold.vendor, resold.asked_with) == (FareVendor.KIWI, google.id)
     with pytest.raises(ValueError, match='asked_with'):  # checked as the search is made
-        _ = fares.kiwi(fares.Asked(HOME, 'ABZ', FRIDAY), google.model_copy(update={'id': 'no hash'}))
+        _ = fares.kiwi(fares.Asked(HOME, *trip('ABZ', FRIDAY)), google.model_copy(update={'id': 'no hash'}))

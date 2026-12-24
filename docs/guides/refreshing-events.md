@@ -10,7 +10,7 @@ when to start one by hand, and how to run the same steps locally. Why an answer 
 | -- | -- | -- |
 | **Refresh events** | the 3rd of each month, or by hand | scrapes kizomba-world, reads the ticket pages, asks Claude what is due, loads the answers, resolves the artists, asks the merge review, asks for a repair of each ticket site's broken recipe, commits; then starts **Refresh places and rates** |
 | **Refresh places and rates** | after Refresh events, or by hand | checks every state in the data (`mise run audit`), geocodes new cities and adds them to `pipeline/cities.csv`, refreshes the exchange rates and the merge suggestions, commits; then starts **Publish site** |
-| **Refresh fares** | by hand: Google turns away searches from GitHub's runners | searches the festival weekends due, commits the searches (`pipeline/fare_offers/`), which the site shows none of while flight prices are off (`pipeline/site.toml`); then starts **Publish site** |
+| **Refresh fares** | by hand: Google turns away searches from GitHub's runners | searches the festival trips due, commits the searches (`pipeline/fare_offers/`), which the site shows none of while flight prices are off (`pipeline/site.toml`); then starts **Publish site** |
 | **Publish site** | every push to `main`, and after the above | audits the data, builds the site and its database, publishes |
 | **Actions up to date** | monthly | fails naming each action pin with a release at least two weeks old it isn't on |
 | **Tests** | every push | `mise run check` |
@@ -118,54 +118,52 @@ failed, and run what the commit job runs (`mise run load`, `mise run resolve`) b
 
 ## Fares
 
-Only festival weekends are searched: the Friday-to-Monday return from home to each upcoming festival's airports, one
-search per airport and weekend. A search loads Google Flights' search page in a headless Chromium (Patchright's full
-Chromium, which `fares.yml` installs without its headless shell), one browser a run (`pipeline/google_search.py`), and
-reads the answer the page's scripts receive (its `GetShoppingResults` call, which Google serves only to a request the
-page itself signs) through fli, at the commit `pyproject.toml`'s `fares` group pins: each way out is priced as the
-cheapest return that leaves by it ("From N euros round trip total"), with its stops on the way out; the ways back are
-not read, so the stops kept are the way out's. The page a plain request gets lists no flight for most weekends the
-browser finds priced, so the browser is the one reader; the history's searches of it are kept as `google_chrome`'s, and
-its `google` rows are the outbound page's that a plain request got, read before (with fli's private call that read that
-page alone). Every search is kept, with every offer it saw, in the fare history: a Parquet file per run in
-`pipeline/fare_offers/`, never written again once the run is over (`mise run fares -- show` lists them, the latest
-first). What a festival weekend's searches from home say of its fare is its standing (below), which the queue reads; a
-weekend's fare is the cheapest offer on one ticket of the search its standing is of. Home is the airport marked `home`
-in `pipeline/airports.csv`; a festival's airports are its city's decided ones, the first its nearest
-([The airports a city flies to](city-airports.md)), else every one within 250 km of its city. Every weekend is searched
-for any flight. Its nearest is searched on the intervals below; the others (extras) half as often (`EXTRA_SLOWER`), and
-only after every nearest airport's weekend due that day, within the run's searches. Each weekend Google answered is
-asked of a reseller too, three seconds later and the same: Kiwi.com's flight search, open to all, no key. Its search
-keeps the id of Google's it was asked with (`asked_with`); one kept before it did is paired by time, with Google's made
-last before it from and to the same airports for the same Friday and flights. Each of its trips is kept with its stops
-each way, the airlines flying it and the tickets it is booked on: a way out or back whose flights are in more than one
-of Kiwi's fare components (the part of each flight's id before its last `_`) is a self-transfer, on separate tickets.
-The weekend's Flights add its cheapest self-transfer when it is cheaper than the fare, or there is none ("self-transfer,
-separate tickets · reseller's price"); it is never the card's. Google lists some direct flights with no price:
-Widerøe's, to anyone searching from outside Norway, as GitHub's runners are. For those, and for a page that lists no
-flight, the card takes the reseller's cheapest on one ticket, and says it is a reseller's price, likely cheaper from the
-airlines. A reseller that fails is kept as failed, and fails no run; a trip of its answer that cannot be read (an id
-whose parts cannot be matched to its flights) is left out, and the answer's other trips kept. The fares kept before the
-history was (every version of `fares.csv`, `fare_jobs.csv` and the older `docs/data/fares.csv` on main) are in it too,
-each search tagged with the file and commit it comes from (`backfill`); their stops are known only when there were none.
-A "no price" among them was asked of no reseller (and there also meant a timeout, an answer that could not be read or a
-sweep that failed), so, as for any search of Google's listing no flight with no reseller's answer, it says nothing of
-its weekend.
+Only festival trips are searched: the return from home to each upcoming festival's airports, out on its first day and
+back the day after its last (the days the site's links open), one search per airport and stay however many festivals
+share it. A search loads Google Flights' search page in a headless Chromium (Patchright's full Chromium, which
+`fares.yml` installs without its headless shell), one browser a run (`pipeline/google_search.py`), and reads the answer
+the page's scripts receive (its `GetShoppingResults` call, which Google serves only to a request the page itself signs)
+through fli, at the commit `pyproject.toml`'s `fares` group pins: each way out is priced as the cheapest return that
+leaves by it ("From N euros round trip total"), with its stops on the way out; the ways back are not read, so the stops
+kept are the way out's. The page a plain request gets lists no flight for most trips the browser finds priced, so the
+browser is the one reader; the history's searches of it are kept as `google_chrome`'s, and its `google` rows are the
+outbound page's that a plain request got, read before (with fli's private call that read that page alone). Every search
+is kept, with every offer it saw, in the fare history: a Parquet file per run in `pipeline/fare_offers/`, never written
+again once the run is over (`mise run fares -- show` lists them, the latest first). What a festival trip's searches from
+home say of its fare is its standing (below), which the queue reads; a trip's fare is the cheapest offer on one ticket
+of the search its standing is of. Home is the airport marked `home` in `pipeline/airports.csv`; a festival's airports
+are its city's decided ones, the first its nearest ([The airports a city flies to](city-airports.md)), else every one
+within 250 km of its city. Every trip is searched for any flight. A festival's other airports (extras) are searched
+after every festival's nearest, as below. Each trip Google answered is asked of a reseller too, three seconds later and
+the same: Kiwi.com's flight search, open to all, no key. Its search keeps the id of Google's it was asked with
+(`asked_with`); one kept before it did is paired by time, with Google's made last before it from and to the same
+airports for the same days and flights. Each of its trips is kept with its stops each way, the airlines flying it and
+the tickets it is booked on: a way out or back whose flights are in more than one of Kiwi's fare components (the part of
+each flight's id before its last `_`) is a self-transfer, on separate tickets. The trip's Flights add its cheapest
+self-transfer when it is cheaper than the fare, or there is none ("self-transfer, separate tickets · reseller's price");
+it is never the card's. Google lists some direct flights with no price: Widerøe's, to anyone searching from outside
+Norway, as GitHub's runners are. For those, and for a page that lists no flight, the card takes the reseller's cheapest
+on one ticket, and says it is a reseller's price, likely cheaper from the airlines. A reseller that fails is kept as
+failed, and fails no run; a trip of its answer that cannot be read (an id whose parts cannot be matched to its flights)
+is left out, and the answer's other trips kept. The fares kept before the history was (every version of `fares.csv`,
+`fare_jobs.csv` and the older `docs/data/fares.csv` on main) are in it too, each search tagged with the file and commit
+it comes from (`backfill`); their stops are known only when there were none. A "no price" among them was asked of no
+reseller (and there also meant a timeout, an answer that could not be read or a sweep that failed), so, as for any
+search of Google's listing no flight with no reseller's answer, it says nothing of its trip.
 
-A weekend's standing (`fare_weekends.standing`, the `fare_standing` states of the
-[States table](../reference/states.md)) is that of its latest search from home that says one of these, with the
-reseller's search asked with it:
+A trip's standing (`fare_trips.standing`, the `fare_standing` states of the [States table](../reference/states.md)) is
+that of its latest search from home that says one of these, with the reseller's search asked with it:
 
 - `priced`: Google priced a way out, or, where it priced none, the reseller found a trip on one ticket;
 - `listed`: Google listed flights with no price, or listed none and the reseller found self-transfers alone;
-- `no_flight`: Google's page listed no flight, and the reseller found none, for a weekend within 91 days of the search
-  (`SCHEDULED_DAYS`): airlines have their flights on sale that far ahead, and a weekend further on may lack a flight
-  that will fly.
+- `no_flight`: Google's page listed no flight, and the reseller found none, for a trip within 91 days of the search
+  (`SCHEDULED_DAYS`): airlines have their flights on sale that far ahead, and a trip further on may lack a flight that
+  will fly.
 
 A search that says none of them teaches nothing: it failed, or Google's page listed no flight and the reseller failed,
-was not asked, or found none for a weekend further ahead than that. The history keeps searches for direct flights alone,
+was not asked, or found none for a trip further ahead than that. The history keeps searches for direct flights alone,
 made when an extra was searched so: one teaches `priced` or `listed` as any search does, and no flight never, as a
-flight with stops may fly that weekend. A weekend searched whose searches all taught nothing is `unanswered`; one never
+flight with stops may fly that trip. A trip searched whose searches all taught nothing is `unanswered`; one never
 searched, `not_asked`. While flight prices are off (`pipeline/site.toml`) the build publishes none of it, and the
 history is kept for when they are shown; with them on, a standing from a search of the last 14 days (`FRESH_DAYS`) is
 shown ([Flight prices](the-site.md#flight-prices)).
@@ -175,16 +173,22 @@ domain) and run `mise run airports -- <its path>`: it adds every large or medium
 IATA code within 250 km of a festival to come that `airports.csv` has not, from OurAirports' own name, city, country and
 place, and names each; then `mise run build:data`.
 
-| Festival weekend | Searched every |
-| -- | -- |
-| within 5 weeks | week |
-| 5 weeks to 3 months | 2 weeks |
-| 3 to 6 months | 4 weeks |
-| 6 to 11 months | 6 weeks |
-| further ahead | not yet: Google doesn't sell that far ahead |
+A trip is due to be searched when what is known of it is more than 14 days old, or nothing is: `FRESH_DAYS`, the same
+number of days the site shows a price for, so with flight prices on, a trip is due once the site shows nothing of it.
+Further ahead than 330 days (`SELLS_DAYS`) it waits, as Google does not sell its flight back yet. The run takes the
+trips due in this order, as far as its searches go:
 
-Each run searches Google 20 times (`FARE_BUDGET`, below), and keeps a quarter of them (`PAIR_SHARE`) for pairs: weekends
-it searched from home are searched from another city too, Oslo the most and Stavanger or Trondheim on a few
+1. those leaving within 91 days (`SCHEDULED_DAYS`), to each festival's nearest airport, the soonest first;
+2. those leaving within 91 days, to the extras;
+3. those further on, to each festival's nearest airport, and then to the extras.
+
+A run's searches bound how many trips stay fresh. On 24 December 2026 there were 234: 60 within 91 days to a festival's
+nearest airport, 137 within 91 days to any, and the rest further on. With 15 searches from home a run (20 less the
+pairs, below), a run every three or four days keeps the 60 fresh, two days in three the 137, and all 234 need slightly
+more than one a day. `mise run fares -- plan` lists those due.
+
+Each run searches Google 20 times (`FARE_BUDGET`, below), and keeps a quarter of them (`PAIR_SHARE`) for pairs: trips it
+searched from home are searched from another city too, Oslo the most and Stavanger or Trondheim on a few
 (`PAIR_ORIGINS`), the same day, Google alone: of those Google priced from home, as a pair is of two fares. They are for
 measuring how well Bergen's price predicts those cities', and the site shows none of them. Each run then writes
 `pipeline/fare_accuracy.md` (`mise run fares -- accuracy`): for each city and family (whether Bergen's fare flies direct
@@ -204,26 +208,23 @@ fit searches nothing, and the run says so. The admin sets the budget with the re
 (Settings → Secrets and variables → Actions → Variables); one above 24 needs `--max-seconds` and the job's
 `timeout-minutes` in `fares.yml` raised with it. A run started by hand takes its own (`budget`).
 
-Each weekend has its own weekday, so each day's run checks about a seventh of them; one never searched, or overdue by
-twice its interval, doesn't wait for its day. A weekend whose latest searches taught nothing (each failed, or said none
-of the three) waits instead a day after the first of them, then two, four, doubling with each, never longer than its
-interval, counted in days of the calendar from its latest search and on no weekday. A no price kept before the history
-was is such a search, so a weekend with nothing else waits a day, not its interval. The nearest airports' weekends due
-on their interval go first, then theirs due after a wait, then the extras' the same: a failed search comes back the next
-run, and one that keeps teaching nothing costs a search an interval at most. Its fare, if any, stays that of its latest
-search that taught one. A search Google refuses (HTTP 429, or its sorry page) is tried once more after a minute, however
-its earlier try ended, and refused again stops the run, which keeps what it found. Google's error 13 (INTERNAL) comes
-and goes whatever the search, on about a fifth of the searches measured, so a search it answers so is tried once more
-after the pause. Three searches in a row Google gives no answer to, each after its second try where it has one, stop the
-run (`MOST_DECLINED`: Google is blocking the run, or its search page has changed), and so does a browser that does not
+A trip whose latest searches taught nothing (each failed, or said none of the three) waits a day after the first of
+them, then two, four, eight, and 14 at most (`backoff`), in days of the calendar from its latest search. A no price kept
+before the history was is such a search. So a failed search comes back the next run, and one that keeps teaching nothing
+costs a search every 14 days at most. Its fare, if any, stays that of its latest search that taught one, shown while
+that is fresh. A search Google refuses (HTTP 429, or its sorry page) is tried once more after a minute, however its
+earlier try ended, and refused again stops the run, which keeps what it found. Google's error 13 (INTERNAL) comes and
+goes whatever the search, on about a fifth of the searches measured, so a search it answers so is tried once more after
+the pause. Three searches in a row Google gives no answer to, each after its second try where it has one, stop the run
+(`MOST_DECLINED`: Google is blocking the run, or its search page has changed), and so does a browser that does not
 start. A search its error 13 ended is not one of them, and ends no streak: Google's server answered, so the run's access
 and the page work, and the run goes on, within its time. A search that failed (refused, error 13 twice, its consent
 page, its search page without the search, no whole answer within 45 seconds, an answer of a shape not known, a price
 whose currency cannot be read, or the browser failing) is kept as failed, with why in its note, never as no price, and
-teaches its weekend nothing; the run names it at its end. The run fails (the workflow marked failed after the searches
-are pushed) only when it was stopped so, or Google answered none of its searches: a search with no answer now and then
-fails no run. Its first line names the browser's version, and its summary line says how many answers Google gave, how
-many of them listed no flight, and how many festival weekends stand at each standing.
+teaches its trip nothing; the run names it at its end. The run fails (the workflow marked failed after the searches are
+pushed) only when it was stopped so, or Google answered none of its searches: a search with no answer now and then fails
+no run. Its first line names the browser's version, and its summary line says how many answers Google gave, how many of
+them listed no flight, and how many festival trips stand at each standing.
 
 An answer is kept as it lists: offers, flights with no price (`listed`), or none (`none`), and `none` is only ever an
 answer that lists no way out and says so itself (the tokens of the airports it suggests nearby name it `noresults`); an
@@ -233,10 +234,10 @@ search waits for no answer then; a page that goes to the sorry page once loaded 
 search page without the search (its form's airports empty, neither in the document, and no answer asked for) is what
 Google serves a network it turns away, as the sorry page is: the same search answers from another network. Google's
 none, of either reader, teaches nothing alone: the reseller's answer to the same search is what tells no flight, for a
-weekend airlines have on sale. The outbound page's searches kept from before also hold how many nearby dates an empty
-page priced (`nearby`), a fact read that decided nothing; no search of the browser's has it. Every answer is one of
-Google's server: it counts in the run's searches, and is not one of the searches in a row Google gives no answer to, so
-a run whose every answer lists no flight fails nothing.
+trip airlines have on sale. The outbound page's searches kept from before also hold how many nearby dates an empty page
+priced (`nearby`), a fact read that decided nothing; no search of the browser's has it. Every answer is one of Google's
+server: it counts in the run's searches, and is not one of the searches in a row Google gives no answer to, so a run
+whose every answer lists no flight fails nothing.
 
 ## Running the steps locally
 

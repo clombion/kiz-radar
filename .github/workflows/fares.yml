@@ -1,7 +1,7 @@
 name: Refresh fares
 
 # Started by hand (Google turns away searches from GitHub's runners, so it has no schedule): search the festival
-# weekends due today (see pipeline/fares.py) and commit the run's searches, a file of the fare history
+# trips due today (see pipeline/fares.py) and commit the run's searches, a file of the fare history
 # (pipeline/fare_offers/), with the report of how well home's fare predicts other cities' (pipeline/fare_accuracy.md).
 # Google is read in a headless Chromium, Patchright's, as uv.lock pins it. If Google stops the run (a search refused
 # twice, three in a row with no answer), no browser starts, or Google answers none of its searches, the run keeps what
@@ -38,7 +38,7 @@ jobs:
       - uses: ./.github/actions/steps
       - name: Install the browser Google is read in
         run: uv run -q --group browser patchright install --with-deps --no-shell chromium
-      - name: Search the festival weekends due today
+      - name: Search the festival trips due today
         id: search
         continue-on-error: true
         run: mise run fares -- refresh --budget "$BUDGET" --max-seconds 1200

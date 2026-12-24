@@ -47,6 +47,7 @@ ARRIVALS = tuple(dt.time(18, m) for m in range(0, 60, 10))  # the Friday evening
 LEAVING = dt.time(15)  # the Friday afternoon time a route search leaves at
 BACKOFF = 30  # seconds waited after a transient failure, before trying once more
 MOST_REQUESTS = 600  # a run's requests, by default: one run a day
+FRIDAY = 4  # its weekday
 LEAD_DAYS = 2  # the first Friday measured is at least this many days ahead: near, as timetables are published late
 FRIDAYS = 2  # how many Fridays, one after the other, a route is asked for
 
@@ -94,7 +95,7 @@ def answered[T](search: Callable[[], T | Declined]) -> T:
 def friday(after: dt.date) -> dt.date:
     """The first Friday at least LEAD_DAYS after a day."""
     first = after + dt.timedelta(days=LEAD_DAYS)
-    return first + dt.timedelta(days=(airports.FRIDAY - first.weekday()) % 7)
+    return first + dt.timedelta(days=(FRIDAY - first.weekday()) % 7)
 
 
 class Clock:

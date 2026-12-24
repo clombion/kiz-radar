@@ -1,7 +1,7 @@
 """Google Flights' search for a return flight, read in a headless Chromium: the search page is loaded as a person's
 browser loads it, and the answer its scripts receive (the GetShoppingResults call, which Google serves only to a request
 the page's own scripts sign) is read through fli (punitarani/fli, pinned in pyproject.toml's fares group). The page that
-a plain request gets lists no flight for most weekends that the browser finds priced, so the browser is the one reader.
+a plain request gets lists no flight for most trips that the browser finds priced, so the browser is the one reader.
 
 The answer lists the ways out, each priced as the cheapest return that leaves by it ("From N euros round trip total"),
 with the stops it makes on the way out; the ways back are never read. The page's address carries the search's token
@@ -299,7 +299,7 @@ class Reader(contextlib.AbstractContextManager['Reader']):
             with contextlib.suppress(Error):
                 context.close()
 
-    def search(self, origin: str, airport: str, friday: dt.date, back: dt.date) -> tuple[Row, ...] | Declined:
+    def search(self, origin: str, airport: str, out: dt.date, back: dt.date) -> tuple[Row, ...] | Declined:
         """The ways out Google answers the search (address) with (parsed), or why there is no answer."""
-        got = self.answer(address(origin, airport, friday, back), (origin, airport))
+        got = self.answer(address(origin, airport, out, back), (origin, airport))
         return got if isinstance(got, Declined) else parsed(got)
