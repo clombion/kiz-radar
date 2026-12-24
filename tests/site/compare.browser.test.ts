@@ -170,7 +170,7 @@ test('once one is chosen, the days can be the four weeks around it, until none i
   const offered = () => [...select('When').options].map((o) => o.text).filter((o) => o.startsWith('Within'));
   expect(offered()).toEqual([]);
   row(GLASGOW).click();
-  await expect.poll(offered).toEqual([`Within 4 weeks of ${short(GLASGOW) ?? ''}`]);
+  await expect.poll(offered).toEqual(['Within 4 weeks']);
   choose('When', 'near');
   await expect.poll(names).toEqual([short(GLASGOW), short(PARIS), short(KUOF)]);
   expect(address()).toBe(`at=near&a=${GLASGOW}`);

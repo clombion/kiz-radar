@@ -42,13 +42,10 @@ const ORDER_WORDS: Readonly<Record<Order, string>> = {
 const ORDER = ORDERS.map((v) => [v, ORDER_WORDS[v]] as const);
 
 // the days there are to choose, those around the festival chosen among them once one is (near), and their words
-const dayChoices = (
-  { months, weekends }: Days,
-  one: Festival | null,
-): readonly (readonly [string, string, string?])[] => [
+const dayChoices = ({ months, weekends }: Days, one: boolean): readonly (readonly [string, string, string?])[] => [
   ['months', 'Next 3 months'],
   ['year', 'Next year'],
-  ...(one === null ? [] : [['near', `Within 4 weeks of ${shortTitle(one)}`] as const]),
+  ...(one ? [['near', 'Within 4 weeks'] as const] : []),
   ...weekends.map((w) => [w.from, `Weekend of ${weekendDays(w.from, w.to)}`, 'A weekend'] as const),
   ...months.map((m) => [m, monthYear(`${m}-01`), 'A month'] as const),
 ];
@@ -116,8 +113,8 @@ export function compare({ qs }: ViewProps): JSX.Element {
   });
 
   const inDays = daysIn(all, day);
-  const firstChosen = createMemo(() => byId.get(s().a) ?? null);
-  const WHEN = createMemo(() => dayChoices(inDays, firstChosen()));
+  const oneChosen = createMemo(() => s().a !== 0);
+  const WHEN = createMemo(() => dayChoices(inDays, oneChosen()));
   const whenWords = (at: string): string => WHEN().find(([v]) => v === at)?.[1] ?? '';
   const PRICE = priceShort(PRICES[design.kind].price);
   const WHERE = places(destinations);
