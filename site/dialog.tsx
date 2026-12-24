@@ -4,6 +4,8 @@
 // isn't undone by it.
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { createSignal, flush } from 'solid-js';
+import type { Classes } from './bits.ts';
+import type { ClassName } from './classes.ts';
 import { atEnd, Reported } from './placed.tsx';
 import { done } from './report.ts';
 import { go } from './routes.ts';
@@ -15,12 +17,19 @@ interface Modal {
 }
 // a dialog: its class, its name (its words, or the id of what says them), what Escape does first, and what it holds
 interface DialogProps {
-  readonly class: 'search' | 'peek';
+  readonly class: Classes;
   readonly label?: string;
   readonly labelledBy?: string;
   readonly onCancel?: (ev: Event) => void;
   readonly children: JSX.Element;
 }
+// The address of a page loaded on a dialog's own entry (a reload with one open), null for any other load: a dialog
+// opened there takes that entry again rather than another, so that one step back closes it.
+const opensOn = (): string | null => {
+  const state: unknown = history.state;
+  return typeof state === 'object' && state !== null && Reflect.get(state, 'modal') === true ? location.href : null;
+};
+const loadedOn = opensOn();
 // A dialog's host and its <Dialog>, which the host opens and closes once it is drawn.
 export function modal(): Modal & { readonly Dialog: (props: DialogProps) => JSX.Element } {
   let dlg: HTMLDialogElement | undefined, // once its <Dialog> is drawn
@@ -58,7 +67,7 @@ export function modal(): Modal & { readonly Dialog: (props: DialogProps) => JSX.
       if (dlg?.isConnected !== true || dlg.open) return false;
       returnTo = from;
       dlg.showModal();
-      if (!pushed) history.pushState({ modal: true }, '');
+      if (!pushed && (loadedOn === null || opensOn() !== loadedOn)) history.pushState({ modal: true }, '');
       pushed = true;
       return true;
     },
@@ -104,7 +113,8 @@ export const leaving = (m: Modal, href: string, words: JSX.Element): JSX.Element
 // some), a title and the line under it, and ×; a body; a foot. Drawn at the end of <body> when first asked for, empty;
 // show() draws what its opener hands it, each part drawn inside the dialog from its function, in a boundary of its own
 // that reports a part that throws and draws nothing in its place, so the dialog, its × and its history entry stay. The
-// body's scroll goes back to its top. What is shown is flushed, so the dialog holds it when it opens.
+// body's scroll goes back to its top. What is shown is flushed, so the dialog holds it when it opens. The comparison of
+// two festivals (compared) is one too, a wider one.
 export interface Shown {
   readonly lead?: () => JSX.Element;
   readonly title: string;
@@ -116,7 +126,7 @@ export interface Peek {
   readonly m: Modal;
   readonly show: (what: Shown) => void;
 }
-export function peek(id: string): Peek {
+export function peek(id: string, kind: ClassName | false = false): Peek {
   const m = modal();
   const [shown, setShown] = createSignal<Shown | null>(null);
   let body: HTMLDivElement | undefined;
@@ -125,7 +135,7 @@ export function peek(id: string): Peek {
     <Reported where="a quick view">{shown()?.[which]?.()}</Reported>
   );
   atEnd('a quick view', () => (
-    <m.Dialog class="peek" labelledBy={id}>
+    <m.Dialog class={['peek', kind]} labelledBy={id}>
       <div class="peek-head">
         <span class="peek-faces">{part('lead')}</span>
         <div>

@@ -11,6 +11,7 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
 import {
   artistsHref,
+  compareHref,
   countriesHref,
   EXPLORE,
   festivalsHref,
@@ -250,6 +251,7 @@ const HASHED: Readonly<Record<(typeof HASH_ROUTES)[number], Drawn>> = {
   map: { href: mapHref(), drawn: '.leaflet-land-pane path', title: 'Map · Kiz Radar' },
   artists: { href: artistsHref(), drawn: '.artist-list li', title: 'Artists · Kiz Radar' },
   countries: { href: countriesHref(), drawn: '.country-list li', title: 'Countries · Kiz Radar' },
+  compare: { href: compareHref(), drawn: '.picks li', title: 'Compare festivals · Kiz Radar' },
   sql: { href: sqlHref(), drawn: '.schema li', title: 'SQL · Kiz Radar' },
   sources: { href: sourcesHref(), drawn: '#freshness', title: 'Sources · Kiz Radar' },
 };

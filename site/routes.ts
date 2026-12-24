@@ -62,6 +62,8 @@ export const communityHref = (key: string, params?: Params) =>
   `c/${encodeURIComponent(key)}/${query(params, baseChoices())}`;
 export const communityShareHref = (key: string) => new URL(communityHref(key), document.baseURI).href;
 export const countriesHref = (params?: Params) => hash('countries', params);
+// the page where two festivals are chosen and compared, which no tab links to
+export const compareHref = (params?: Params) => hash('compare', params);
 const weekHref = () => hash('week');
 // the pages the footer links to, which no tab does
 export const sqlHref = () => hash('sql');
@@ -69,9 +71,19 @@ export const sourcesHref = () => hash('sources');
 
 // The hash routes the site writes, each the name of a view its links lead to (#finder, #map/city/…); house/routes
 // refuses a link starting with one spelled anywhere but here.
-export const HASH_ROUTES = ['finder', 'friends', 'week', 'map', 'artists', 'countries', 'sql', 'sources'] as const;
+export const HASH_ROUTES = [
+  'finder',
+  'friends',
+  'week',
+  'map',
+  'artists',
+  'countries',
+  'compare',
+  'sql',
+  'sources',
+] as const;
 // the views a tab or a swipe goes to, by name, and the tabs of the header
-export type Section = Exclude<(typeof HASH_ROUTES)[number], 'sql' | 'sources'>;
+export type Section = Exclude<(typeof HASH_ROUTES)[number], 'compare' | 'sql' | 'sources'>;
 export type Tab = 'finder' | 'friends' | 'explore';
 // A view, drawn into root from the address: the parts after the view's name, the query string, a signal that aborts
 // once another view shows, the database loading, and the view's name in the address, which the console says a failure
@@ -82,7 +94,8 @@ export type Show = (
   qs: string,
   opts: { readonly signal: AbortSignal; readonly data: Promise<unknown>; readonly name: string },
 ) => void;
-// every view an address names: a hash route (the sections, the SQL and sources pages the footer links to), and a
+// every view an address names: a hash route (the sections, the page that compares two festivals, the SQL and sources
+// pages the footer links to), and a
 // community's page, a path (its hash, #community/<key>, is only an older link the site still reads)
 export type Route = (typeof HASH_ROUTES)[number] | 'community';
 // the header's tabs (a view's nav names its tab), and the second row Explore opens; a swipe on a touch screen steps
@@ -141,8 +154,9 @@ export function routeOf(href: string, root: string): { name: string; sub: string
 // Go to a link the site built: from its root, so a hash link from a community's page goes to the root's view.
 export const go = (href: string): void => location.assign(new URL(href, document.baseURI).href);
 
-// Show a view's state in the address bar without adding a history entry.
-export const showInAddressBar = (href: string): void => history.replaceState(null, '', href);
+// Show a view's state in the address bar without adding a history entry, the entry keeping what it holds (return.tsx,
+// dialog.tsx).
+export const showInAddressBar = (href: string): void => history.replaceState(history.state, '', href);
 
 // A view's state in the URL. Each key keeps the type of its default; a value not in `allowed` keeps the default, and is
 // named among the dropped (key=value), for the view to say so (controls.tsx leftOut), as is a key the view once had

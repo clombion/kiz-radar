@@ -41,13 +41,13 @@ function compareAll(e: Sought): JSX.Element {
   return <p class="flight-all">{searchLink(e.search.token, words)}</p>;
 }
 
-// how long the trip by public transport from an airport takes, by what, with how many changes, said after its distance
-// (" · about 40 min by tram and train, 1 change"), each vehicle's word once; nothing when no trip is known
-function trip({ minutes, changes, modes }: Option): string {
-  if (minutes === null) return '';
+// how long the trip by public transport from an airport takes, by what, with how many changes ("about 40 min by tram
+// and train, 1 change"), each vehicle's word once; null when no trip is known
+export function trip({ minutes, changes, modes }: Option): string | null {
+  if (minutes === null) return null;
   const by = joinedText([...new Set(modes.map((m) => text('ground_mode', m)))]);
   const changing = changes !== null && changes > 0 ? `, ${plural(changes, 'change').replace(' ', '\u00a0')}` : '';
-  return `\u00a0· ${about(minutes)} by ${by}${changing}`;
+  return `${about(minutes)} by ${by}${changing}`;
 }
 
 // a reseller's price, by the airlines it is likely cheaper from
@@ -83,6 +83,7 @@ const checkSaid = (e: Sought, airport: string): JSX.Element =>
     },
   });
 
+const after = (said: string | null): string => (said === null ? '' : `\u00a0· ${said}`);
 // one airport of the festival's: its name, how far it is and how long that takes, and a link to its own search for the stay
 function optionRow(e: Sought, o: Option): JSX.Element {
   const token = e.search.airports.get(o.airport);
@@ -92,7 +93,7 @@ function optionRow(e: Sought, o: Option): JSX.Element {
         <b>{o.name}</b>
         {` (${o.airport})`}
       </p>
-      <p class="muted">{`${km(o.km)} from ${e.city ?? e.title}${trip(o)}`}</p>
+      <p class="muted">{`${km(o.km)} from ${e.city ?? e.title}${after(trip(o))}`}</p>
       {checkSaid(e, o.airport)}
       {token === undefined ? null : <p class="flight-link">{searchLink(token, `Flights to ${o.airport}`)}</p>}
     </li>

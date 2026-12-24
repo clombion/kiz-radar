@@ -32,6 +32,7 @@ const ALLOWED = [
   'names',
   'net',
   'owner',
+  'pair',
   'pending',
   'pricing',
   'roles',

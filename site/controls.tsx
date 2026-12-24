@@ -14,6 +14,7 @@ import {
   onCleanup,
   Show,
 } from 'solid-js';
+import { own } from './bits.ts';
 import type { ClassName } from './classes.ts';
 import { disposal } from './mount.tsx';
 import { showInAddressBar } from './routes.ts';
@@ -235,14 +236,14 @@ export const searchField = ({
 
 // A list shown a page at a time: its rows (a row an item), the first page of them as it is drawn, and the more button
 // (put in the list, last, or anywhere else; of the class given, else more-btn show-more) adding the next page to what
-// is there, so the rows already shown are kept as they are. Other items are a list drawn anew.
+// is there, so the rows already shown are kept as they are; atFirst, when given, is how many are shown as it is drawn. Other items are a list drawn anew.
 export function paged<T>(
   items: readonly T[],
   page: number,
   row: (item: T) => JSX.Element,
-  { class: cls }: { readonly class?: ClassName } = {},
+  { class: cls, atFirst = page }: { readonly class?: ClassName; readonly atFirst?: number } = {},
 ): { readonly rows: JSX.Element; readonly more: JSX.Element } {
-  const [shown, setShown] = createSignal(Math.min(page, items.length));
+  const [shown, setShown] = createSignal(Math.min(atFirst, items.length));
   return {
     rows: <For each={items.slice(0, shown())}>{(item) => row(item)}</For>,
     more: (
@@ -261,6 +262,20 @@ export function paged<T>(
     ),
   };
 }
+
+// the × that takes something off, named for a screen reader
+export const removeBtn = (label: string, remove: () => void): JSX.Element => (
+  <button type="button" class="remove" aria-label={label} onClick={own(remove)}>
+    ×
+  </button>
+);
+// a choice shown as a tag, its lead before what it is, with its ×
+export const tag = (lead: string, what: string, remove: () => void): JSX.Element => (
+  <span class="tag">
+    {lead}
+    <strong>{what}</strong> {removeBtn(`Remove “${what}”`, remove)}
+  </span>
+);
 
 // what an address asked that the view has no such choice for, said at the top of the view
 export const leftOut = (dropped: readonly string[]): JSX.Element =>

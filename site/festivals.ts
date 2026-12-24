@@ -38,10 +38,13 @@ export interface Compared {
   readonly amount: number;
   readonly said: string;
 }
-const compared = (price: PriceLine): Compared | null => {
+// a festival's full pass today to compare, less a percentage of it when a code of ours takes one off
+const compared = (price: PriceLine, percentOff = 0): Compared | null => {
   const tier = headline(price);
-  const amount = tier === null ? null : shown(tier.amount, tier.currency);
-  return tier === null || amount === null ? null : { amount, said: money(tier.amount, tier.currency) };
+  if (tier === null) return null;
+  const pays = Math.round(tier.amount * (100 - percentOff)) / 100;
+  const amount = shown(pays, tier.currency);
+  return amount === null ? null : { amount, said: money(pays, tier.currency) };
 };
 // the cheapest of some festivals' prices to compare, null when none has one
 export const cheapest = (of: readonly Pick<Festival, 'pass'>[]): Compared | null =>
@@ -50,14 +53,22 @@ export const cheapest = (of: readonly Pick<Festival, 'pass'>[]): Compared | null
     null,
   );
 
+// a promo code of ours for a festival
+interface Promo {
+  readonly code: string;
+  readonly offer: string | null; // what it gives, in words, when known
+  readonly percent_off: number | null; // how much of the full pass it takes off, when it is that
+}
+
 // A festival as every card has it: its row with the airports it can fly to (options), the search of its stay's flights
 // while it is still to fly to (event_searches: none once the day it flies out on has passed, nor for one at home,
 // cancelled or no longer listed), the best-known names on its line-up, its genres (event_stats: its description's and
 // its kizomba-world tags), what its card says of its price today (passes.tsx), and the price it is compared by (pass):
-// its full pass today (pricing.ts headline), null when it has none or no rate converts it.
+// its full pass today (pricing.ts headline), null when it has none or no rate converts it; and that pass as someone
+// with our promo code pays it (paid): the same when no code of ours takes a percentage off.
 export type Festival = Omit<EventRow, 'features'> & {
   readonly features: ReadonlySet<Key<'feature'>>;
-  readonly promo: { readonly code: string; readonly offer: string | null } | null;
+  readonly promo: Promo | null;
   readonly goers: readonly Goer[];
   readonly headliners: readonly { readonly id: number; readonly name: string }[];
   readonly styles: ReadonlySet<Key<'genre'>>;
@@ -65,6 +76,7 @@ export type Festival = Omit<EventRow, 'features'> & {
   readonly search: Search | null;
   readonly price: PriceLine;
   readonly pass: Compared | null;
+  readonly paid: Compared | null;
 };
 
 // how far from its city an airport a festival flies to can be, in km (pipeline/airports.py MAX_AIRPORT_KM)
@@ -78,7 +90,7 @@ let cache:
   | {
       heads: Map<number, { id: number; name: string }[]>;
       options: Map<number, Option[]>; // by festival
-      promos: Map<number, { code: string; offer: string | null }>;
+      promos: Map<number, Promo>;
     }
   | undefined;
 function details() {
@@ -117,10 +129,10 @@ function details() {
     ))
       options.set(event_id, [...(options.get(event_id) ?? []), at]);
     const promos = new Map(
-      q({ event_id: num, code: str, offer: opt(str) }, sql`SELECT event_id, code, offer FROM event_promos`).map((p) => [
-        p.event_id,
-        { code: p.code, offer: p.offer },
-      ]),
+      q(
+        { event_id: num, code: str, offer: opt(str), percent_off: opt(num) },
+        sql`SELECT event_id, code, offer, percent_off FROM event_promos`,
+      ).map(({ event_id, ...promo }) => [event_id, promo]),
     );
     cache = { heads, options, promos };
   }
@@ -157,11 +169,12 @@ export function withDetails(rows: readonly EventRow[]): Festival[] {
   const { heads, options, promos } = details();
   const sought = searches();
   return rows.map((e) => {
-    const price = priceToday(e);
+    const price = priceToday(e),
+      promo = promos.get(e.id) ?? null;
     return {
       ...e,
       features: new Set(e.features),
-      promo: promos.get(e.id) ?? null,
+      promo,
       goers: goersOf(e.id),
       headliners: heads.get(e.id) ?? [],
       styles: new Set(e.genres),
@@ -169,6 +182,7 @@ export function withDetails(rows: readonly EventRow[]): Festival[] {
       search: sought.get(e.id) ?? null,
       price,
       pass: compared(price),
+      paid: compared(price, promo?.percent_off ?? 0),
     };
   });
 }

@@ -60,6 +60,8 @@ export type Choices = {
   unchecked: number;
   sort: Sort;
 } & Record<Checked, number>;
+// the choices that narrow the festivals whatever their days and their order, which the page that compares two keeps too
+export type Filters = Omit<Choices, 'when' | 'sort'>;
 
 // what the list starts from, and what its address leaves out
 export const DEFAULTS: Readonly<Choices> = {
@@ -116,13 +118,13 @@ export const readChoices = (
 // the days a time ahead runs to from a day, which a festival must start within (months, year), or the days a festival
 // must be on, one of them at least (weekend)
 const DAYS_AHEAD = { months: 91, year: 365 } as const;
-const within = (e: Pick<Festival, 'start_date' | 'end_date'>, when: When, day: string): boolean =>
+export const within = (e: Pick<Festival, 'start_date' | 'end_date'>, when: When, day: string): boolean =>
   when === 'weekend' ? meets(e, weekendOf(day)) : e.start_date <= addDays(day, DAYS_AHEAD[when]);
 
 // Whether a festival is under a price limit: a full pass under it; one with no pass price yet only when asked for;
 // never a package (its price holds a hotel) nor a pass sold out, which have none to compare. Of a trip: its pass and
 // flight under it together; one with no flight price only when asked for, its pass alone under it.
-function under(e: Festival, s: Readonly<Choices>, max: number, trip: (e: Festival) => number | null): boolean {
+function under(e: Festival, s: Readonly<Filters>, max: number, trip: (e: Festival) => number | null): boolean {
   const asked = Boolean(s.unchecked);
   if (!ofTrip(s.price)) return e.pass === null ? asked && e.price.point === 'price' : e.pass.amount < max;
   return (trip(e) ?? (asked ? e.pass?.amount : null) ?? max) < max;
@@ -136,6 +138,14 @@ interface Read {
   readonly max: number | null;
   readonly trip?: ((e: Festival) => number | null) | undefined;
 }
+// whether a festival has what the filters ask
+export const fits = (e: Festival, s: Readonly<Filters>, { max, trip = () => null }: Omit<Read, 'day'>): boolean =>
+  (max === null || under(e, s, max, trip)) &&
+  (!s.country || e.country_code === s.country) &&
+  (!s.with || (isWith(s.with) && hasWith(e, s.with))) &&
+  (!s.onnow || isOn(e)) &&
+  CHECKED.every(([k, , has]) => !s[k] || has(e)) &&
+  e.lineup >= s.lineup;
 // the festivals the choices keep, in the order chosen
 export function matches(
   all: readonly Festival[],
@@ -144,16 +154,7 @@ export function matches(
 ): Festival[] {
   const amount = s.sort === 'trip' ? trip : (e: Festival) => e.pass?.amount ?? null;
   return all
-    .filter(
-      (e) =>
-        within(e, s.when, day) &&
-        (max === null || under(e, s, max, trip)) &&
-        (!s.country || e.country_code === s.country) &&
-        (!s.with || (isWith(s.with) && hasWith(e, s.with))) &&
-        (!s.onnow || isOn(e)) &&
-        CHECKED.every(([k, , has]) => !s[k] || has(e)) &&
-        e.lineup >= s.lineup,
-    )
+    .filter((e) => within(e, s.when, day) && fits(e, s, { max, trip }))
     .sort(
       s.sort === 'date'
         ? (a, b) => a.start_date.localeCompare(b.start_date)

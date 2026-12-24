@@ -139,21 +139,23 @@ test('a country says what its cheapest full pass costs and how far its nearest f
   expect(order()).toEqual(['Norway', 'United Kingdom', 'France', 'Czechia']);
 });
 
-test('the soonest first, the cards are under a line for each weekend; in another order, under none', async () => {
+test('the soonest first, the cards are under a line for each weekend; in another order, under one for them all', async () => {
   const lines = () =>
     [...(main()?.querySelectorAll('.festival-cards > *') ?? [])].map((el) =>
-      el.matches('.weekend') ? [...el.children].map((c) => said(c)).join(', ') : said(el.querySelector('h3')),
+      el.matches('.weekend')
+        ? [...el.querySelectorAll('h2, p, a')].map((c) => said(c)).join(', ')
+        : said(el.querySelector('h3')),
     );
   await app.open(festivalsHref({ when: 'year' }));
   expect(lines()).toEqual([
-    'Weekend of 6–8 November, 1 festival',
+    'Weekend of 6–8 November, 1 festival, Compare',
     GLA,
-    'Weekend of 20–22 November, 2 festivals',
+    'Weekend of 20–22 November, 2 festivals, Compare',
     PAR,
     OSLO,
-    'Weekend of 30 April – 2 May, 1 festival',
+    'Weekend of 30 April – 2 May, 1 festival, Compare',
     PRAGUE,
   ]);
   await app.open(festivalsHref({ when: 'year', sort: 'pass' }));
-  expect(lines()).toEqual([GLA, OSLO, PAR, PRAGUE]);
+  expect(lines()).toEqual(['Next year, 4 festivals, Compare', GLA, OSLO, PAR, PRAGUE]);
 });

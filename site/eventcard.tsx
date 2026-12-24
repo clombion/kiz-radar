@@ -6,15 +6,15 @@ import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { createMemo, createSignal, flush, For, Show } from 'solid-js';
 import { type Classes, own } from './bits.ts';
 import { written } from './currency.ts';
-import { cardDetails, traitItems } from './details.tsx';
+import { type Among, cardDetails, traitItems } from './details.tsx';
 import { farthestAirport, type Festival, styleLine } from './festivals.ts';
 import { flightsButton, type Sought, sought } from './flights.tsx';
 import { artistHint } from './hints.ts';
 import { TRAITS } from './icons.ts';
 import { away, nowTag } from './marks.tsx';
 import { byMode, type Seen } from './mode.ts';
-import { currency, shown as inCurrency, money, rounded } from './money.ts';
-import { passesButton, riseNote } from './passes.tsx';
+import { currency, shown as inCurrency, rounded } from './money.ts';
+import { passesButton, priceWords, riseNote } from './passes.tsx';
 import { Reported } from './placed.tsx';
 import { goingLine } from './plans.tsx';
 import type { Window } from './pricing.ts';
@@ -101,7 +101,7 @@ function linked(e: Festival, words: string | null, link: string | null): JSX.Ele
 const note = <P extends Point>(e: Festival, point: P, key: Key<P>) => (
   <p class={['pass-price', 'muted']}>
     {'🎟 '}
-    {linked(e, text(point, key), linkOf(point, key))}
+    {linked(e, priceWords(e.price), linkOf(point, key))}
   </p>
 );
 
@@ -137,7 +137,7 @@ function prices(e: Festival): JSX.Element {
     return [
       <p class={['pass-price', 'muted']}>
         {'🎟 '}
-        {passBtn(e, text('card_price', p.key, { pass: text('pass_kind', p.pass.kind) }))}
+        {passBtn(e, priceWords(p))}
       </p>,
       flightLines(e, null),
       travel(e),
@@ -146,12 +146,7 @@ function prices(e: Festival): JSX.Element {
   return [
     <p class="pass-price">
       {'🎟 '}
-      {passBtn(
-        e,
-        text('card_price', key, {
-          price: text('tier_today', now.state, { price: money(now.tier.amount, now.tier.currency) }),
-        }),
-      )}
+      {passBtn(e, priceWords(p))}
       {now.next ? `${SEP}${riseNote(now.next)}` : null}
     </p>,
     flightLines(e, { key, tier: now.tier }),
@@ -204,16 +199,18 @@ function smoothly(card: HTMLElement, change: () => void, opening: boolean): void
 }
 
 // what a card is drawn with besides its festival: a line under its names (a hint), open from the start, whether it is
-// on the map's page, whose link to the map it leaves out, and what to tell as the pointer comes onto it and leaves it
+// on the map's page, whose link to the map it leaves out, the list it is in when that is a search (among), and what to
+// tell as the pointer comes onto it and leaves it
 interface CardOptions {
   readonly hint?: JSX.Element;
   readonly open?: boolean;
   readonly onMap?: boolean;
+  readonly among?: Among;
   readonly onHover?: (on: boolean) => void;
 }
 export function eventCard(
   e: Festival,
-  { hint = null, open = false, onMap = false, onHover }: CardOptions = {},
+  { hint = null, open = false, onMap = false, among, onHover }: CardOptions = {},
 ): JSX.Element {
   const [shown, setShown] = createSignal(open);
   // its details, read the first time it opens and kept, hidden, when it closes
@@ -304,7 +301,7 @@ export function eventCard(
               e,
               traits.slice(0, 3).map(([k]) => k),
               toggleBtn(['link', 'less'], 'Less'),
-              { onMap },
+              { onMap, among },
             )}
           </Reported>
         </Show>

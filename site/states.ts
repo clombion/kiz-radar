@@ -733,7 +733,9 @@ export const STATES = {
   "all_in_one": {
    "disposition": "filter",
    "wording": "All-in-one hotel",
-   "forms": {},
+   "forms": {
+    "compared": "The parties are in the hotel"
+   },
    "icon": "bed-double",
    "link": null,
    "counts": null

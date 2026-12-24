@@ -121,9 +121,9 @@ test('an address leaves out a choice with no value, and a section is found by it
   expect(sectionAt('community')).toBe(-1); // no tab of its own, nor a swipe to it
   expect(sectionAt(null)).toBe(-1);
   const replaceState = vi.fn();
-  vi.stubGlobal('history', { replaceState });
+  vi.stubGlobal('history', { state: { left: 'list' }, replaceState });
   showInAddressBar(artistHref(3));
-  expect(replaceState).toHaveBeenCalledWith(null, '', artistHref(3));
+  expect(replaceState).toHaveBeenCalledWith({ left: 'list' }, '', artistHref(3));
 });
 
 test('a community’s page is its own address from the site’s root, which an older #community link moves to', () => {

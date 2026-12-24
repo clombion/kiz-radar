@@ -44,6 +44,17 @@ const passesOf = (eventId: number): readonly Pass[] => load().get(eventId) ?? []
 // what the card says of a festival's price today (pricing.ts priceLine)
 export const priceToday = (e: Priced & { readonly id: number }): PriceLine => priceLine(e, passesOf(e.id), today());
 
+// what the card says of a price, its pass at today's price or why there is none
+export const priceWords = (p: PriceLine): string | null => {
+  if (p.point === 'price') return text('price', p.key);
+  if (p.key === KEY.card_price.ENDED) return text('card_price', p.key);
+  if (p.key === KEY.card_price.SOLD_OUT) return text('card_price', p.key, { pass: text('pass_kind', p.pass.kind) });
+  const { state, tier } = p.now;
+  return text('card_price', p.key, {
+    price: text('tier_today', state, { price: money(tier.amount, tier.currency) }),
+  });
+};
+
 // a tier's price change, in the card's words ("price goes up 15 Dec") or the passes view's form of them, with its price
 // ("then 120 € from 15 Dec")
 const change = (t: Window) => ({ day: t.lo === null ? null : dayMonth(t.lo), price: money(t.amount, t.currency) });

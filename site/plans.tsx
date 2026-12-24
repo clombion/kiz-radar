@@ -26,7 +26,7 @@ import {
 import { KEY } from './states.ts';
 import { countryName, dayRange, flag, place } from './ui.ts';
 import type { Key } from './wording.ts';
-import { joined, plural, text } from './wording.ts';
+import { joined, joinedText, plural, text } from './wording.ts';
 
 // someone who said they're going to a festival, or that they may, and what they're booked there as, if they are
 const GOER = {
@@ -112,6 +112,24 @@ export function friendsIn(
     names: () => <b>{joined(named(people).map(nameButton))}</b>,
   };
 }
+// The friends the cards name who go to a festival, and those who may, each as its names and what they do there:
+// "Cédric & Christina" "are going", "Tonje" "may go".
+export function friendsSaid(goers: readonly Goer[]): { going: Said | null; may: Said | null } {
+  const featured = goers.filter((g) => g.featured),
+    sure = featured.filter((g) => !unsure(g)),
+    may = featured.filter(unsure);
+  const said = (of: readonly Goer[], does: string): Said | null =>
+    of.length === 0 ? null : { names: joinedText(namesOf(of)), does };
+  return {
+    going: said(sure, `${sure.length > 1 ? 'are' : 'is'} ${doing(sure).words}`),
+    may: said(may, text('plan', KEY.plan.MAYBE, {}, 'line')),
+  };
+}
+interface Said {
+  readonly names: string;
+  readonly does: string;
+}
+
 // who's going to one festival, inline: each person or couple linked, with what they're doing there
 export const goersInline = (goers: readonly Goer[]): JSX.Element =>
   joined(

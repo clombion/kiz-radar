@@ -981,6 +981,7 @@ ROWS: tuple[State, ...] = (
         'accommodation in the same venue)',
         FILTER,
         'All-in-one hotel',
+        forms={'compared': 'The parties are in the hotel'},
         icon='bed-double',
         tags=('All in One',),
     ),

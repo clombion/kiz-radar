@@ -14,10 +14,11 @@ this weekend (the coming one, or the one under way from Friday to Sunday: a fest
 months or the next year (a festival that starts within it; one on now is in). The matching festivals appear below as
 cards, 30 at a time, the soonest first under a line for each weekend, Friday to Sunday: its days and how many of them it
 has ("Weekend of 15–17 January", "3 festivals"). A festival is of the weekend it starts in or before; one that started
-earlier and is on this weekend, of this one. In any other order the cards have no such lines. Under the sentence, **Show
-all festivals** (the next year, at any price) and **this weekend only** (at any price) take you to the cards, with the
-bar shown at once. Once the sentence scrolls away, a bar under the header keeps the time and price choices in view, with
-the rest under Filters. The choices live in the address, so a view can be bookmarked or shared; an address asking for a
+earlier and is on this weekend, of this one. In any other order the cards have one line for the whole list. Each line
+has a **Compare** button ([Comparing two festivals](#comparing-two-festivals)). Under the sentence, **Show all
+festivals** (the next year, at any price) and **this weekend only** (at any price) take you to the cards, with the bar
+shown at once. Once the sentence scrolls away, a bar under the header keeps the time and price choices in view, with the
+rest under Filters. The choices live in the address, so a view can be bookmarked or shared; an address asking for a
 choice the page doesn't have says so at the top, and the page shows its defaults for it. That holds for what the page
 once chose and chooses no more (`reach=cheap`), and for a choice of the design with flight prices on a site without them
 (`price=trip_cheap`): each is named there, and the rest of the link is kept.
@@ -74,6 +75,47 @@ fee included.
 
 Prices show in kroner, or in euros or dollars (`?cur=eur`, `?cur=usd`, switched in the footer); amounts in other
 currencies are converted with the European Central Bank's rates and marked "~".
+
+## Comparing two festivals
+
+**Compare**, on a line of the festival list, opens a page of its own where two festivals are chosen (`#compare`). It
+opens with the list's search and that weekend already set, as a copy: what is chosen there leaves the list as it was,
+and **‹ Back** returns to the line left. **Compare with…**, on an open card of a festival coming up, opens it with that
+festival chosen. No tab leads there.
+
+| Opened from | What the page lists | Chosen already |
+| -- | -- | -- |
+| a weekend with several festivals | that weekend's, with the list's search | none |
+| a weekend with one, of a search or not | its whole month, every filter dropped; a line says why | that one |
+| a list in another order | the list's days and search | none |
+| an open card | as for its weekend | its festival |
+
+The rows are short: the days, the name, the city, the pass and the friends going. They can be searched by name or city,
+narrowed by days, place and price, and put in order (friends going first, the soonest, the cheapest pass, the nearest).
+A name typed is looked for in the next three months, or the next year from days past them, until other days are chosen;
+clearing it brings back the days there were. The two chosen stay chosen whatever is searched next. A third tap replaces
+neither, and says so.
+
+The comparison opens over the page. First comes whether both can be gone to: two festivals that share a day clash. Then
+come the key points, side by side; **Compare everything** adds the dates, the way there, the whole line-up and what each
+is like.
+
+| Point | What it says | When it is left out |
+| -- | -- | -- |
+| Friends | who of the friends on the cards is going, or may go | no friend goes to either |
+| Full pass | what is really paid today, and how much cheaper one is | never; without a price, the card's reason |
+| Headliners | the best-known names | never |
+| From the home city | the distance, and how much closer one is | never |
+| Flight | the cheapest price seen, in the design with flight prices | neither has one, or the design is without |
+| Hotel | where the parties are | both say the same (it is then under everything) |
+| Only one mentions | up to three highlights the other's page does not mention | there are none |
+
+A pass is called cheaper from 5 % less, and a city closer from 100 km less: under that, they are about the same. The
+pass is the price with a promo code of ours when the code takes a percentage off (`percent_off`,
+[Plans and promo codes](plans-and-promos.md)), here and in the page's rows and order; the cards and the list keep the
+public price. A friend who only may go is said so and does not move a festival up.
+
+The two chosen are in the address with the search, so a reload, or a friend given the link, opens the same comparison.
 
 ## Flight prices
 

@@ -93,6 +93,7 @@ SITE_ALLOWED = Counter(
         # oxlint's, each in docs/lint-false-positives.md
         ('site/artists.tsx', 'house/states'): 1,
         ('site/communities.tsx', 'jsx-a11y/prefer-tag-over-role'): 2,
+        ('site/compare.tsx', 'jsx-a11y/prefer-tag-over-role'): 1,
         ('site/controls.tsx', 'jsx-a11y/prefer-tag-over-role'): 2,
         ('site/dashboard.tsx', 'jsx-a11y/prefer-tag-over-role'): 1,
         ('site/dashboard.tsx', 'jsx-a11y/role-supports-aria-props'): 1,

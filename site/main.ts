@@ -12,6 +12,7 @@ import { type Address, createAddress } from './address.ts';
 import { artists } from './artists.tsx';
 import { onResize } from './bits.ts';
 import { community } from './communities.tsx';
+import { compare } from './compare.tsx';
 import { countries } from './countries.tsx';
 import { freshDay, load, loadSite, SiteUpdating } from './db.ts';
 import { friends, friendsTabs, placeOf } from './friends.tsx';
@@ -77,6 +78,7 @@ const VIEWS: Readonly<Record<Route, View>> = {
   map: { title: 'Map', nav: 'explore', waitsForData: true, show: mounted(map) },
   artists: { title: 'Artists', nav: 'explore', waitsForData: true, show: mounted(artists) },
   countries: { title: 'Countries', nav: 'explore', waitsForData: true, show: mounted(countries) },
+  compare: { title: 'Compare festivals', nav: 'finder', waitsForData: true, show: mounted(compare) },
   sql: { title: 'SQL', nav: null, waitsForData: true, show: mounted(sqlPage) },
   sources: { title: 'Sources', nav: null, waitsForData: false, show: mounted(sources) },
   friends: {

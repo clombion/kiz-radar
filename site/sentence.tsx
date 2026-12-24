@@ -3,10 +3,10 @@
 
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { type Accessor, createSignal, flush, For, onSettled, Show } from 'solid-js';
-import { asElement, onResize, own } from './bits.ts';
+import { asElement, onResize } from './bits.ts';
 import type { ClassName } from './classes.ts';
-import { choices, chosen, dropdown, leftOut, only, paged } from './controls.tsx';
-import { today } from './days.ts';
+import { choices, chosen, dropdown, leftOut, only, paged, tag } from './controls.tsx';
+import { today, weekendOf } from './days.ts';
 import { site, SiteUpdating } from './db.ts';
 import { eventCard } from './eventcard.tsx';
 import { type Festival, festivals } from './festivals.ts';
@@ -35,8 +35,10 @@ import { loadingMark } from './marks.tsx';
 import { mode } from './mode.ts';
 import { currency, money, step } from './money.ts';
 import { createDerived, disposal, Redrawn, type ViewProps } from './mount.tsx';
+import { opening } from './pair.ts';
 import { friendsIn } from './plans.tsx';
 import { done } from './report.ts';
+import { compareLink, forgetPlace, LIST, placeLeft } from './return.tsx';
 import { changed, festivalsHref } from './routes.ts';
 import { KEY } from './states.ts';
 import { calm, flag, scrolling, weekendDays } from './ui.ts';
@@ -102,7 +104,7 @@ const PRICE_WORDS: Readonly<Record<Price, string>> = {
   trip_fair: 'at a reasonable price',
   trip_cheap: 'at a cheap price',
 };
-const PRICE_SHORT: Readonly<Record<Price, string>> = {
+export const PRICE_SHORT: Readonly<Record<Price, string>> = {
   '': 'Any price',
   fair: 'Reasonable',
   cheap: 'Cheap',
@@ -117,11 +119,11 @@ const priceWords = (prices: readonly Price[]) =>
   prices.map((v): readonly [Price, string, string?] =>
     prices.some(ofTrip) ? [v, PRICE_WORDS[v], pricedOf(v)] : [v, PRICE_WORDS[v]],
   );
-const limit = (price: Price): number | null => {
+export const limit = (price: Price): number | null => {
   const of = limitOf(price);
   return of === null ? null : step(...of);
 };
-const priceShort = (prices: readonly Price[]) =>
+export const priceShort = (prices: readonly Price[]) =>
   prices.map((v) => {
     const max = limit(v);
     return [v, max === null ? PRICE_SHORT[v] : `${PRICE_SHORT[v]} (under ${money(max, currency)})`] as const;
@@ -131,11 +133,16 @@ const WHEN_BAR = VALUES.when.map((v) => [v, WHEN_SHORT[v]] as const);
 const WITH_THE: ReadonlySet<string> = new Set(['AE', 'GB', 'NL', 'PH', 'US']);
 const inCountry = (c: { readonly code: string; readonly name: string }): string =>
   `in ${WITH_THE.has(c.code) ? 'the ' : ''}${c.name}`;
-const LINEUP_WORDS: Readonly<Record<(typeof VALUES.lineup)[number], string>> = {
+export const LINEUP_WORDS: Readonly<Record<(typeof VALUES.lineup)[number], string>> = {
   0: 'Any size',
   10: '10+ artists',
   20: '20+ artists',
 };
+// the places a festival can be in, in short
+export const places = (countries: readonly { readonly code: string; readonly name: string }[]): [string, string][] => [
+  ['', 'Anywhere'],
+  ...countries.map((c): [string, string] => [c.code, `${flag(c.code)} ${c.name}`]),
+];
 const LINEUP = VALUES.lineup.map((v) => [v, LINEUP_WORDS[v]] as const);
 const ORDER_WORDS: Readonly<Record<Sort, string>> = {
   date: 'Soonest first',
@@ -143,11 +150,42 @@ const ORDER_WORDS: Readonly<Record<Sort, string>> = {
   trip: 'Cheapest pass and flight first',
 };
 
-// the line above a weekend's cards: its days, and how many festivals it has in all, those on a later page too
-const weekendHead = ({ from, to, festivals: of }: Weekend<Festival>): JSX.Element => (
-  <div class="weekend">
-    <h2>{`Weekend of ${weekendDays(from, to)}`}</h2>
-    <p>{plural(of.length, 'festival')}</p>
+// the line above a weekend's cards: its days, how many festivals it has in all, those on a later page too,
+// and a Compare that opens the page two are chosen on, with this search and that weekend already set; the same line
+// above a whole list in another order, with the days it is of (LIST_OF)
+interface Head {
+  readonly at: string; // the days it opens that page on
+  readonly key: string; // the place to come back to (return.tsx)
+  readonly words: string;
+  readonly festivals: readonly Festival[];
+}
+const LIST_OF: Readonly<Record<When, string>> = {
+  weekend: 'This weekend',
+  months: 'Next 3 months',
+  year: 'Next year',
+};
+const ofWeekend = ({ from, to, festivals: of }: Weekend<Festival>): Head => ({
+  at: from,
+  key: from,
+  words: `Weekend of ${weekendDays(from, to)}`,
+  festivals: of,
+});
+const headOf = (h: Head, now: Readonly<Choices>, drawn: (key: string, el: HTMLElement) => void): JSX.Element => (
+  <div
+    ref={(el) => {
+      drawn(h.key, el);
+    }}
+    class="weekend"
+  >
+    <div>
+      <h2>{h.words}</h2>
+      <p>{plural(h.festivals.length, 'festival')}</p>
+    </div>
+    {compareLink(opening(h.festivals, h.at, now), 'Compare', {
+      button: true,
+      label: `Compare, ${h.words}`,
+      left: h.key,
+    })}
   </div>
 );
 
@@ -187,6 +225,12 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   const [lower, setLower] = createSignal(false);
   let hero: HTMLElement | undefined, ruler: HTMLSpanElement | undefined, results: HTMLElement | undefined;
   let bar: HTMLDivElement | undefined;
+  // the place on the list the visitor left to compare festivals, when they come back to it, and its line once drawn
+  let backTo = placeLeft(),
+    line: HTMLElement | undefined;
+  const cameBack = (key: string, el: HTMLElement) => {
+    if (key === backTo) line = el;
+  };
 
   // a native select is as wide as its longest option; size the sentence blanks to the chosen one instead
   const sizeToFit = (el: HTMLSelectElement) => {
@@ -218,6 +262,8 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   };
   // these choices, then the blanks and the hint fitted to them, and then
   const choose = (to: Partial<Choices>, then?: () => void) => {
+    backTo = null;
+    forgetPlace();
     set(kept({ ...s(), ...to }));
     refit();
     then?.();
@@ -262,10 +308,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
   ];
   const PRICE_BAR = priceShort(offered.price);
   const ORDER = offered.sort.map((v) => [v, ORDER_WORDS[v]] as const);
-  const DEST_SHORT: [string, string][] = [
-    ['', 'Anywhere'],
-    ...countries.map((c): [string, string] => [c.code, `${flag(c.code)} ${c.name}`]),
-  ];
+  const DEST_SHORT = places(countries);
   const sentenceBlanks = {
     when: blank('when', WHEN, { named: 'When' }),
     country: blank('country', DEST, { named: 'Where to' }),
@@ -277,19 +320,12 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     'the hint of where',
   );
   // the choices that only show as tags, under the sentence and in the Filters panel alike
-  const tag = ([lead, what]: readonly [string, string | undefined], remove: Partial<Choices>): JSX.Element => (
-    <span class="tag">
-      {lead}
-      <strong>{what}</strong>{' '}
-      <button type="button" class="remove" aria-label={`Remove “${String(what)}”`} onClick={own(() => choose(remove))}>
-        ×
-      </button>
-    </span>
-  );
+  const tagOf = ([lead, what]: readonly [string, string | undefined], remove: Partial<Choices>): JSX.Element =>
+    tag(lead, String(what), () => choose(remove));
   const tagged = (now: Readonly<Choices>): boolean => Boolean((now.with && isWith(now.with)) || now.onnow);
   const tags = (now: Readonly<Choices>): JSX.Element[] => [
-    ...(now.with && isWith(now.with) ? [tag(withPhrase(now.with), { with: '' })] : []),
-    ...(now.onnow ? [tag(['', text('phase', KEY.phase.ON)], { onnow: 0 })] : []),
+    ...(now.with && isWith(now.with) ? [tagOf(withPhrase(now.with), { with: '' })] : []),
+    ...(now.onnow ? [tagOf(['', text('phase', KEY.phase.ON)], { onnow: 0 })] : []),
   ];
 
   // a filter's checkbox; one that would keep nothing is off and greyed, saying why
@@ -450,22 +486,36 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
     rows: readonly Festival[] | null,
     widened: number,
     coverage: string | null,
-    sort: Sort,
+    now: Readonly<Choices>,
   ): JSX.Element {
     if (rows === null) return loadingMark();
     if (rows.length > 0) {
       const hinted = artistHint.seen() ? undefined : rows.find((e) => e.headliners.length > 0);
       const card = (e: Festival) =>
         eventCard(e, {
+          among: { rows, choices: now },
           hint: e === hinted ? note('note-artist', ['click', ' a name to see where else they teach']) : null,
         });
       // the soonest first, under a line for each weekend, drawn with its first festival; in any other order, the cards
-      const weekends = sort === 'date' ? weekendsOf(rows, today()) : [];
-      const heads = new Map(weekends.map((w) => [w.festivals[0], w]));
-      const cards = paged(sort === 'date' ? weekends.flatMap((w) => w.festivals) : rows, PAGE, (e) => {
-        const head = heads.get(e);
-        return head === undefined ? card(e) : [weekendHead(head), card(e)];
-      });
+      // under one line; as many as reach the place the visitor left, when they come back to it
+      const at = now.when === 'weekend' ? weekendOf(today()).from : now.when;
+      const heads =
+        now.sort === 'date'
+          ? weekendsOf(rows, today()).map(ofWeekend)
+          : [{ at, key: LIST, words: LIST_OF[now.when], festivals: rows }];
+      const inOrder = heads.flatMap((h) => h.festivals);
+      const above = new Map(heads.map((h) => [h.festivals[0], h]));
+      const returned = heads.find((h) => h.key === backTo)?.festivals[0];
+      const atFirst = PAGE + (returned === undefined ? 0 : inOrder.indexOf(returned));
+      const cards = paged(
+        inOrder,
+        PAGE,
+        (e) => {
+          const head = above.get(e);
+          return head === undefined ? card(e) : [headOf(head, now, cameBack), card(e)];
+        },
+        { atFirst },
+      );
       return (
         <div>
           {coverage === null ? null : <p class="list-summary">{coverage}</p>}
@@ -513,6 +563,11 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
         comingIn = false;
       }
       refit();
+      // back at the line left, once the page has gone to its top as a new view (main.ts)
+      if (line !== undefined) {
+        line.scrollIntoView({ block: 'start' });
+        line.querySelector('a')?.focus({ preventScroll: true });
+      }
     } catch (e) {
       if (e instanceof SiteUpdating) return;
       unread(e);
@@ -663,7 +718,7 @@ export function sentence({ qs, data }: ViewProps): JSX.Element {
         >
           <Redrawn says={unloaded}>
             <Show when={drawn()} keyed>
-              {({ rows, widened, coverage, now }) => resultList(rows, widened, coverage, now.sort)}
+              {({ rows, widened, coverage, now }) => resultList(rows, widened, coverage, now)}
             </Show>
           </Redrawn>
         </section>

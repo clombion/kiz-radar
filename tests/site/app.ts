@@ -401,7 +401,9 @@ export async function startSite({ plant, ...visit }: Visit & { readonly plant?: 
         // a new page takes the focus (main.ts); until it has, the page shown is the one before (the focus itself,
         // not its event, which a frame without the window's focus never gets: test files share one window)
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        return [() => document.activeElement === main(), 'the focus a new page takes'];
+        // or a dialog its address opens over it, which takes the focus from the page at once
+        const taken = () => document.activeElement === main() || document.querySelector('dialog[open]') !== null;
+        return [taken, 'the focus a new page takes'];
       }),
   };
 }

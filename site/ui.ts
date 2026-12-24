@@ -32,6 +32,8 @@ export const place = (e: { readonly country_code: string | null; readonly city: 
   ' ',
   e.city ?? 'Place not given',
 ];
+// a festival's name where there is little room: what comes before its first dash ("Prague Kwanza Festival – 9.edition")
+export const shortTitle = (e: { readonly title: string }): string => e.title.split(' – ')[0] ?? e.title;
 let names: Map<string, string> | undefined;
 export function countryName(cc: string | null | undefined): string {
   names ??= new Map(q({ code: str, name: str }, sql`SELECT code, name FROM countries`).map((r) => [r.code, r.name]));

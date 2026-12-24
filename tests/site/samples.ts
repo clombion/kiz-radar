@@ -67,5 +67,6 @@ export const festival = (id: number, over: Partial<Festival> = {}): Festival => 
   options: [],
   price: UNKNOWN,
   pass: null,
+  paid: null,
   ...over,
 });

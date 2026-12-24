@@ -4,13 +4,17 @@
 import type { JSX } from 'kiz-jsx/jsx-runtime';
 import { For } from 'solid-js';
 import { awhile } from './controls.tsx';
+import { today } from './days.ts';
 import { q, sql } from './db.ts';
-import type { Festival } from './festivals.ts';
+import { type Festival, festivals } from './festivals.ts';
+import { type Choices, weekendsOf } from './finder.ts';
 import { type Drawing, icon as featureIcon, MORE_TRAITS, type Trait, TRAITS } from './icons.ts';
 import { away } from './marks.tsx';
+import { openingOn } from './pair.ts';
 import { passesButton } from './passes.tsx';
 import { whoIsGoing } from './plans.tsx';
 import { done } from './report.ts';
+import { compareLink, LIST } from './return.tsx';
 import { artistHref, eventOnMapHref } from './routes.ts';
 import { flag as flagCol, num, opt, type RowOf, state, str } from './rows.ts';
 import { KEY, LINK } from './states.ts';
@@ -111,11 +115,24 @@ function practical(venue: string | null, organisers: readonly Person[]): JSX.Ele
   );
 }
 
+// "Compare with…": the page two festivals are chosen on, with this one chosen, on its weekend; from the festival list
+// (among), with its search, and the place to come back to
+export interface Among {
+  readonly rows: readonly Festival[];
+  readonly choices: Readonly<Choices>;
+}
+function comparing(e: Festival, among: Among | undefined): JSX.Element {
+  const day = today();
+  const to = openingOn(e, among?.rows ?? festivals(), day, among?.choices);
+  const left = among?.choices.sort === 'date' ? weekendsOf(among.rows, day).find((w) => w.festivals.includes(e)) : null;
+  return compareLink(to, 'Compare with…', { button: true, left: among === undefined ? null : (left?.from ?? LIST) });
+}
+
 export function cardDetails(
   e: Festival,
   shownTraits: readonly Key<'feature'>[],
   close: JSX.Element,
-  { onMap = false } = {},
+  { onMap = false, among }: { readonly onMap?: boolean; readonly among?: Among | undefined } = {},
 ): JSX.Element {
   const people = q(
     LINEUP,
@@ -138,6 +155,7 @@ export function cardDetails(
       {people.length > 0 ? null : <p class="muted">No line-up announced yet.</p>}
       {rest.length > 0 ? <ul class="traits">{traitItems(rest, e)}</ul> : null}
       {practical(e.venue, byRole.get(KEY.role.ORGANISER) ?? [])}
+      {e.upcoming ? <p>{comparing(e, among)}</p> : null}
       <div class="links">
         <p>
           {onMap ? null : [<a href={eventOnMapHref(e.id)}>See it on the map</a>, ' · ']}

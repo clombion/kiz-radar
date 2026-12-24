@@ -5,12 +5,20 @@
 // a reseller's one ticket and €290 on separate ones; Paris's at 500 kr, its flights listed without a price; KUOF's in
 // the home city at 900 kr, which needs no flight.
 import { expect, test } from 'vitest';
-import { countriesHref, eventOnMapHref, festivalsHref, mapHref, sourcesHref, sqlHref } from '../../site/routes.ts';
+import {
+  compareHref,
+  countriesHref,
+  eventOnMapHref,
+  festivalsHref,
+  mapHref,
+  sourcesHref,
+  sqlHref,
+} from '../../site/routes.ts';
 import { KEY } from '../../site/states.ts';
 import { startSite } from './app.ts';
 import { GLASGOW, KUOF, KWANZA, PARIS, titleOf } from './community.fixture.ts';
 import { atHome, flies, homeOf, kroner, listedAlone, newAirport, priced, searched } from './planted.ts';
-import { atWidth, cardTitled, cardTitles, mapCardOf, said, shownDialog } from './seen.ts';
+import { atWidth, back, cardTitled, cardTitles, mapCardOf, said, shownDialog } from './seen.ts';
 
 const [GLA, OSLO, PAR, PRAGUE] = [titleOf(GLASGOW), titleOf(KUOF), titleOf(PARIS), titleOf(KWANZA)];
 let home = '';
@@ -228,4 +236,22 @@ test('the day after the last fresh price the site is the design without flight p
   expect(said(main())).not.toMatch(/flight price|seen from|With the flight/iu);
   await app.open(sourcesHref(), AFTER);
   expect(said(main())).not.toContain('Flight prices');
+});
+
+test('two festivals compared say the cheapest flight seen to each, none where no price was, or none needed', async () => {
+  const flights = async (a: number, b: number) => {
+    await app.open(compareHref({ a, b }));
+    const flight = [...shownDialog('.peek-close').querySelectorAll('.versus')].find(
+      (r) => said(r.querySelector('h3')) === 'Flight',
+    );
+    const read = flight && [...flight.querySelectorAll('.sides > div')].map((side) => plain(said(side) ?? ''));
+    await back();
+    return read;
+  };
+  expect(await flights(GLASGOW, KUOF)).toEqual([
+    expect.stringMatching(/^~1 500 krto EDI, seen /u),
+    `In ${home}, no flight needed`,
+  ]);
+  expect(await flights(GLASGOW, PARIS)).toEqual([expect.stringMatching(/^~1 500 kr/u), 'No price seen']);
+  expect(await flights(KUOF, PARIS)).toBeUndefined(); // no price seen to either: no row
 });
