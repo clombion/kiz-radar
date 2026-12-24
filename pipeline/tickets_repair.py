@@ -188,7 +188,7 @@ type Settled = Proposed | Accepted | Refused | Rejected | Unread  # an outcome t
 MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask has draft
 SHOWN = 3  # the most festivals whose pages are stated, and shown to whoever drafts
 CALLS = 3  # the most requests for a draft: the first, and one for each draft's errors
-MOST_USD = 1.5  # the most recipe ask may cost, the readers' requests and the drafter's together
+MOST_USD = 0.99  # the most recipe ask may cost, the readers' requests and the drafter's together
 # the most tokens a drafter's reply may take, its thinking included: a recipe is under 2,000
 OUTPUT_TOKENS = 16_000
 FOUND_BY = frozenset({'row', 'api', 'fields'})  # what of a recipe says where a ticket and its fields are found

@@ -27,25 +27,21 @@
       "match": null
     },
     "price": {
-      "css": "div.text-xl.font-semibold",
+      "css": "div.font-medium.mt-2",
       "attr": null,
       "match": null
     },
     "amount": {
-      "css": "div.text-xl.font-semibold",
+      "css": "div.font-medium.mt-2",
       "attr": null,
       "match": "([\\d.,]+)"
     },
     "currency": {
-      "css": "div.text-xl.font-semibold",
+      "css": "div.font-medium.mt-2",
       "attr": null,
       "match": "([€£$]|[A-Z]{3})"
     },
-    "fee": {
-      "css": "div.text-xl.font-semibold + div",
-      "attr": null,
-      "match": "\\(([\\d.,]+)"
-    },
+    "fee": null,
     "alt_price": null,
     "alt_amount": null,
     "alt_currency": null,
