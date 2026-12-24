@@ -147,7 +147,8 @@ A new or unmapped state fails at the first of these that meets it:
    - **Stale:** a site claim for a site a recipe now reads, or one no festival has its known ticket page on.
 
    It reads, too, each site's repairs (`pipeline/tickets/repairs/`), each line as a `RepairEntry`, and each proposal
-   (`pipeline/tickets/proposed/`) as a recipe that the site's latest repair proposed.
+   (`pipeline/tickets/proposed/`) as a recipe that the site's latest repair proposed; the monthly run does so before it
+   pushes any (`mise run tickets -- sift`).
 
 **Waits** states don't fail it. They have an owner, `status.csv` lists them, and the site words them, so a dispute, a
 broken recipe or a ticket no reason fits never stops the site from updating.

@@ -84,6 +84,11 @@ def eur(dollars: float) -> float:
     return dollars / next(r.per_eur for r in Rate.read() if r.currency == 'USD')
 
 
+def left_usd() -> float:
+    """Dollars left of this month's budget."""
+    return BUDGET_EUR / eur(1) - month_usd()
+
+
 def spent() -> str | None:
     """Before a request: what says the month's budget is spent, once it is; else None."""
     if (total := eur(month_usd())) >= BUDGET_EUR:

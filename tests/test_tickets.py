@@ -1692,6 +1692,9 @@ def no_status(db: Reader) -> collections.Counter[Waiting]:
     return collections.Counter()
 
 
+WITHOUT_REPAIRS: tuple[tickets.Part, ...] = ('pages', 'models')
+
+
 def test_a_run_for_named_festivals_reads_only_them(
     memory: Memory, files: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1715,7 +1718,7 @@ def test_a_run_for_named_festivals_reads_only_them(
     monkeypatch.setattr(tickets, 'snapshotted', snapshotted)
 
     monkeypatch.setattr(tickets, 'append', no_append)
-    tickets.cmd_run(events(memory(), 6, 7, 8), {8, 6})  # 6 is past: nothing to read there
+    tickets.cmd_run(events(memory(), 6, 7, 8), {8, 6}, None, WITHOUT_REPAIRS)  # 6 is past: nothing to read there
     assert asked == ['https://shop.example/8']
     with pytest.raises(SystemExit, match=r'^no such festival: 9$'):
         tickets.cmd_run(events(memory(), 6, 7, 8), {9})
@@ -1755,7 +1758,7 @@ def test_a_run_reads_every_page_in_the_same_browsers(
     monkeypatch.setattr(tickets, 'status', no_status)
     monkeypatch.setattr(tickets, 'snapshotted', snapshotted)
     monkeypatch.setattr(tickets, 'append', no_append)
-    tickets.cmd_run(events(memory(), 7, 8))
+    tickets.cmd_run(events(memory(), 7, 8), None, None, WITHOUT_REPAIRS)
     assert len(used) == 2
     assert used[0] is used[1]
 
@@ -1836,7 +1839,7 @@ def test_a_past_festivals_first_read_for_an_older_prompt_is_made_again_from_its_
     monkeypatch.setattr(tickets, 'status', no_status)
     monkeypatch.setattr(tickets, 'snapshotted', no_request)
     monkeypatch.setattr(anthropic, 'Anthropic', lambda: Client(ANSWER.model_dump_json(), ANSWER.model_dump_json()))
-    tickets.cmd_run(events(memory(), 7))
+    tickets.cmd_run(events(memory(), 7), None, None, WITHOUT_REPAIRS)
     made = tickets_store.first_read(7)
     assert isinstance(made, FirstRead)
     assert made.prompt == prompt.current('first_read').hash

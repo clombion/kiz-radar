@@ -9,7 +9,8 @@
     mise run tickets -- changes [ID]   # what changed between consecutive reads
     mise run tickets -- page ID URL --note N  # where a festival with no known page sells
     mise run tickets -- page ID --state S --note N  # or not_yet, offline, closed, none_found
-    mise run tickets -- run            # the monthly Action, in two parts: run --part pages, then run --part models
+    mise run tickets -- run            # the monthly Action, in parts: run --part pages, then models, then repairs
+    mise run tickets -- broken         # the sites whose recipe is broken: what waits, and what to run
     mise run tickets -- recipe ACTION SITE  # repair a recipe or write one (tickets_repair)
 
 A site recipe (tickets/sites/<site>.json, a records.Recipe) says where a site's ticket rows are; an agent or a model
@@ -76,6 +77,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Literal, NamedTuple
 
 import anthropic
@@ -495,8 +497,8 @@ def cmd_retry(db: sqlite_db.Reader, event_id: int) -> None:
     cmd_record(db, event_id)
 
 
-type Part = Literal['pages', 'models']
-PARTS: tuple[Part, ...] = ('pages', 'models')
+type Part = Literal['pages', 'models', 'repairs']
+PARTS: tuple[Part, ...] = ('pages', 'models', 'repairs')
 
 
 class Run:
@@ -504,7 +506,8 @@ class Run:
     that can be made nowhere here (no browser) stops the page reads; the month's budget, or a call to the models that
     cannot succeed as made, stops the first reads; limit bounds how many festivals the models read. parts are what it
     does: its page reads, which need no key, and its first reads by the models, from the rows read today, which need
-    no browser; the Action makes them in jobs of their own, so that the pages' content never meets the key."""
+    no browser; the Action makes them in jobs of their own, so that no page is read from the web where the key is. Its
+    repairs are tickets_monthly.run's."""
 
     def __init__(
         self,
@@ -556,8 +559,8 @@ class Run:
                 print(f'{f.id}: {entry.status}' + (f': {entry.why}' if isinstance(entry, Failed) else ''))
                 if isinstance(entry, Failed) and entry.status == Status.LAYOUT_BROKEN:
                     self.alarms.append(
-                        f'{f.id}: layout broken ({entry.why}); repair the recipe {entry.recipe}: mise run tickets -- '
-                        f'recipe draft {f.page.site.recipe.site}'
+                        f'{f.id}: layout broken ({entry.why}): the recipe {entry.recipe} needs repairing; what to do: '
+                        'mise run tickets -- broken'
                     )
                 elif streak(log(f.id)) == REFUSALS:
                     self.alarms.append(
@@ -615,12 +618,26 @@ def cmd_run(
 ) -> None:
     """Re-read what is due and retry failures, first-read with the models what needs it (at most limit festivals),
     and make again, from their latest logged rows, the first reads of festivals now past that follow another prompt
-    (of the festivals ids names, when it names some); of these, the parts named (Run). Exits 1 naming each festival
-    whose page broke its recipe, reached REFUSALS failures, no longer fits its first read, or got no first read from
-    the models (pipeline/calls.py)."""
-    day = today()
+    (of the festivals ids names, when it names some); then ask models for a repair of each recipe that is broken
+    (tickets_monthly.run); of these, the parts named (Run). Exits 1 naming each festival whose page broke its recipe,
+    reached REFUSALS failures, no longer fits its first read, or got no first read from the models (pipeline/calls.py),
+    and each site whose recipe is broken."""
     if ids and (why := unreadable(db, ids)):
         sys.exit(why)
+    failed = read_all(db, ids, limit, parts) if {'pages', 'models'} & set(parts) else None
+    if 'repairs' in parts:
+        from pipeline import tickets_monthly
+
+        if failed:
+            print(failed, file=sys.stderr)
+        tickets_monthly.run(db, ids, limit, anthropic.Anthropic)
+    if failed:
+        sys.exit(failed)
+
+
+def read_all(db: sqlite_db.Reader, ids: set[int] | None, limit: int | None, parts: Sequence[Part]) -> str | None:
+    """The run's page reads and first reads (cmd_run), of the parts named: what it fails with, if anything."""
+    day = today()
     with Browsers() as browsers:
         run = Run(db, day, browsers, limit, parts)
         for f in (f for f in festivals(db, day) if not ids or f.id in ids):
@@ -633,8 +650,7 @@ def cmd_run(
         run.alarms += recorded(stored()).problems
     counts = status(db)
     print('waits for: ' + '; '.join(f'{n} {w}' for w, n in counts.most_common()))
-    if why := run.verdict():
-        sys.exit(why)
+    return run.verdict()
 
 
 class Args(argparse.Namespace):
@@ -647,6 +663,7 @@ class Args(argparse.Namespace):
     only: set[int] | None = None
     limit: int | None = None
     part: Part | None = None
+    file: Path = Path()
     action: str = ''
     site: str = ''
     host: list[str] | None = None
@@ -707,9 +724,28 @@ def parser() -> argparse.ArgumentParser:
     )
     run = sub.add_parser('run', help='the monthly Action')
     _ = run.add_argument('--only', type=sqlite_db.festival_ids, help='only these festivals, by id: "16909,18806"')
-    _ = run.add_argument('--limit', type=sqlite_db.at_least_one, help='first reads by the models for this many at most')
     _ = run.add_argument(
-        '--part', choices=PARTS, help='only the page reads (no key needed), or only the first reads by the models'
+        '--limit',
+        type=sqlite_db.at_least_one,
+        help='first reads by the models for this many festivals at most, and repairs for this many sites',
+    )
+    _ = run.add_argument(
+        '--part',
+        choices=PARTS,
+        help='only the page reads (no key needed), the first reads by the models, or the repairs asked of them',
+    )
+    br = sub.add_parser(
+        'broken',
+        help='the sites whose recipe is broken: what waits for the admin, or why nothing does, and what to run',
+    )
+    _ = br.add_argument('--only', type=sqlite_db.festival_ids, help="only these festivals' sites, by id")
+    sn = sub.add_parser(
+        'snapshots', help='the pages kept of broken recipes, from one job of the Action to the next (tickets_handed)'
+    )
+    _ = sn.add_argument('action', choices=('give', 'take'))
+    _ = sn.add_argument('file', type=Path, help='the archive that holds them')
+    _ = sub.add_parser(
+        'sift', help="set aside each site's repairs and proposal that arrived from the Action's other job and are none"
     )
     return ap
 
@@ -749,6 +785,24 @@ def cmd_recipe(db: sqlite_db.Reader, a: Args) -> None:
             repair.cmd_refuse(db, a.site, by)
 
 
+def cmd_monthly(db: sqlite_db.Reader, a: Args) -> None:
+    """What the jobs of the monthly run hand on, and what it tells the admin."""
+    from pipeline import tickets_handed as handed
+    from pipeline import tickets_monthly as monthly
+
+    match a.cmd, a.action:
+        case 'broken', _:
+            monthly.show(db, a.only)
+        case 'snapshots', 'give':
+            handed.give(monthly.pages_to_hand(db), a.file)
+        case 'snapshots', _:
+            handed.take(a.file)
+        case _:
+            if found := handed.sift():
+                _ = status(db)  # as the repairs now are
+                sys.exit('\n'.join(['refused, and not pushed:', *found]))
+
+
 def reads_pages(a: Args) -> bool:
     """Whether the command reads ticket pages from the web, where a recipe may need a visible browser."""
     match a.cmd:
@@ -757,7 +811,7 @@ def reads_pages(a: Args) -> bool:
         case 'recipe':
             return a.action in {'snapshot', 'accept'}
         case 'run':
-            return a.part != 'models'
+            return a.part in {None, 'pages'}
         case _:
             return False
 
@@ -768,8 +822,7 @@ def main() -> None:
         from pipeline import read_page
 
         read_page.on_display()
-    # every command but todo, changes, recipe and run requires its festival's id (parser), so it is an int there, 0
-    # included
+    # every command that names its festival requires its id (parser), so it is an int there, 0 included
     match a.cmd, a.id:
         case 'check', int(i):
             return cmd_check(i)
@@ -799,6 +852,8 @@ def on_export(db: sqlite_db.Reader, a: Args) -> None:
             cmd_page(db, i, Sold(a.url, a.state, a.note, a.by))
         case 'recipe', _:
             cmd_recipe(db, a)
+        case 'broken' | 'snapshots' | 'sift', _:
+            cmd_monthly(db, a)
         case _:
             cmd_run(db, a.only, a.limit, (a.part,) if a.part else PARTS)
 

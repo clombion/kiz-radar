@@ -6,6 +6,9 @@ import datetime as dt
 import io
 import json
 import re
+import signal
+import time
+import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +28,7 @@ from pipeline import (
     records,
     spend,
     tickets,
+    tickets_monthly,
     tickets_reading,
     tickets_repair,
     tickets_replay,
@@ -1913,3 +1917,215 @@ def test_state_takes_an_agents_word_for_one_festival_and_asks_models_for_none(
     monkeypatch.setattr(tickets.anthropic, 'Anthropic', lambda: client)
     tickets.on_export(unstated, tickets.parser().parse_args(['recipe', 'state', 'goandance'], namespace=tickets.Args()))
     assert tickets_statement.stated('goandance')[7].by == READERS
+
+
+# ---- the monthly run's repairs (pipeline/tickets_monthly.py)
+
+
+@pytest.fixture
+def summary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The summary of the Action's step."""
+    path = tmp_path / 'summary.md'
+    monkeypatch.setenv(tickets_monthly.SUMMARY, str(path))
+    return path
+
+
+@pytest.fixture
+def month(asked_site: Reader, on_site: list[Festival], monkeypatch: pytest.MonkeyPatch, summary: Path) -> Reader:
+    """goandance as the run finds it once a read broke its recipe, its page kept."""
+
+    def festivals(db: Reader, today: dt.date) -> list[Festival]:
+        return on_site
+
+    monkeypatch.setattr(tickets_monthly, 'festivals', festivals)
+    return asked_site
+
+
+def monthly(db: Reader, client: Client, *, only: set[int] | None = None, limit: int | None = None) -> str:
+    """What the run's repairs end with; '' when nothing is broken."""
+    try:
+        tickets_monthly.run(db, only, limit, lambda: client)
+    except SystemExit as e:
+        return str(e.code)
+    return ''
+
+
+ACCEPT = 'mise run tickets -- recipe accept goandance --by admin'
+REFUSE = 'mise run tickets -- recipe refuse goandance --by admin'
+
+
+def test_the_run_proposes_a_repair_and_ends_with_what_to_run(month: Reader, summary: Path) -> None:
+    said = monthly(month, Client(reply(as_draft(moved()))))
+    [entry] = tickets_store.repairs('goandance')
+    head = f'goandance (festival 7): a repair waits for you: by claude-opus-5-5, {entry.at:%Y-%m-%d}, changing nothing'
+    assert said.splitlines() == ['', head, f'    {ACCEPT}', f'    {REFUSE}']
+    assert entry.outcome.repair == Repair.PROPOSED
+    asked_nothing_else()
+    shown = summary.read_text(encoding='utf-8')
+    assert f'### {head}\n\n```text\n{ACCEPT}\n{REFUSE}\n```\n' in shown
+    assert "the proposal reads: 'Full pass'" in shown
+
+
+def test_the_next_run_pays_for_nothing_while_a_repair_waits_and_says_so_again(month: Reader) -> None:
+    first = monthly(month, Client(reply(as_draft(moved()))))
+    assert monthly(month, Client()) == first
+    assert len(tickets_store.repairs('goandance')) == 1
+
+
+def test_a_recipe_a_run_was_refused_a_draft_of_is_not_paid_for_again(month: Reader, summary: Path) -> None:
+    said = monthly(month, Client(*[reply(nowhere())] * tickets_repair.CALLS))
+    assert 'no repair waits: refused, ' in said
+    assert 'mise run tickets -- recipe ask goandance --again' in said
+    assert '"fault": "no_tickets"' in summary.read_text(encoding='utf-8')
+    assert monthly(month, Client()) == said
+    assert 'models not asked again: ' in summary.read_text(encoding='utf-8')
+
+
+def test_a_run_with_no_recipe_broken_makes_no_client_and_says_nothing(
+    month: Reader, on_site: list[Festival], summary: Path
+) -> None:
+    on_site[0] = fest(read(row()))
+
+    def none() -> Client:
+        pytest.fail('Claude is asked')
+
+    tickets_monthly.run(month, None, None, none)
+    tickets_monthly.show(month, None)
+    assert tickets_monthly.pages_to_hand(month) == {}
+    assert not summary.exists()
+
+
+def test_a_run_for_named_festivals_asks_only_about_their_sites(month: Reader) -> None:
+    assert monthly(month, Client(), only={8}) == ''
+    assert 'a repair waits for you' in monthly(month, Client(reply(as_draft(moved()))), only={7})
+    with pytest.raises(SystemExit, match='recipe accept goandance'):
+        tickets_monthly.show(month, {7})
+    tickets_monthly.show(month, {8})
+
+
+@pytest.mark.parametrize(
+    ('name', 'value', 'why'),
+    [
+        ('MOST_USD_RUN', 1.0, r'this run spent \$0.00 of the \$1.00 its repairs may cost'),
+        ('RUN_S', 60, 'no time is left for it of the 1 minutes'),
+    ],
+)
+def test_a_site_past_what_a_run_may_take_is_not_asked_about_and_told_why(
+    month: Reader, monkeypatch: pytest.MonkeyPatch, name: str, value: float, why: str
+) -> None:
+    monkeypatch.setattr(tickets_monthly, name, value)
+    said = monthly(month, Client())
+    assert re.search(rf'goandance \(festival 7\): no repair waits: {why}.*; a later run asks', said)
+    assert 'mise run tickets -- recipe draft goandance' in said
+    assert tickets_store.repairs('goandance') == []
+
+
+def test_a_site_the_months_budget_may_not_cover_is_not_asked_about(
+    month: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(spend, 'month_usd', lambda: spend.BUDGET_EUR / spend.eur(1) - 1)
+    said = monthly(month, Client())
+    assert "the month's budget for Claude has $1.00 left, and a site may cost $1.50; a later run asks" in said
+
+
+def test_a_run_asks_about_as_many_sites_as_it_is_told_to(month: Reader) -> None:
+    bounds = tickets_monthly.Bounds(limit=1)
+    [b] = tickets_monthly.broken(tickets_monthly.festivals(month, AT.date()))
+    assert tickets_monthly.unasked(b, bounds) is None
+    bounds.asked += 1
+    assert tickets_monthly.unasked(b, bounds) == 'this run asks about 1 at most; a later run asks'
+
+
+def test_a_site_with_no_page_to_show_a_model_is_told_as_one(month: Reader) -> None:
+    _ = snapshot()  # as plain requests read it
+    assert 'no repair waits: no page of it is kept that a browser opened' in monthly(month, Client())
+
+
+def test_an_asking_that_hangs_is_stopped_and_what_it_paid_for_recorded(
+    month: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tickets_monthly, 'ASK_S', 0.5)
+    client = Client(reply(nowhere()))
+    stream = client.messages.stream
+
+    def hangs(*, messages: list[MessageParam], **request: object) -> object:
+        if client.messages.asked:
+            time.sleep(30)
+        return stream(messages=messages, **request)
+
+    monkeypatch.setattr(client.messages, 'stream', hangs)
+    started = time.monotonic()
+    said = monthly(month, client)
+    assert time.monotonic() - started < 20
+    assert 'no repair waits: no_verdict, ' in said
+    [entry] = tickets_store.repairs('goandance')
+    assert isinstance(entry.outcome, NoVerdict)
+    assert 'OutOfTimeError' in entry.outcome.why
+    assert len(Spent.read()) == 1
+
+
+def test_an_asking_that_fails_before_it_costs_anything_is_told_and_recorded_nowhere(
+    month: Reader, summary: Path
+) -> None:
+    said = monthly(month, Client(Cut(status_error(401), started=False)))
+    assert 'no repair waits: models were asked, and nothing came of it' in said
+    assert '401' not in said  # what a server says is shown, and never as the run's own words
+    assert 'refused' in summary.read_text(encoding='utf-8')
+    assert tickets_store.repairs('goandance') == []
+
+
+def test_a_time_ends_with_what_it_is_for() -> None:
+    before = signal.getsignal(signal.SIGALRM)
+    with pytest.raises(tickets_monthly.OutOfTimeError), tickets_monthly.within(0.05):
+        time.sleep(5)
+    with tickets_monthly.within(5):
+        pass
+    assert signal.getsignal(signal.SIGALRM) is before
+
+
+def test_nothing_a_page_says_is_markup_in_the_summary() -> None:
+    page = 'Full pass\n```\n# ![x](https://evil.example/x.png) <img src=x> @clombion\n````\n\x1b[2K\u202e\u200bend'
+    out = tickets_monthly.literal(tickets_monthly.plain(page))
+    fence, *lines, end, _ = out.split('\n')
+    assert (fence, end) == ('`````text', '`````')  # longer than any the page has, so only the last line closes it
+    assert not any(line.startswith(end) for line in lines)
+    assert lines[-1] == '[2Kend'
+
+
+def test_a_summary_stays_within_what_github_takes(
+    month: Reader, summary: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tickets_monthly, 'MOST_SITE_BYTES', 200)
+    _ = monthly(month, Client(reply(as_draft(moved()))))
+    shown = summary.read_text(encoding='utf-8')
+    assert '… cut here; the rest is in the log' in shown
+    assert len(shown.encode()) < 200 + 600
+    assert ACCEPT in shown
+    assert tickets_monthly.cut('é' * 10, 5) == 'éé\n… cut here; the rest is in the log'
+
+
+def test_an_answer_that_no_recipe_can_read_the_site_is_told_as_one(month: Reader) -> None:
+    said = monthly(month, Client(reply({'kind': 'unreadable', 'reason': 'price_images', 'quote': 'Tickets on sale'})))
+    assert 'an answer waits for you: no recipe can read it (' in said
+    assert 'write a site claim for ' in said
+    assert REFUSE in said
+
+
+def test_the_run_is_its_three_parts_and_ends_failed_for_a_broken_recipe(
+    month: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = Client(reply(as_draft(moved())))
+    monkeypatch.setattr(tickets.anthropic, 'Anthropic', lambda: client)
+    a = tickets.parser().parse_args(['run', '--part', 'repairs'], namespace=tickets.Args())
+    with pytest.raises(SystemExit, match='recipe accept goandance'):
+        tickets.on_export(month, a)
+    with pytest.raises(SystemExit, match='recipe accept goandance'):
+        tickets.on_export(month, tickets.parser().parse_args(['broken'], namespace=tickets.Args()))
+
+
+def test_the_pages_handed_on_are_those_of_the_recipes_broken(month: Reader, tmp_path: Path) -> None:
+    archive = tmp_path / 'snapshots.zip'
+    args = ['snapshots', 'give', str(archive)]
+    tickets.on_export(month, tickets.parser().parse_args(args, namespace=tickets.Args()))
+    with zipfile.ZipFile(archive) as z:
+        assert {name.split('/')[0] for name in z.namelist()} == {'7'}

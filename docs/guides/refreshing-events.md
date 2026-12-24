@@ -8,7 +8,7 @@ when to start one by hand, and how to run the same steps locally. Why an answer 
 
 | Action | When | What it does |
 | -- | -- | -- |
-| **Refresh events** | the 3rd of each month, or by hand | scrapes kizomba-world, reads the ticket pages, asks Claude what is due, loads the answers, resolves the artists, asks the merge review, commits; then starts **Refresh places and rates** |
+| **Refresh events** | the 3rd of each month, or by hand | scrapes kizomba-world, reads the ticket pages, asks Claude what is due, loads the answers, resolves the artists, asks the merge review, asks for a repair of each ticket site's broken recipe, commits; then starts **Refresh places and rates** |
 | **Refresh places and rates** | after Refresh events, or by hand | checks every state in the data (`mise run audit`), geocodes new cities and adds them to `pipeline/cities.csv`, refreshes the exchange rates and the merge suggestions, commits; then starts **Publish site** |
 | **Refresh fares** | by hand: Google turns away searches from GitHub's runners | searches the festival weekends due, commits the searches (`pipeline/fare_offers/`), which the site shows none of while flight prices are off (`pipeline/site.toml`); then starts **Publish site** |
 | **Publish site** | every push to `main`, and after the above | audits the data, builds the site and its database, publishes |
@@ -18,21 +18,55 @@ when to start one by hand, and how to run the same steps locally. Why an answer 
 **Refresh events** runs in three jobs, each holding only what it needs: `read` scrapes and reads the ticket pages with
 no key and no token that can push; `ask` asks the models with the key and no such token; `commit` loads, resolves and
 pushes with the token and no key. Each hands the next its changes as a patch (`.github/actions/handoff`), kept three
-days as the run's artifact.
+days as the run's artifact. A patch may change only the data files its take names, and `commit` parses each repair and
+proposal by its record before it pushes (`mise run tickets -- sift`): one the run does not make (a line changed, a
+repair accepted, a proposal no repair names) is put back as the commit had it and named, and the rest is pushed.
+
+## The repairs a run proposes
+
+A ticket page that no longer fits its site's recipe breaks it (`layout_broken`). `read` hands the pages it kept of those
+reads to `ask` as an artifact of their own (`snapshots`, three days, 30 MB a page and 150 MB in all at most), which is
+never committed. `ask`, after everything else it asks, asks models for a repair of each such site, as
+`mise run tickets -- recipe ask` does ([Writing a recipe](writing-a-recipe.md#ask-a-model-for-the-draft)), reading the
+kept pages in a browser that reaches nothing. A run never accepts a repair: until you do, the site's prices stay those
+last read.
+
+A site is not asked about while a repair of it waits for you, nor again by the same prompts once models were asked about
+the recipe as it is, whatever came of it, nor when no page of it that a browser opened is kept. Nor does a run begin one
+that it might not finish: a site may cost $1.50 (about $0.12 as measured), a run's repairs $6 in all (`MOST_USD_RUN` of
+`pipeline/tickets_monthly.py`) and 40 minutes, a site 15, and all of it is in the month's budget. The sites with the
+most festivals go first; one left out for these is asked about by the next run.
+
+**The run fails while a site's recipe is broken, and its last lines name each**, with what waits or why nothing does,
+and the commands to run on your own machine, after a `git pull`:
+
+```text
+worldtickets (festival 18802): a repair waits for you: by claude-opus-5-5, 2026-12-23, with 2 changes
+    mise run tickets -- recipe accept worldtickets --by admin
+    mise run tickets -- recipe refuse worldtickets --by admin
+```
+
+Read the proposal beside its page first, in the summary of the run's `ask` job (its page on GitHub, under the graph of
+the jobs): each ticket on the page, as two models state it, as the proposal reads it and as the latest read had it, and
+each change. What pages and models say is there as literal text. `accept` needs nothing the run kept: it reads the pages
+live. Where no repair waits, the commands keep the page again on your machine, then draft one; the last draft the check
+refused is in the run's `drafts` artifact for 30 days. `mise run tickets -- broken` prints the same lines at any time.
 
 ## Start Refresh events by hand when
 
 - **a prompt changed** (a template, a state's criterion, a record): every answer to it, and every first read when it is
   the first read's, stays out of the database until it is asked again. Start it at once after the push.
 - **a recipe was fixed, or a prompt is to be tried on a few festivals**: give it festival ids in `festivals`
-  ("16909,18806"); it skips the scrape and asks and reads those festivals only.
+  ("16909,18806"); it skips the scrape, asks and reads those festivals only, and asks for repairs of, and names, their
+  sites alone.
 
 ## What a run costs, and when it stops
 
 Asking Claude has a budget of €100 a month (`pipeline/spend.py`): every request goes in `pipeline/spend.csv` with its
 model, tokens and cost, the tokens Claude's prompt cache holds at their own rates. Once the month's spend reaches the
-budget, the steps stop asking and leave the rest for next month, and the run fails so the stop is seen. A run after a
-prompt change asks everything again: one costs about $11, most of it ($8.71) the ticket pages' first reads.
+budget, the steps stop asking and leave the rest for next month, and the run fails so the stop is seen. The repairs are
+asked for last: every other answer reaches the site by itself, while a repair waits for you. A run after a prompt change
+asks everything again: one costs about $11, most of it ($8.71) the ticket pages' first reads.
 
 | Outcome of a run | What is committed | Run marked |
 | -- | -- | -- |
@@ -40,8 +74,10 @@ prompt change asks everything again: one costs about $11, most of it ($8.71) the
 | an answer failed its check twice, or a call gave no answer (cut short, busy, unreachable) | the rest; the question waits for the next run | failed, naming each question |
 | a call that can never succeed as made (a bad key) | what was answered before | failed; the run's requests stop |
 | the budget is spent | what was answered before | failed |
+| a ticket site's recipe is broken | everything, with the repair asked for, whatever came of it | failed, naming each site and what to run |
+| a repair or proposal is not what a run makes | the rest | failed, naming it |
 | kizomba-world's Cloudflare refuses the scraper | nothing new; the site keeps the last export | failed |
-| the claims, the load or the resolve fails in the commit job | the answers, the spend, the prompts asked and the ticket reads, not the export; nothing is started | failed |
+| the claims, the load or the resolve fails in the commit job | the answers, the spend, the prompts asked, the ticket reads and the repairs, not the export; nothing is started | failed |
 | the commit job fails otherwise (the patch refused, the push) | nothing; the answers are in the `asked` artifact for three days | failed |
 
 When a step between the patch taken and the push fails (the claims' update, `mise run load`, `mise run resolve`), the

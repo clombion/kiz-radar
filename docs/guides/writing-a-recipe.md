@@ -270,8 +270,9 @@ nothing and are what two models say the pages show, none of them stated by an ag
 festivals and stops with "this waits for the admin" and why, recording nothing: the proposal still waits. A page that
 refused or didn't answer, or no festival left on the site to read, records nothing: the proposal still waits. An
 `unreadable` answer is accepted by writing a site claim for the site's hosts ([Claims](../concepts/claims.md)), which
-settles it, and its festivals wait for what the claim says. `refuse` rejects it (`person`). Each writes
-`pipeline/tickets/status.csv` again. `--by` is `agent`, `admin` or a model.
+settles it, and its festivals wait for what the claim says. `refuse` rejects it (`person`). Both work on any checkout
+that has the proposal and its repair, with no snapshot kept there. Each writes `pipeline/tickets/status.csv` again.
+`--by` is `agent`, `admin` or a model.
 
 ## Ask a model for the draft
 
@@ -279,14 +280,16 @@ settles it, and its festivals wait for what the claim says. `refuse` rejects it 
 mise run tickets -- recipe ask SITE            # needs ANTHROPIC_API_KEY; --host H for a new site, as in draft
 ```
 
-`ask` runs the whole: it has two models [state the pages](#state-what-the-pages-show), then puts the question `draft`
-writes to Claude (`claude-opus-5-5`), which gives its draft by calling a tool (`fill_recipe`), checked as `fill` checks
-an agent's. A draft with errors goes back to the model, with each ticket it read and each error, for three requests at
-most in all (`CALLS` of `pipeline/tickets_repair.py`). The first that passes is recorded as `propose` records one, `by`
-the model: `proposed` or `unreadable`, which then waits for the admin. When none does, the last is recorded `refused`,
-and kept as `recipe-SITE.given.json` for an agent to correct and `fill`; a repair that waits for the admin still waits.
-`ask` reads no page from the web, writes no recipe and accepts nothing. It prints what each reader said, the statement,
-the size of the question and what each request cost.
+**Refresh events** asks this each month of each site whose recipe a page broke, and names in its last lines what waits
+for the admin ([Refreshing the events](refreshing-events.md#the-repairs-a-run-proposes)); `mise run tickets -- broken`
+prints the same lines. By hand, `ask` runs the whole: it has two models [state the pages](#state-what-the-pages-show),
+then puts the question `draft` writes to Claude (`claude-opus-5-5`), which gives its draft by calling a tool
+(`fill_recipe`), checked as `fill` checks an agent's. A draft with errors goes back to the model, with each ticket it
+read and each error, for three requests at most in all (`CALLS` of `pipeline/tickets_repair.py`). The first that passes
+is recorded as `propose` records one, `by` the model: `proposed` or `unreadable`, which then waits for the admin. When
+none does, the last is recorded `refused`, and kept as `recipe-SITE.given.json` for an agent to correct and `fill`; a
+repair that waits for the admin still waits. `ask` reads no page from the web, writes no recipe and accepts nothing. It
+prints what each reader said, the statement, the size of the question and what each request cost.
 
 - **The draft must not exist yet.** `ask` stops at one, as `draft` does: delete `recipe-SITE.json` to ask again.
 - **Nothing waits.** `ask` stops, before it spends anything, while a repair of the site waits for the admin: accept or

@@ -38,7 +38,8 @@ each row by its shape (`site/rows.ts`), so nothing past that reader meets an unr
 into the database's `today` when it opens, so "still to come" is their day's on every page.
 
 **The paid steps commit before anything else can fail.** Refresh events asks the models in a job of its own and hands
-its answers on as a patch; a later failure leaves the paid work in the run's artifact, never lost.
+its answers on as a patch; a later failure leaves the paid work in the run's artifact, never lost. A repair of a ticket
+site's recipe goes the same way, and what it was asked by, the site's pages, in an artifact that is never committed.
 
 ## Where each piece comes from
 

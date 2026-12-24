@@ -2,26 +2,37 @@ name: Refresh events
 
 # Once a month, update the export in source/ from kizomba-world.com (see pipeline/scrape.py), ask Claude
 # the extraction passes for new and changed festivals (pipeline/extract/ask.py), read ticket pages
-# (pipeline/tickets.py run: re-reads that are due, retries, first reads by two models), reload what the answers say
-# and resolve the artists under the admin's latest claims (pipeline/claims.py), commit it all with the claims' pin,
+# (pipeline/tickets.py run: re-reads that are due, retries, first reads by two models), ask for a repair of each ticket
+# site's recipe a page broke (pipeline/tickets_monthly.py), which the admin accepts or refuses, reload what the answers
+# say and resolve the artists under the admin's latest claims (pipeline/claims.py), commit it all with the claims' pin,
 # then start the Refresh places and rates workflow, which a push made with the Actions token doesn't start by itself.
 # An event page that gave no answer, a failed ask, or a ticket page that broke its recipe or failed three times in a
 # row, still commits the refresh, then marks the run failed; a load or resolve that fails still commits what was paid
 # for, without the export (docs/guides/refreshing-events.md). Started by hand with festival ids, it skips the refresh
-# and asks and reads those festivals only: after a prompt change that touches a few of them.
+# and asks and reads those festivals only, and asks for a repair of their sites' recipes alone: after a prompt change
+# that touches a few of them.
 #
 # Three jobs, each holding only what it needs: read fetches the web's pages (kizomba-world's, the ticket pages in a
 # browser) with neither the key nor a token that can push; ask gives them to the models with the key and no such
-# token, the merge review last, of the pairs the line-ups just answered give (pipeline/extract/merge_review.py);
-# commit loads and pushes, with the token and no key. Each hands its changes to the next (.github/actions/
-# handoff).
+# token, the merge review after the line-ups just answered, whose pairs it is of (pipeline/extract/merge_review.py),
+# and the repairs last; commit loads and pushes, with the token and no key. Each hands its changes to the next
+# (.github/actions/handoff). read also hands ask the pages whose recipe broke, as they were fetched: an artifact of
+# their own, never in the patch, which ask holds to what a page kept is (pipeline/tickets_handed.py).
+#
+# The repairs come last as the month's budget may run short: an answer, a first read and a merge reach the site by
+# themselves, while a repair waits for the admin, its site's prices staying those last read; one not asked for is asked
+# for by the next run, which reads the page again. They read those pages in a browser that reaches nothing
+# (read_page.OFFLINE), in a process without the key (pipeline/bounded.py), which only the steps that ask models have.
+#
+# Each site whose recipe is broken is named in the run's last lines, with what the admin runs next, and the run fails
+# while there is one; the ask job's summary shows each proposal beside its page.
 on:
   schedule:
     - cron: '17 5 3 * *'
   workflow_dispatch:
     inputs:
       limit:
-        description: Ask Claude about at most this many festivals, and first-read at most this many (empty for all that need it)
+        description: Ask Claude about at most this many festivals, first-read at most this many, and ask for repairs of this many sites (empty for all that need it)
         required: false
       festivals:
         description: Only these festivals, by id ("16909,18806"), without refreshing the events (empty for all)
@@ -50,9 +61,10 @@ jobs:
     permissions:
       contents: read
     outputs:
+      handed: ${{ steps.handed.outcome == 'success' }}
       scrape: ${{ steps.scrape.outcome }}
       tickets: ${{ steps.tickets.outcome }}
-      handed: ${{ steps.handed.outcome == 'success' }}
+      pages: ${{ steps.pages.outputs.kept }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -71,6 +83,23 @@ jobs:
         continue-on-error: true
         timeout-minutes: 30
         run: xvfb-run -a mise run tickets -- run --part pages ${ONLY:+--only "$ONLY"}
+      - name: The pages whose recipe broke, to ask for its repair
+        id: pages
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          PAGES: ${{ runner.temp }}/snapshots.zip
+        run: |
+          mise run tickets -- snapshots give "$PAGES"
+          if [ -f "$PAGES" ]; then echo "kept=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() && steps.pages.outputs.kept == 'true' }}
+        continue-on-error: true
+        with:
+          name: snapshots
+          path: ${{ runner.temp }}/snapshots.zip
+          retention-days: 3
       - id: handed
         uses: ./.github/actions/handoff
         if: ${{ !cancelled() }}   # what was read, even when a step failed or ran out of time
@@ -82,16 +111,18 @@ jobs:
     needs: read
     if: ${{ !cancelled() && needs.read.outputs.handed == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 200   # more than its steps may take in all: a job past its time hands nothing on
     permissions:
       contents: read
     outputs:
       ask: ${{ steps.ask.outcome }}
       tickets: ${{ steps.tickets.outcome }}
       review: ${{ steps.review.outcome }}
+      # what a repair is asked with, and the asking: skipped, each, when no page broke its recipe
+      snapshots: ${{ steps.snapshots.outcome }}
+      browser: ${{ steps.browser.outcome }}
+      repairs: ${{ steps.repairs.outcome }}
       handed: ${{ steps.handed.outcome == 'success' }}
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -109,6 +140,8 @@ jobs:
         id: ask
         continue-on-error: true
         timeout-minutes: 60   # each answer is saved as it comes
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: >-
           mise run ask -- --pass extract --pass rooms_genres --pass prices
           ${LIMIT:+--limit "$LIMIT"} ${ONLY:+--only "$ONLY"}
@@ -116,9 +149,12 @@ jobs:
         id: tickets
         continue-on-error: true
         timeout-minutes: 25
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: mise run tickets -- run --part models ${LIMIT:+--limit "$LIMIT"} ${ONLY:+--only "$ONLY"}
       - name: The pairs of artists to review, from the line-ups just answered
         if: ${{ !inputs.festivals }}
+        timeout-minutes: 10
         run: |
           mise run load
           mise run resolve
@@ -127,7 +163,44 @@ jobs:
         if: ${{ !inputs.festivals }}
         continue-on-error: true
         timeout-minutes: 30
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: mise run ask -- --pass merge_review ${LIMIT:+--limit "$LIMIT"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: ${{ !cancelled() && needs.read.outputs.pages == 'true' }}
+        continue-on-error: true
+        with:
+          name: snapshots
+          path: ${{ runner.temp }}/handed/snapshots
+      - name: The pages whose recipe broke
+        id: snapshots
+        if: ${{ !cancelled() && needs.read.outputs.pages == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: mise run tickets -- snapshots take "$RUNNER_TEMP/handed/snapshots/snapshots.zip"
+      - name: Install a browser to read those pages in again
+        id: browser
+        if: ${{ !cancelled() && needs.read.outputs.pages == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: uv run -q --group browser patchright install --with-deps --no-shell chromium
+      - name: Ask for a repair of each site's recipe they broke
+        id: repairs
+        if: ${{ !cancelled() && steps.snapshots.outcome == 'success' && steps.browser.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 45   # past what its asking may take (tickets_monthly.RUN_S), which records what it paid for
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: mise run tickets -- run --part repairs ${LIMIT:+--limit "$LIMIT"} ${ONLY:+--only "$ONLY"}
+      - name: The last drafts, which no commit holds, for whoever corrects one that was refused
+        if: ${{ !cancelled() && steps.repairs.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: drafts
+          path: pipeline/tickets/drafts/recipe-*.given.json
+          if-no-files-found: ignore
+          retention-days: 30
       - id: handed
         uses: ./.github/actions/handoff
         if: ${{ !cancelled() }}   # the answers paid for, even when a step failed or ran out of time
@@ -154,7 +227,12 @@ jobs:
           paths: >-
             source/kizomba_events_2026_2027.compact.sqlite pipeline/tickets/pages.csv pipeline/tickets/status.csv
             pipeline/tickets/log/ pipeline/tickets/reads/ pipeline/tickets/drafts/ pipeline/tickets/disputed/
-            pipeline/tickets/partial/ pipeline/extract/answers/ pipeline/prompts/asked/ pipeline/spend.csv
+            pipeline/tickets/partial/ pipeline/tickets/repairs/ pipeline/tickets/proposed/ pipeline/extract/answers/
+            pipeline/prompts/asked/ pipeline/spend.csv
+      - name: The repairs and proposals that are what they should be, the others set aside
+        id: sift
+        continue-on-error: true   # one refused is not pushed, and the rest of the run's paid work is
+        run: mise run tickets -- sift
       - name: The day, for the commit
         id: now
         run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
@@ -174,9 +252,10 @@ jobs:
           then: build.yml
       # A step between the patch taken and the push failed (the claims, the load or the resolve): the paid work is
       # pushed all the same, as the patch gave it, since load and resolve write only the export: the answers, the
-      # spend, the prompts asked, the ticket pages' reads and logs. The export and the claims go back to the commit
-      # the run is on, so the export on main is still one loaded and resolved; the next run, or `mise run load` and
-      # `mise run resolve` by hand, loads what was kept. Nothing is started after it: the export didn't change.
+      # spend, the prompts asked, the ticket pages' reads and logs, the recipes' repairs and proposals. The export and
+      # the claims go back to the commit the run is on, so the export on main is still one loaded and resolved; the
+      # next run, or `mise run load` and `mise run resolve` by hand, loads what was kept. Nothing is started after it:
+      # the export didn't change.
       - name: The export and the claims as the run found them, when the claims, the load or the resolve failed
         id: aside
         if: ${{ failure() && steps.taken.outcome == 'success' && steps.push.outcome == 'skipped' }}
@@ -192,9 +271,14 @@ jobs:
           message: >-
             Keep the answers, spend and ticket reads of the events refresh whose load or resolve failed
             (${{ steps.now.outputs.day }})
-      - name: Fail if the refresh, asking Claude or a ticket page failed
+      - name: Fail if the refresh, asking Claude, a ticket page or a repair failed
         if: >-
           needs.read.outputs.scrape == 'failure' || needs.read.outputs.tickets == 'failure' ||
           needs.ask.outputs.ask == 'failure' || needs.ask.outputs.tickets == 'failure' ||
-          needs.ask.outputs.review == 'failure'
+          needs.ask.outputs.review == 'failure' || needs.ask.outputs.snapshots == 'failure' ||
+          needs.ask.outputs.browser == 'failure' || needs.ask.outputs.repairs == 'failure' ||
+          steps.sift.outcome == 'failure'
         run: exit 1
+      - name: Each ticket site whose recipe is broken, and what to run   # last, and failing while there is one
+        if: ${{ !cancelled() && steps.taken.outcome == 'success' }}
+        run: mise run tickets -- broken ${ONLY:+--only "$ONLY"}

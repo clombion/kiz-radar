@@ -864,24 +864,34 @@ def request_of(a: Asking, cap: ask.Cap) -> ask.Request:
     )
 
 
-def not_again(s: Subject, asks: Sequence[Name], *, again: bool) -> None:
-    """Stop, before anything is spent, when a repair of the recipe as it stands waits for a person, or, unless a person
-    says to ask again, when a repair of it is recorded that models were asked for by one of these prompts as it is now,
-    whatever came of it."""
+ASKS: tuple[Name, ...] = ('page_statement', 'recipe_repair')  # the prompts ask puts to models
+
+
+def not_again(s: Subject, asks: Sequence[Name], *, again: bool = False) -> str | None:
+    """Why models may not be asked about the recipe as it stands: a repair of it waits for a person, or, unless a person
+    says to ask again, a repair of it is recorded that models were asked for by one of these prompts as it is now,
+    whatever came of it. None when they may."""
     site, broken = s.site, s.broken
     if (w := standing(site)) and STANDING[w.outcome.repair].waits and w.broken == broken:
-        sys.exit(
-            f'{site}: a repair waits for a person ({w.outcome.repair}, {w.at:%Y-%m-%d}); nothing asked: settle it '
+        return (
+            f'a repair waits for a person ({w.outcome.repair}, {w.at:%Y-%m-%d}); nothing asked: settle it '
             f'first: {COMMAND} accept {site} --by admin, or recipe refuse {site} --by admin'
         )
     hashes = {prompts.current(n).hash for n in asks}
     before = [e for e in repairs(site) if isinstance(e.by, Model) and e.broken == broken and e.prompt in hashes]
     if before and not again:
-        sys.exit(
-            f'{site}: models were asked about this recipe by this prompt on {before[-1].at:%Y-%m-%d}: '
+        return (
+            f'models were asked about this recipe by this prompt on {before[-1].at:%Y-%m-%d}: '
             f'{before[-1].outcome.repair}; nothing asked: draft it ({COMMAND} draft {site}), or, to pay for another '
             'answer, add --again'
         )
+    return None
+
+
+def ask_once(s: Subject, asks: Sequence[Name], *, again: bool) -> None:
+    """Stop, before anything is spent, when models may not be asked (not_again)."""
+    if why_not := not_again(s, asks, again=again):
+        sys.exit(f'{s.site}: {why_not}')
 
 
 def model_draft(client: ask.Client, a: Asking, fs: Sequence[Festival], cap: ask.Cap) -> Outcome | Unanswered | Declined:
@@ -1031,7 +1041,8 @@ COMMAND = 'mise run tickets -- recipe'
 FILL = f'{COMMAND} fill'
 # who reads, in what a person sees
 DRAFT = 'the draft'
-LIVE = 'the proposal, live,'
+PROPOSAL = 'the proposal'
+LIVE = f'{PROPOSAL}, live,'
 
 
 def no_tickets(entry: LogEntry) -> str:
@@ -1325,7 +1336,7 @@ def cmd_ask(db: sqlite_db.Reader, site: str, hosts: Sequence[str], client: ask.C
     is asked, or recorded, when it may not be asked again (not_again)."""
     fs = festivals(db, today())
     s = undrafted(site, hosts, fs)
-    not_again(s, ('page_statement', 'recipe_repair'), again=again)
+    ask_once(s, ASKS, again=again)
     if not to_show(on_site(fs, s.hosts)):
         sys.exit(
             f'{site}: none of its snapshots holds a page opened in a browser, to show the models; draft its recipe: '
@@ -1365,7 +1376,7 @@ def cmd_state_by_models(
     to."""
     fs = festivals(db, today())
     s = subject(site, hosts)
-    not_again(s, ('page_statement',), again=again)
+    ask_once(s, ('page_statement',), again=again)
     if not to_show(on_site(fs, s.hosts)):
         sys.exit(f'{site}: none of its snapshots holds a page opened in a browser, for a model to read its text')
     a = Paid(db, s, ask.Cap(MOST_USD))

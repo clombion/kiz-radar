@@ -50,6 +50,7 @@ ALLOWED = Counter(
         ('pipeline/read_page.py', 'S606'): 1,
         ('pipeline/read_page.py', 'S607'): 1,
         ('pipeline/scrape.py', 'S608'): 1,
+        ('pipeline/tickets_handed.py', 'S603'): 1,
         ('pipeline/web.py', 'S310'): 2,
         ('tests/exports.py', 'S608'): 2,
         ('tests/test_commands.py', 'S603'): 2,

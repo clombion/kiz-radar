@@ -16,7 +16,7 @@ waits for (`waits_for`):
 | -- | -- | -- |
 | `page` | agent | find its ticket page: [step 1](#1-find-the-page) |
 | `recipe` | agent | write a recipe for its site: [Writing a recipe](writing-a-recipe.md) |
-| `recipe_fix` | agent | the recipe no longer fits the page (`layout_broken`): repair it, [Writing a recipe](writing-a-recipe.md#draft-check-propose-accept) |
+| `recipe_fix` | agent | the recipe no longer fits the page (`layout_broken`): a monthly run asks models for its repair ([Refreshing the events](refreshing-events.md#the-repairs-a-run-proposes)); where that gave none, repair it, [Writing a recipe](writing-a-recipe.md#draft-check-propose-accept) |
 | `recipe_review` | admin | a repaired or new recipe, or an answer that none can read the site, waits: `recipe accept` or `recipe refuse` it; an agent may accept a repair that changes nothing and that two models' reads of the pages bear out |
 | `session` | agent | its reads keep failing (`refused`, `unreachable` three times in a row): `retry` it with a visible browser |
 | `agent` | agent | no two models agreed on its first read (`disputed`): settle it, [step 3](#3-the-first-read) |
