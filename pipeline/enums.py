@@ -11,6 +11,7 @@ type Point = Literal[
     'repair',
     'repair_refusal',
     'repair_change',
+    'derived',
     'unreadable',
     'call_cause',
     'sales',
@@ -132,6 +133,21 @@ class RepairChange(StrEnum):
     LISTS_NONE = 'lists_none'
     SETTING_CHANGED = 'setting_changed'
     NEW_SITE = 'new_site'
+
+
+@unique
+class Derived(StrEnum):
+    """the derived states"""
+
+    SAME = 'same'
+    OTHER_ID = 'other_id'
+    FIELD_MISSING = 'field_missing'
+    NOT_ON_PAGE = 'not_on_page'
+    NO_ROWS = 'no_rows'
+    NO_BROWSER = 'no_browser'
+    COPY_DIFFERS = 'copy_differs'
+    OUT_OF_TIME = 'out_of_time'
+    FAILED = 'failed'
 
 
 @unique

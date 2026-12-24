@@ -13,6 +13,7 @@ Every data point and every state it can be in; why the world is closed is in [St
 | **repair**, each attempt to repair a ticket site's recipe, or to write one for a new site (tickets/repairs/) | `proposed`, `accepted`, `refused`, `rejected`, `unreadable`, `no_verdict`, `disputed` | tickets_repair |
 | **repair_refusal**, each reason the check refuses a candidate recipe | `invalid`, `other_site`, `hosts_dropped`, `hosts_taken`, `too_long`, `not_read`, `price_unquoted`, `sold_out_dropped`, `symbols_changed`, `closed_matches`, `disagrees`, `quote_absent`, `person` | tickets_repair.check |
 | **repair_change**, each change a candidate recipe makes that the person accepting it sees | `ticket_changed`, `money_unread`, `tickets_gone`, `new_tickets`, `keys_all_new`, `lists_none`, `setting_changed`, `new_site` | tickets_repair.check |
+| **derived**, each measure of whether code alone can write a ticket site's recipe from one page's tickets (tickets/derived.csv) | `same`, `other_id`, `field_missing`, `not_on_page`, `no_rows`, `no_browser`, `copy_differs`, `out_of_time`, `failed` | derive |
 | **unreadable**, a ticket site no recipe can read, by why | `human_check`, `visitor_currency`, `price_images`, `no_ticket_ids` | the repair answer |
 | **call_cause**, each call that gave no answer, by what kept it from one (pipeline/calls.py); a ticket page's own failures are page_read states | `checker`, `truncated`, `transient`, `structural`, `budget` | calls |
 | **sales**, a festival with no full link to its ticket page, as an agent found it (tickets/pages.csv) | `shop`, `not_yet`, `offline`, `closed`, `none_found` | tickets.py page --state |
@@ -108,6 +109,15 @@ Every data point and every state it can be in; why the world is closed is in [St
 | repair_change · `lists_none` | kept | — | — | the page reads as closed or as listing no tickets, as it did not before |
 | repair_change · `setting_changed` | kept | — | — | a setting of the recipe, other than where its rows and fields are, differs from the recipe it repairs |
 | repair_change · `new_site` | kept | — | — | the site has no recipe yet, so no read to compare with |
+| derived · `same` | kept | — | — | the recipe code wrote reads the page's tickets as the site's own recipe did |
+| derived · `other_id` | kept | — | — | it reads the same tickets, but takes each one's id from another place |
+| derived · `field_missing` | kept | — | — | it finds the tickets' rows, but a field is missing or reads something else |
+| derived · `not_on_page` | kept | — | — | the name or the price of a ticket is not written in one place of the page |
+| derived · `no_rows` | kept | — | — | no selector gives the tickets' rows and nothing else |
+| derived · `no_browser` | kept | — | — | the site's tickets come from an API, so no browser opened a page |
+| derived · `copy_differs` | kept | — | — | the page's copy does not read by the site's own recipe as the page did |
+| derived · `out_of_time` | kept | — | — | the measure did not end in the time it has |
+| derived · `failed` | kept | — | — | the measure failed, as the run's log says |
 | unreadable · `human_check` | kept | — | — | its pages answer with a check that a visitor is human, which is not to be bypassed |
 | unreadable · `visitor_currency` | kept | — | — | its prices are shown in the visitor's currency, which changes between loads |
 | unreadable · `price_images` | kept | — | — | its prices are images |

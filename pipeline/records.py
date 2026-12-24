@@ -42,6 +42,7 @@ from pydantic.fields import FieldInfo
 
 from pipeline import countries, currencies, data, files, names, tables
 from pipeline.enums import (
+    Derived,
     ExtractedFeature,
     FareMode,
     FareOutcome,
@@ -1749,6 +1750,37 @@ class StatusRow(CsvRow):
     first_read: FirstReadState
     sales: Blank[Sales]
     page: Blank[Url]
+
+
+class DerivedRow(CsvRow):
+    """Whether code alone could write a ticket site's recipe from the tickets of one festival's page
+    (pipeline/derive.py)."""
+
+    FILE = 'pipeline/tickets/derived.csv'
+
+    site: SiteName
+    event_id: int
+    date: Date
+    recipe: Version  # the site's own, which read the page
+    tickets: Annotated[int, Field(ge=1)]
+    outcome: Derived  # the ids of an earlier read known, where there is one
+    fields: Annotated[  # what a field_missing one misses or reads otherwise
+        tuple[RowField, ...],
+        BeforeValidator(split_keys),
+        PlainSerializer(keys_text, return_type=str),
+    ]
+    no_ids: Blank[Derived]  # the same, no id known; empty when it was not measured
+    others: Annotated[int, Field(ge=0)]  # the site's other pages of the run its recipe was tried on
+    right: Annotated[int, Field(ge=0)]  # those it read as the site's own recipe did
+    but_sold_out: Annotated[int, Field(ge=0)]  # those it read so but for which tickets are sold out
+
+    @model_validator(mode='after')
+    def as_it_came_out(self) -> Self:
+        if bool(self.fields) != (self.outcome == Derived.FIELD_MISSING):
+            raise ValueError('it names fields exactly when one is missing')
+        if self.right + self.but_sold_out > self.others:
+            raise ValueError('it was right of no more pages than it was tried on')
+        return self
 
 
 class PlanRow(CsvRow):

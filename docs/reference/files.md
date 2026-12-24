@@ -11,6 +11,7 @@ one.
 | -- | -- | -- |
 | `pipeline/tickets/pages.csv` | `FoundRow` | How an agent found a festival with no known ticket page sells: a page exactly when it sells in a shop (a festival whose sales haven't opened may name its coming page), the links searched exactly when a search found nothing. |
 | `pipeline/tickets/status.csv` | `StatusRow` | What a festival waits for. |
+| `pipeline/tickets/derived.csv` | `DerivedRow` | Whether code alone could write a ticket site's recipe from the tickets of one festival's page (pipeline/derive.py). |
 | `pipeline/plans.csv` | `PlanRow` | Who said they are going to which festival. |
 | `pipeline/communities.csv` | `Community` | A community: its key (four words, its page's address), its name, and its manager (a people.csv key), who adds people to it. |
 | `pipeline/community_members.csv` | `Membership` | A person (a people.csv key) who is a member of a community, under their own name. |

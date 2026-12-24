@@ -13,6 +13,7 @@ Each is `mise run <task>`. A step takes its own arguments after `--` (`mise run 
 | `ask` | Ask Claude the extraction passes for the festivals that need them |
 | `check-answer` | Check an answer to an extraction pass against its question, as ask does |
 | `tickets` | Ticket pages and first reads, one festival at a time (CLAUDE.md) |
+| `derive` | How often code alone could write a ticket site's recipe, by the measures of the monthly runs (show); measure FOLDER makes them, from the pages a run left there (tickets run --pages-in FOLDER) |
 | `read-page` | Read one web page a plain request can't, for a one-off check |
 | `load` | Load the saved answers and ticket reads into the export |
 | `resolve` | Resolve the export's artist mentions into artists, with stable ids |

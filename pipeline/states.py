@@ -128,6 +128,13 @@ POINTS = (
         'each change a candidate recipe makes that the person accepting it sees',
         'tickets_repair.check',
     ),
+    P(
+        'derived',
+        'Derived',
+        "each measure of whether code alone can write a ticket site's recipe from one page's tickets "
+        '(tickets/derived.csv)',
+        'derive',
+    ),
     P('unreadable', 'Unreadable', 'a ticket site no recipe can read, by why', 'the repair answer'),
     P(
         'call_cause',
@@ -292,6 +299,15 @@ ROWS: tuple[State, ...] = (
         'pattern matches',
         KEPT,
     ),
+    S('derived', 'same', "the recipe code wrote reads the page's tickets as the site's own recipe did", KEPT),
+    S('derived', 'other_id', "it reads the same tickets, but takes each one's id from another place", KEPT),
+    S('derived', 'field_missing', "it finds the tickets' rows, but a field is missing or reads something else", KEPT),
+    S('derived', 'not_on_page', 'the name or the price of a ticket is not written in one place of the page', KEPT),
+    S('derived', 'no_rows', "no selector gives the tickets' rows and nothing else", KEPT),
+    S('derived', 'no_browser', "the site's tickets come from an API, so no browser opened a page", KEPT),
+    S('derived', 'copy_differs', "the page's copy does not read by the site's own recipe as the page did", KEPT),
+    S('derived', 'out_of_time', 'the measure did not end in the time it has', KEPT),
+    S('derived', 'failed', "the measure failed, as the run's log says", KEPT),
     S('call_cause', 'checker', "the answer failed the checker twice, the second time with the checker's lines", KEPT),
     S('call_cause', 'truncated', 'the answer stopped before its end (stop_reason other than end_turn)', KEPT),
     S(

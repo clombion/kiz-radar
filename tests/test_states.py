@@ -282,6 +282,7 @@ LITERALS = {
     frozenset({'name', 'price', 'fee', 'pays', 'second', 'sold_out'}),
     frozenset({'shows', 'ticket'}),
     frozenset({'shows', 'ticket', 'name', 'price', 'fee', 'pays', 'second', 'sold_out'}),
+    frozenset({'right', 'but_sold_out', 'wrong'}),  # how a derived recipe reads another page, derive.Match
     frozenset({'always', 'broken'}),  # when a page read live is kept, tickets_replay.Keep
     frozenset({'fee', 'alt_amount'}),  # a row's numbers that may be absent, records.NotANumber
     # a ticket row's fields, records.RowField, and its two currencies, records.SymbolUnsettled

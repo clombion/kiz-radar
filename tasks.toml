@@ -32,6 +32,10 @@ run = "uv run -q -m pipeline.extract.check_output"
 description = "Ticket pages and first reads, one festival at a time (CLAUDE.md)"
 run = "uv run -q --group tickets -m pipeline.tickets"
 
+[derive]
+description = "How often code alone could write a ticket site's recipe, by the measures of the monthly runs (show); measure FOLDER makes them, from the pages a run left there (tickets run --pages-in FOLDER)"
+run = "uv run -q --group tickets -m pipeline.derive"
+
 ["read-page"]
 description = "Read one web page a plain request can't, for a one-off check"
 run = "uv run -q --group browser -m pipeline.read_page"
