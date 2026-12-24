@@ -2755,8 +2755,8 @@ html:has(dialog.search[open]) {
 dialog.peek {
   width: min(480px, 100% - 32px);
   max-width: none;
-  max-height: min(80vh, 640px);
-  margin: 12vh auto auto;
+  max-height: min(80dvh, 640px); /* dvh: what the browser's own bars leave, or a phone cuts the top off */
+  margin: 12dvh auto auto;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -3046,7 +3046,7 @@ html:has(dialog.peek[open]) {
      use) and leaves faster, speeding up out of view; the dimming keeps the same pace. */
   dialog.peek {
     width: 100%;
-    max-height: 85vh;
+    max-height: 85dvh;
     margin: auto 0 0;
     border-radius: 18px 18px 0 0;
     border-width: 1px 0 0;
@@ -3983,8 +3983,8 @@ input[type="checkbox"]:disabled {
 /* the comparison itself, a wider quick view: a row for each point, the two festivals under it side by side */
 dialog.compared {
   width: min(720px, 100% - 32px);
-  max-height: 90vh;
-  margin-top: 5vh;
+  max-height: 90dvh;
+  margin-top: 5dvh;
 }
 .compared .peek-head {
   padding: 0.9rem 1.2rem 0.8rem;
@@ -4081,7 +4081,7 @@ dialog.compared {
   }
   dialog.compared {
     width: 100%;
-    max-height: 94vh;
+    max-height: 94dvh;
     margin-top: auto;
   }
 }
