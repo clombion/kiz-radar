@@ -2234,8 +2234,10 @@ def test_a_page_is_read_in_the_full_chromium_headless_or_not(monkeypatch: pytest
     assert ended == ['browser', 'browser', 'driver']
     with Browsers('/usr/bin/chrome') as browsers:
         _ = browsers.get(visible=False)
+        _ = browsers.get(visible=False, offline=True)
     assert launched == [
-        {'executable_path': None, 'channel': 'chromium', 'headless': True},
-        {'executable_path': None, 'channel': 'chromium', 'headless': False},
-        {'executable_path': '/usr/bin/chrome', 'channel': 'chromium', 'headless': True},
+        {'executable_path': None, 'channel': 'chromium', 'headless': True, 'args': None},
+        {'executable_path': None, 'channel': 'chromium', 'headless': False, 'args': None},
+        {'executable_path': '/usr/bin/chrome', 'channel': 'chromium', 'headless': True, 'args': None},
+        {'executable_path': '/usr/bin/chrome', 'channel': 'chromium', 'headless': True, 'args': [*read_page.OFFLINE]},
     ]

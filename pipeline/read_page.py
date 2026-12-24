@@ -57,14 +57,27 @@ class NoBrowserError(Exception):
     """Chromium would not start: no read can be made here (see the module's notes on finding it)."""
 
 
+# what starts a Chromium that reaches nothing: every request, a WebSocket's too, goes to a proxy that is not there, this
+# machine's own addresses included, no name resolves, and WebRTC, which asks no route of the page's archive, sends
+# nothing past that proxy
+OFFLINE = (
+    '--proxy-server=http://127.0.0.1:9',
+    '--proxy-bypass-list=<-loopback>',
+    '--host-resolver-rules=MAP * ~NOTFOUND',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+)
+
+
 class Browsers(contextlib.AbstractContextManager['Browsers']):
-    """The Chromiums one run reads its pages with: a headless one and a visible one at most, each started at the first
-    page that needs it and closed with the run, every page in a context of its own (no cookies shared between pages).
-    NoBrowserError when one would not start; path is the Chromium to run (default: see the module's notes)."""
+    """The Chromiums one run reads its pages with, each started at the first page that needs it and closed with the run,
+    every page in a context of its own (no cookies shared between pages): a headless one, a visible one, and for pages
+    read again from their archive one that reaches nothing (OFFLINE). NoBrowserError when one would not start; path is
+    the Chromium to run (default: see the module's notes)."""
 
     def __init__(self, path: str | None = None) -> None:
         self.path = path
-        self.started: dict[bool, Browser] = {}
+        self.started: dict[tuple[bool, bool], Browser] = {}
         self.driver: Playwright | None = None
 
     def __exit__(self, *_: object) -> None:
@@ -73,27 +86,30 @@ class Browsers(contextlib.AbstractContextManager['Browsers']):
         if self.driver:
             self.driver.stop()
 
-    def get(self, *, visible: bool) -> 'Browser':
+    def get(self, *, visible: bool, offline: bool = False) -> 'Browser':
         from patchright.sync_api import Error, sync_playwright
 
-        if visible not in self.started:
+        if (kind := (visible, offline)) not in self.started:
             self.driver = self.driver or sync_playwright().start()
             try:
                 # channel: the full Chromium, headless or not (without it, a headless launch runs the shell)
-                self.started[visible] = self.driver.chromium.launch(
-                    executable_path=self.path or chromium(), channel='chromium', headless=not visible
+                self.started[kind] = self.driver.chromium.launch(
+                    executable_path=self.path or chromium(),
+                    channel='chromium',
+                    headless=not visible,
+                    args=[*OFFLINE] if offline else None,
                 )
             except Error as e:
                 raise NoBrowserError(why(e)) from e
-        return self.started[visible]
+        return self.started[kind]
 
 
 @dataclass(frozen=True)
 class Archive:
     """A folder keeping a page as a browser read it: every response as a HAR archive (page.har), its rendered HTML
     (page.html) and its text (page.txt), written as it is read (record); or the folder a page is read from again
-    (replay), its archive answering every request it holds and aborting every other, so that nothing leaves the
-    browser."""
+    (replay), its archive answering every request it holds and aborting every other, in a browser that reaches nothing
+    (OFFLINE)."""
 
     folder: Path
     replay: bool = False
@@ -121,7 +137,7 @@ def opened(
     from patchright.sync_api import Error
 
     if archive and archive.replay:
-        context = browsers.get(visible=False).new_context(locale='en-GB')
+        context = browsers.get(visible=False, offline=True).new_context(locale='en-GB')
     elif archive:
         context = browsers.get(visible=visible).new_context(
             locale='en-GB', record_har_path=archive.har, record_har_content='embed'
