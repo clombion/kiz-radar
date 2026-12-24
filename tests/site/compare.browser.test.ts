@@ -204,12 +204,12 @@ test('a name typed is found past the weekend, which clearing it gives back', asy
 
 test('the orders: friends first, the pass as it is paid, the nearest', async () => {
   await app.open(compareHref());
-  choose('Order', 'pass');
+  choose('Sort by', 'pass');
   await expect.poll(names).toEqual([GLASGOW, KUOF, PARIS, PRAGUE_GOLD, KWANZA].map(short));
   expect(spaced(said(row(PRAGUE_GOLD).lastElementChild?.previousElementSibling))).toBe('900 krwith our code');
-  choose('Order', 'near');
+  choose('Sort by', 'near');
   await expect.poll(() => names()[0]).toBe(short(KUOF));
-  choose('Order', 'friends');
+  choose('Sort by', 'friends');
   await expect.poll(names).toEqual([GLASGOW, KUOF, PRAGUE_GOLD, PARIS, KWANZA].map(short));
   expect(said(row(KUOF))).toContain('Cédric & Christina are teaching');
   expect(said(row(KWANZA))).not.toContain('Siân'); // only maybe going
@@ -234,7 +234,7 @@ test('a choice draws the rows again holding no more, and keeps the focus on the 
   row(KUOF).click();
   await expect.poll(chosenNames).toEqual([]);
   const held = owners();
-  for (const by of ['pass', 'date', 'pass', 'date']) choose('Order', by);
+  for (const by of ['pass', 'date', 'pass', 'date']) choose('Sort by', by);
   await expect.poll(owners).toBe(held);
 });
 
@@ -251,6 +251,7 @@ test.each([375, 1200])(
     const shown = () => select('Where').checkVisibility();
     expect(shown()).toBe(!phone);
     expect(select('When').checkVisibility()).toBe(true);
+    expect(select('Sort by').getBoundingClientRect().top).toBe(select('When').getBoundingClientRect().top);
     buttonOf(theMain(), 'Filters').click(); // drawn on a computer too, unseen
     await expect.poll(shown).toBe(true);
   },

@@ -247,6 +247,10 @@ export function compare({ qs }: ViewProps): JSX.Element {
           </Show>
         </label>
         <label class="field">
+          <span>Sort by</span>
+          {choices(ORDER, first.by, (by) => set({ by }), { class: 'plain', kept: () => s().by })}
+        </label>
+        <label class="field">
           <span>Where</span>
           {choices(WHERE, first.country, (country) => search({ country }), { class: 'plain', kept: () => s().country })}
         </label>
@@ -263,7 +267,6 @@ export function compare({ qs }: ViewProps): JSX.Element {
           <b>{plural(last().rows.length, 'festival')}</b>
           <span class="muted">{` ${summary(s())}`}</span>
         </p>
-        {choices(ORDER, first.by, (by) => set({ by }), { class: 'mini', label: 'Order', kept: () => s().by })}
       </div>
       {s().alone === '' ? null : <p class="compare-why">{why(s())}</p>}
       <Redrawn>

@@ -3826,7 +3826,7 @@ input[type="checkbox"]:disabled {
 }
 .compare-filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 15rem));
+  grid-template-columns: repeat(4, minmax(0, 15rem));
   gap: 0.6rem;
   padding: 0.8rem 0 0.2rem;
 }
@@ -3835,16 +3835,8 @@ input[type="checkbox"]:disabled {
   min-height: 44px;
 }
 .compare-sum {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.8rem;
-  padding: 0.4rem 0;
+  padding: 0.6rem 0;
   border-bottom: 1px solid var(--border);
-}
-.compare-sum select {
-  flex: none;
-  min-height: 44px;
 }
 .compare-why {
   margin: 0.6rem 0;
@@ -4069,11 +4061,8 @@ dialog.compared {
   .compare-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .compare-filters:not(.open) .field:not(:first-child) {
+  .compare-filters:not(.open) .field:nth-child(n + 3) {
     display: none;
-  }
-  .compare-filters .field:first-child {
-    grid-column: 1 / -1;
   }
   .picks {
     columns: auto;
