@@ -3,7 +3,7 @@
 // chosen here leaves the list as it was. The two chosen stay so whatever is searched next, and are in the address with
 // the rest: an address with both opens their comparison (compared.tsx), as a reload does, or a link sent to a friend.
 import type { JSX } from 'kiz-jsx/jsx-runtime';
-import { createSignal, flush, For, onSettled, Show } from 'solid-js';
+import { createMemo, createSignal, flush, For, onSettled, Show } from 'solid-js';
 import { openCompared } from './compared.tsx';
 import { choices, chosen, leftOut, removeBtn, searchField, tag } from './controls.tsx';
 import { today } from './days.ts';
@@ -41,10 +41,14 @@ const ORDER_WORDS: Readonly<Record<Order, string>> = {
 };
 const ORDER = ORDERS.map((v) => [v, ORDER_WORDS[v]] as const);
 
-// the days there are to choose, and the words of those chosen
-const dayChoices = ({ months, weekends }: Days): readonly (readonly [string, string, string?])[] => [
+// the days there are to choose, those around the festival chosen among them once one is (near), and their words
+const dayChoices = (
+  { months, weekends }: Days,
+  one: Festival | null,
+): readonly (readonly [string, string, string?])[] => [
   ['months', 'Next 3 months'],
   ['year', 'Next year'],
+  ...(one === null ? [] : [['near', `Within 4 weeks of ${shortTitle(one)}`] as const]),
   ...weekends.map((w) => [w.from, `Weekend of ${weekendDays(w.from, w.to)}`, 'A weekend'] as const),
   ...months.map((m) => [m, monthYear(`${m}-01`), 'A month'] as const),
 ];
@@ -111,8 +115,10 @@ export function compare({ qs }: ViewProps): JSX.Element {
     queueMicrotask(() => comparison(null)); // once this draw is done: opening it draws, which an effect must not
   });
 
-  const WHEN = dayChoices(daysIn(all, day));
-  const whenWords = (at: string): string => WHEN.find(([v]) => v === at)?.[1] ?? '';
+  const inDays = daysIn(all, day);
+  const firstChosen = createMemo(() => byId.get(s().a) ?? null);
+  const WHEN = createMemo(() => dayChoices(inDays, firstChosen()));
+  const whenWords = (at: string): string => WHEN().find(([v]) => v === at)?.[1] ?? '';
   const PRICE = priceShort(PRICES[design.kind].price);
   const WHERE = places(destinations);
   const summary = (now: Readonly<Picking>): string =>
@@ -224,10 +230,14 @@ export function compare({ qs }: ViewProps): JSX.Element {
       <div class={['compare-filters', filtersOpen() && 'open']} id="compare-filters">
         <label class="field">
           <span>When</span>
-          {choices(WHEN, daysOf(first, day), (at) => search(s().text.trim() === '' ? { at } : { at, days: at }), {
-            class: 'plain',
-            kept: () => daysOf(s(), day),
-          })}
+          <Show when={WHEN()} keyed>
+            {(when) =>
+              choices(when, daysOf(first, day), (at) => search(s().text.trim() === '' ? { at } : { at, days: at }), {
+                class: 'plain',
+                kept: () => daysOf(s(), day),
+              })
+            }
+          </Show>
         </label>
         <label class="field">
           <span>Where</span>

@@ -93,12 +93,21 @@ festival chosen. No tab leads there.
 The rows are short: the days, the name, the city, the pass and the friends going. They can be searched by name or city,
 narrowed by days, place and price, and put in order (friends going first, the soonest, the cheapest pass, the nearest).
 A name typed is looked for in the next three months, or the next year from days past them, until other days are chosen;
-clearing it brings back the days there were. The two chosen stay chosen whatever is searched next. A third tap replaces
-neither, and says so.
+clearing it brings back the days there were. Once a festival is chosen, the days can be the four weeks before and after
+it (**Within 4 weeks of** it, by the days they start), around the first one chosen. The two chosen stay chosen whatever
+is searched next. A third tap replaces neither, and says so.
 
-The comparison opens over the page. First comes whether both can be gone to: two festivals that share a day clash. Then
-come the key points, side by side; **Compare everything** adds the dates, the way there, the whole line-up and what each
-is like.
+The comparison opens over the page. First comes whether both can be gone to, the first of these that holds:
+
+| The two festivals | What it says |
+| -- | -- |
+| share a day | Same weekend: it is one or the other |
+| start in the same month | Same month: you could do both, on the same month’s pay |
+| start four weeks apart or less | Within 4 weeks: you could do both, but close together |
+| are further apart | More than 4 weeks apart: you could do both |
+
+Then come the key points, side by side; **Compare everything** adds the dates, the way there, the whole line-up and what
+each is like.
 
 | Point | What it says | When it is left out |
 | -- | -- | -- |

@@ -1,7 +1,7 @@
 // Comparing two festivals: the page they are chosen on (compare.tsx), its choices as its address keeps them, the
 // festivals they keep, what a Compare button of the festival list opens it with, and what sets two festivals apart.
 // Pure: the day, the price limit and what a trip costs are arguments, as finder.ts has them.
-import { meets } from './days.ts';
+import { addDays, meets } from './days.ts';
 import type { Festival } from './festivals.ts';
 import {
   allowedChoices,
@@ -23,7 +23,8 @@ const { when: _when, sort: _sort, ...NO_FILTER } = DEFAULTS;
 export { NO_FILTER };
 
 // The page's choices: the list's filters, copied, so that changing them here leaves the list as it was. at is the days:
-// the next three months, the next year, a month (2027-01), or a weekend by its Friday (2027-01-15). A name typed
+// the next three months, the next year, a month (2027-01), a weekend by its Friday (2027-01-15), or, once a festival is
+// chosen, the four weeks before and after the first one chosen (near). A name typed
 // (text) looks further than one weekend or month (daysOf), until other days are chosen while it is there (days). a and
 // b are the two chosen, by id, 0 for none; alone says that the page was opened for a festival alone in its search or
 // on its weekend, until a choice changes what is listed.
@@ -71,8 +72,10 @@ export function readPicking(
   }: { readonly countries: readonly string[]; readonly kind: Mode['kind']; readonly day: string },
 ): { state: Picking; dropped: string[] } {
   const { months, weekends } = daysIn(all, day);
-  const at = ['months', 'year', ...months, ...weekends.map((w) => w.from)],
-    ids = [0, ...all.map((e) => e.id)];
+  const ids = [0, ...all.map((e) => e.id)];
+  const asked = new URLSearchParams(qs),
+    one = ['a', 'b'].some((k) => ids.includes(Number(asked.get(k) ?? 0), 1)); // a festival chosen, which near is around
+  const at = ['months', 'year', ...(one ? ['near'] : []), ...months, ...weekends.map((w) => w.from)];
   const { sort: _order, when: _ahead, ...filters } = allowedChoices(countries, kind);
   const { state, dropped } = readState(qs, PICKING, {
     ...filters,
@@ -83,7 +86,8 @@ export function readPicking(
     b: ids,
     alone: ['', 'search', 'weekend'],
   });
-  return { state: { ...state, b: state.b === state.a ? 0 : state.b }, dropped };
+  const a = state.a === 0 ? state.b : state.a;
+  return { state: { ...state, a, b: state.b === a ? 0 : state.b }, dropped };
 }
 
 // The days listed: those chosen; while a name is typed, those chosen since, else the next three months, or the next
@@ -91,6 +95,7 @@ export function readPicking(
 export function daysOf(s: Readonly<Picking>, day: string): string {
   if (s.text.trim() === '' || s.at === 'months' || s.at === 'year') return s.at;
   if (s.days !== '') return s.days;
+  if (s.at === 'near') return 'year';
   const starts = s.at.length === 7 ? `${s.at}-01` : s.at;
   return within({ start_date: starts, end_date: starts }, 'months', day) ? 'months' : 'year';
 }
@@ -107,6 +112,17 @@ const IN_ORDER: Readonly<Record<Order, (a: Festival, b: Festival) => number>> = 
   pass: (a, b) => least(a.paid?.amount) - least(b.paid?.amount),
   near: (a, b) => least(a.home_km) - least(b.home_km),
 };
+
+// the festivals of the days listed, one of them the days around the festival chosen
+function on(all: readonly Festival[], at: string, chosen: number, day: string): readonly Festival[] {
+  if (at === 'months' || at === 'year') return all.filter((e) => within(e, at, day));
+  if (at === 'near') {
+    const one = all.find((e) => e.id === chosen);
+    return one === undefined ? [] : all.filter((e) => closeBy(one, e));
+  }
+  if (at.length === 7) return all.filter((e) => monthOf(e) === at);
+  return weekendsOf(all, day).find((w) => w.from === at)?.festivals ?? [];
+}
 
 // The festivals the choices keep, in their order: those with every word typed in their name, their city or their
 // country (named by where).
@@ -127,13 +143,7 @@ export function listed(
 ): Festival[] {
   const at = daysOf(s, day);
   const typed = fold(s.text).split(' ').filter(Boolean);
-  const on =
-    at === 'months' || at === 'year'
-      ? all.filter((e) => within(e, at, day))
-      : at.length === 7
-        ? all.filter((e) => monthOf(e) === at)
-        : (weekendsOf(all, day).find((w) => w.from === at)?.festivals ?? []);
-  return on
+  return on(all, at, s.a, day)
     .filter((e) => {
       const said = fold(`${e.title} ${e.city ?? ''} ${where(e)}`);
       return fits(e, s, { max, trip }) && typed.every((word) => said.includes(word));
@@ -141,8 +151,12 @@ export function listed(
     .sort((a, b) => IN_ORDER[s.by](a, b) || SOONEST(a, b));
 }
 
-// What a tap on a festival chooses: it, taken off when it is chosen already; null when two others are, and stay.
-export function tapped({ a, b }: Pick<Picking, 'a' | 'b'>, id: number): Pick<Picking, 'a' | 'b'> | null {
+// What a tap on a festival chooses: it, taken off when it is chosen already; null when two others are, and stay. With
+// none left, there are no days around one to list: the next three months are.
+export function tapped(s: Pick<Picking, 'a' | 'b' | 'at' | 'days'>, id: number): Partial<Picking> | null {
+  const { a, b } = s;
+  if (id === a && b === 0)
+    return { a: 0, b: 0, ...(s.at === 'near' && { at: 'months' }), ...(s.days === 'near' && { days: '' }) };
   if (id === a) return { a: b, b: 0 };
   if (id === b) return { a, b: 0 };
   if (a === 0) return { a: id, b: 0 };
@@ -178,8 +192,18 @@ export function openingOn(e: Festival, all: readonly Festival[], day: string, s?
   return opening(weekend?.festivals ?? [e], weekend?.from ?? 'months', s, e);
 }
 
-// whether two festivals share a day, so that only one of them can be gone to
-export const clash = (a: Festival, b: Festival): boolean => meets(a, { from: b.start_date, to: b.end_date });
+// How close in time two festivals are, the first of these that holds: they share a day, so only one of them can be gone
+// to (weekend); they start in the same month, whose pay both come out of (month); they start four weeks apart or less
+// (weeks); or further (far).
+export type Closeness = 'weekend' | 'month' | 'weeks' | 'far';
+const CLOSE_DAYS = 28;
+const closeBy = (a: Festival, b: Festival): boolean =>
+  b.start_date >= addDays(a.start_date, -CLOSE_DAYS) && b.start_date <= addDays(a.start_date, CLOSE_DAYS);
+export function closeness(a: Festival, b: Festival): Closeness {
+  if (meets(a, { from: b.start_date, to: b.end_date })) return 'weekend';
+  if (monthOf(a) === monthOf(b)) return 'month';
+  return closeBy(a, b) ? 'weeks' : 'far';
+}
 
 // Full passes this close cost about the same, and cities this close are about as far: neither is an advantage.
 const ABOUT_THE_SAME = 0.05;

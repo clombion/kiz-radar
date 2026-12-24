@@ -6,7 +6,7 @@ import { DEFAULTS, weekendsOf } from '../../site/finder.ts';
 import {
   apart,
   cheaperBy,
-  clash,
+  closeness,
   closerBy,
   daysOf,
   listed,
@@ -46,6 +46,7 @@ describe('what the page lists', () => {
     ['the next year', { at: 'year' }, [1, 2, 3, 4]],
     ['a month', { at: '2026-11' }, [1, 2, 3]],
     ['a weekend, by its Friday', { at: '2026-11-06' }, [1, 2]],
+    ['four weeks around the one chosen', { at: 'near', a: 3 }, [1, 2, 3]],
     ['a country', { at: 'year', country: 'FR' }, [4]],
   ])('%s', (_, s, kept) => {
     expect(ids(s)).toEqual(kept);
@@ -71,16 +72,23 @@ describe('what the page lists', () => {
     expect(ids({ text: 'evora' })).toEqual([1]);
     expect(ids({ at: '2027-06-04', text: 'fado' })).toEqual([1, 4]);
     expect(ids({ at: '2026-11-06', text: 'fado', days: '2027-06' })).toEqual([4]);
+    expect(ids({ at: 'near', a: 1, text: 'fado' })).toEqual([1, 4]);
     expect(daysOf({ ...PICKING, at: '2026-11-06', text: ' ' }, DAY)).toBe('2026-11-06');
   });
 });
 
 test('a tap chooses, a second takes off, and a third festival replaces neither', () => {
-  expect(tapped({ a: 0, b: 0 }, 1)).toEqual({ a: 1, b: 0 });
-  expect(tapped({ a: 1, b: 0 }, 2)).toEqual({ a: 1, b: 2 });
-  expect(tapped({ a: 1, b: 2 }, 1)).toEqual({ a: 2, b: 0 });
-  expect(tapped({ a: 1, b: 2 }, 2)).toEqual({ a: 1, b: 0 });
-  expect(tapped({ a: 1, b: 2 }, 3)).toBeNull();
+  const tap = (a: number, b: number, id: number) => tapped({ ...PICKING, a, b }, id);
+  expect(tap(0, 0, 1)).toEqual({ a: 1, b: 0 });
+  expect(tap(1, 0, 2)).toEqual({ a: 1, b: 2 });
+  expect(tap(1, 2, 1)).toEqual({ a: 2, b: 0 });
+  expect(tap(1, 2, 2)).toEqual({ a: 1, b: 0 });
+  expect(tap(1, 2, 3)).toBeNull();
+  // the days around the one chosen go with the last one
+  const near = { ...PICKING, at: 'near', a: 1 };
+  expect(tapped(near, 1)).toEqual({ a: 0, b: 0, at: 'months' });
+  expect(tapped({ ...near, b: 2 }, 1)).toEqual({ a: 2, b: 0 });
+  expect(tapped({ ...near, at: '2026-11', days: 'near' }, 1)).toEqual({ a: 0, b: 0, days: '' });
 });
 
 test('an address gives the choices the page has, naming the others, and one festival chosen twice once', () => {
@@ -90,6 +98,10 @@ test('an address gives the choices the page has, naming the others, and one fest
     dropped: [],
   });
   expect(read('a=1&b=1').state).toEqual({ ...PICKING, a: 1 });
+  expect(read('b=2').state).toEqual({ ...PICKING, a: 2 });
+  expect(read('at=near&a=1')).toEqual({ state: { ...PICKING, at: 'near', a: 1 }, dropped: [] });
+  expect(read('at=near').state).toEqual(PICKING); // around none
+  expect(read('at=near').dropped).toHaveLength(1);
   const { state, dropped } = read('at=2026-12-04&a=99');
   expect(state).toEqual(PICKING);
   expect(dropped).toHaveLength(2);
@@ -119,10 +131,17 @@ describe('what a Compare button opens the page with', () => {
   });
 });
 
-test('two festivals clash when they share a day', () => {
-  expect(clash(ONE, TWO)).toBe(true);
-  expect(clash(ONE, THREE)).toBe(false);
-  expect(clash(festival(8, on('2026-11-06', '2026-11-08')), festival(9, on('2026-11-08', '2026-11-10')))).toBe(true);
+test.each<[string, string, string]>([
+  ['2026-11-08', '2026-11-10', 'weekend'],
+  ['2026-11-20', '2026-11-22', 'month'],
+  ['2026-12-04', '2026-12-06', 'weeks'], // 28 days after the first
+  ['2026-12-05', '2026-12-06', 'far'],
+  ['2026-10-30', '2026-11-01', 'weeks'], // by the month it starts in
+  ['2027-11-20', '2027-11-22', 'far'], // the same month of another year
+])('a festival on 6–8 November and one from %s to %s: %s', (from, to, how) => {
+  const one = festival(8, on('2026-11-06', '2026-11-08')),
+    other = festival(9, on(from, to));
+  expect([closeness(one, other), closeness(other, one)]).toEqual([how, how]);
 });
 
 test('a pass is cheaper from a twentieth less, and a price not known is no advantage', () => {

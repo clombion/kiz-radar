@@ -110,7 +110,7 @@ test('two are chosen, a third replaces neither, and × takes one off', async () 
 test('an address with both opens their comparison: the key points, then everything', async () => {
   await app.open(compareHref({ a: KUOF, b: PRAGUE_GOLD }));
   const dialog = comparison();
-  expect(said(dialog.querySelector('h2'))).toBe('Different weekends: you could do both');
+  expect(said(dialog.querySelector('h2'))).toBe('More than 4 weeks apart: you could do both');
   expect(versus(dialog, 'Friends')).toEqual(['Cédric & Christina are teaching', 'Cédric & Christina are going']);
   expect(versus(dialog, 'Full pass')?.map(spaced)).toEqual([
     expect.stringMatching(/^700 kr200 kr cheaper/u),
@@ -163,6 +163,26 @@ test('alone in a search, it says the search is dropped', async () => {
   expect(said(theMain())).toContain(
     'Only one festival matches your search that weekend, so here is all of November 2026, anywhere, at any price.',
   );
+});
+
+test('once one is chosen, the days can be the four weeks around it, until none is', async () => {
+  await app.open(compareHref({ at: 'year' }));
+  const offered = () => [...select('When').options].map((o) => o.text).filter((o) => o.startsWith('Within'));
+  expect(offered()).toEqual([]);
+  row(GLASGOW).click();
+  await expect.poll(offered).toEqual([`Within 4 weeks of ${short(GLASGOW) ?? ''}`]);
+  choose('When', 'near');
+  await expect.poll(names).toEqual([short(GLASGOW), short(PARIS), short(KUOF)]);
+  expect(address()).toBe(`at=near&a=${GLASGOW}`);
+  row(KUOF).click();
+  await expect.poll(chosenNames).toEqual([short(GLASGOW), short(KUOF)]);
+  buttonOf(theMain(), 'Compare').click();
+  expect(said(comparison().querySelector('h2'))).toBe('Same month: you could do both, on the same month’s pay');
+  await back();
+  row(KUOF).click();
+  row(GLASGOW).click();
+  await expect.poll(offered).toEqual([]);
+  expect(select('When').value).toBe('months');
 });
 
 test('a name typed is found past the weekend, which clearing it gives back', async () => {

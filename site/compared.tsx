@@ -14,7 +14,7 @@ import { MORE_TRAITS, TRAITS } from './icons.ts';
 import { away } from './marks.tsx';
 import { byMode, type Seen } from './mode.ts';
 import { currency } from './money.ts';
-import { apart, cheaperBy, clash, closerBy, samePrice } from './pair.ts';
+import { apart, cheaperBy, type Closeness, closeness, closerBy, samePrice } from './pair.ts';
 import { priceWords } from './passes.tsx';
 import { friendsSaid } from './plans.tsx';
 import { eventOnMapHref } from './routes.ts';
@@ -236,6 +236,14 @@ function everything(two: Two): JSX.Element {
   ];
 }
 
+// whether both can be gone to
+const TIMING: Readonly<Record<Closeness, string>> = {
+  weekend: 'Same weekend: it is one or the other',
+  month: 'Same month: you could do both, on the same month’s pay',
+  weeks: 'Within 4 weeks: you could do both, but close together',
+  far: 'More than 4 weeks apart: you could do both',
+};
+
 // the comparison, drawn when first opened
 let view: Peek | undefined;
 const dialog = (): Peek => {
@@ -257,7 +265,7 @@ export function openCompared(two: Two, from?: Element | null): void {
     body.scrollBy({ top: by, behavior: scrolling() });
   };
   v.show({
-    title: clash(...two) ? 'Same weekend: it is one or the other' : 'Different weekends: you could do both',
+    title: TIMING[closeness(...two)],
     sub: () => (
       <span class="sides">
         <For each={two}>
