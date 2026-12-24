@@ -52,6 +52,30 @@ each change. What pages and models say is there as literal text. `accept` needs 
 live. Where no repair waits, the commands keep the page again on your machine, then draft one; the last draft the check
 refused is in the run's `drafts` artifact for 30 days. `mise run tickets -- broken` prints the same lines at any time.
 
+## How often code alone could write a recipe
+
+`read` measures, once its ticket pages are read and logged, whether code alone could write each site's recipe
+(`pipeline/derive.py`): from each page read well, it derives a recipe from the tickets just read, names, prices and fees
+alone, and reads by it a copy of that page and of the site's other pages of the run. It asks nothing of a site or a
+model and fails no run: a page it hangs or fails on is an outcome (`derived` in the
+[States table](../reference/states.md)). It takes about 4 seconds a page, 10 minutes a run at most, and up to 4 MB of
+the runner's disk for each page kept until the job ends. Each page's outcome is a row of `pipeline/tickets/derived.csv`,
+and the summary of the `read` job says them by site, as this does at any time (the figures below are made up):
+
+```bash
+mise run derive -- show
+```
+
+```text
+Yes, a recipe from one page reads every other (1 site): billetweb
+
+billetweb: 8 pages; from 6 code wrote a recipe that reads that page right
+    tried on the other pages: right 32 times of 42, and 10 more but for which tickets are sold out; the best was right on 7 of 7
+```
+
+Many selectors fit one page, so how often a recipe is right on the site's other pages says the most; one derived from a
+page where no ticket is sold out cannot know how the site says so.
+
 ## Start Refresh events by hand when
 
 - **a prompt changed** (a template, a state's criterion, a record): every answer to it, and every first read when it is

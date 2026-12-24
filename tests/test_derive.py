@@ -4,6 +4,7 @@ What is derived in a page is tests/site/derive.browser.test.ts's."""
 
 import contextlib
 import datetime as dt
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -34,6 +35,7 @@ from pipeline.records import (
 from pipeline.tickets_store import Site, append
 from tests import exports
 from tests.fakes import AT
+from tests.test_tickets_handed import EVENTS, job, minutes, steps
 
 PAGE = 'https://my.weezevent.com/x'
 SITE = exports.site('weezevent')
@@ -399,3 +401,20 @@ def test_a_row_that_contradicts_itself_is_refused(more: dict[str, object]) -> No
     base = dict(row('weezevent', 1))
     with pytest.raises(ValueError, match=r'fields exactly when|no more pages'):
         _ = DerivedRow.model_validate(base | more)
+
+
+# ---- the workflow
+
+
+def test_the_measure_runs_once_the_pages_are_read_and_ends_before_its_step() -> None:
+    """A job past its time hands nothing on, the reads made with it: the job has the time all its steps may take."""
+    [reading], [measuring] = ([s for s in steps('read') if said in s] for said in ('--part pages', 'mise run derive'))
+    folder = re.compile(r'"(\$RUNNER_TEMP/[\w-]+)"')
+    assert folder.findall(reading) == folder.findall(measuring)
+    order = steps('read')
+    assert order.index(reading) < order.index(measuring)
+    assert minutes(measuring) * 60 > derive.RUN_S + derive.PAGE_S
+    assert 'continue-on-error: true' in measuring
+    assert 'id:' not in measuring  # no step or job asks what came of it
+    assert sum(map(minutes, order)) + 10 <= minutes(job('read').partition('steps:')[0])
+    assert EVENTS.count(DerivedRow.FILE) == EVENTS.count('mode: take')

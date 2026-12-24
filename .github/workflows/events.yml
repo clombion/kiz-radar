@@ -17,7 +17,9 @@ name: Refresh events
 # token, the merge review after the line-ups just answered, whose pairs it is of (pipeline/extract/merge_review.py),
 # and the repairs last; commit loads and pushes, with the token and no key. Each hands its changes to the next
 # (.github/actions/handoff). read also hands ask the pages whose recipe broke, as they were fetched: an artifact of
-# their own, never in the patch, which ask holds to what a page kept is (pipeline/tickets_handed.py).
+# their own, never in the patch, which ask holds to what a page kept is (pipeline/tickets_handed.py). Once its pages are
+# read, read measures on copies of them how often code alone could write a site's recipe (pipeline/derive.py): no
+# request, no key, and nothing the run fails for.
 #
 # The repairs come last as the month's budget may run short: an answer, a first read and a merge reach the site by
 # themselves, while a repair waits for the admin, its site's prices staying those last read; one not asked for is asked
@@ -57,7 +59,7 @@ defaults:
 jobs:
   read:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 100   # more than its steps may take in all: a job past its time hands nothing on
     permissions:
       contents: read
     outputs:
@@ -82,7 +84,7 @@ jobs:
         id: tickets
         continue-on-error: true
         timeout-minutes: 30
-        run: xvfb-run -a mise run tickets -- run --part pages ${ONLY:+--only "$ONLY"}
+        run: xvfb-run -a mise run tickets -- run --part pages --pages-in "$RUNNER_TEMP/read-pages" ${ONLY:+--only "$ONLY"}
       - name: The pages whose recipe broke, to ask for its repair
         id: pages
         if: ${{ !cancelled() }}
@@ -100,6 +102,11 @@ jobs:
           name: snapshots
           path: ${{ runner.temp }}/snapshots.zip
           retention-days: 3
+      - name: How often code alone could write a site's recipe, measured on the pages just read
+        if: ${{ !cancelled() }}
+        continue-on-error: true   # a measurement: no read, and no run, fails for it
+        timeout-minutes: 13
+        run: mise run derive -- measure "$RUNNER_TEMP/read-pages"
       - id: handed
         uses: ./.github/actions/handoff
         if: ${{ !cancelled() }}   # what was read, even when a step failed or ran out of time
@@ -135,7 +142,7 @@ jobs:
           paths: >-
             source/kizomba_events_2026_2027.compact.sqlite pipeline/tickets/pages.csv pipeline/tickets/status.csv
             pipeline/tickets/log/ pipeline/tickets/reads/ pipeline/tickets/drafts/ pipeline/tickets/disputed/
-            pipeline/tickets/partial/
+            pipeline/tickets/partial/ pipeline/tickets/derived.csv
       - name: Ask Claude about new and changed festivals
         id: ask
         continue-on-error: true
@@ -227,8 +234,8 @@ jobs:
           paths: >-
             source/kizomba_events_2026_2027.compact.sqlite pipeline/tickets/pages.csv pipeline/tickets/status.csv
             pipeline/tickets/log/ pipeline/tickets/reads/ pipeline/tickets/drafts/ pipeline/tickets/disputed/
-            pipeline/tickets/partial/ pipeline/tickets/repairs/ pipeline/tickets/proposed/ pipeline/extract/answers/
-            pipeline/prompts/asked/ pipeline/spend.csv
+            pipeline/tickets/partial/ pipeline/tickets/derived.csv pipeline/tickets/repairs/ pipeline/tickets/proposed/
+            pipeline/extract/answers/ pipeline/prompts/asked/ pipeline/spend.csv
       - name: The repairs and proposals that are what they should be, the others set aside
         id: sift
         continue-on-error: true   # one refused is not pushed, and the rest of the run's paid work is
