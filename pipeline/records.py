@@ -1082,12 +1082,12 @@ RECIPE: TypeAdapter[PageRecipe | ApiRecipe] = TypeAdapter(Recipe)
 
 
 class Fetched(Record):
-    """An address a read fetched with a plain request, its HTTP status, and the file of its snapshot holding its
-    text."""
+    """An address a read fetched with a plain request, its HTTP status, and the file holding its text, in its snapshot's
+    folder."""
 
     url: Url
     status: int
-    file: Text
+    file: Annotated[str, Field(pattern=r'^fetched-[0-9]+\.html$')]
 
 
 class Snapshot(Record):

@@ -5,11 +5,11 @@ import datetime as dt
 import typing
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from pipeline import ROOT, records
 from pipeline.enums import Role
-from pipeline.records import CsvRow, number_text
+from pipeline.records import CsvRow, Fetched, number_text
 from tests.exports import committed
 from tests.repository import tracked
 
@@ -240,3 +240,10 @@ def test_a_travel_says_one_end_at_least() -> None:
         )
     with pytest.raises(ValueError, match='neither when they arrive nor when they leave'):
         records.Travel.model_validate(records.Travel.cells(TRAVEL | {'arrive': '', 'arrive_at': '', 'leave': ''}))
+
+
+def test_a_snapshot_names_only_files_beside_it() -> None:
+    """A read again opens what the record names, in the job with the key: a path there would be any file's."""
+    for name in ('/proc/self/environ', '../fetched-0.html', 'fetched-0.html\n', 'page.har'):
+        with pytest.raises(ValidationError):
+            _ = Fetched(url='https://shop.example', status=200, file=name)
