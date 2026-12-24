@@ -94,9 +94,9 @@ The rows are short: the days, the name, the city, the pass and the friends going
 narrowed by days, place and price, and put in order (friends going first, the soonest, the cheapest pass, the nearest).
 The days are the **same weekend**, the **same month** or **within 4 weeks** (before or after) of the first festival
 chosen, by the day it starts, or **all festivals**. With none chosen they are around the weekend the page was opened
-from; without that either, all is the only choice. A name typed is looked for among all festivals, until other days are
-chosen; clearing it brings back the days there were. The two chosen stay chosen whatever is searched next. A third tap
-replaces neither, and says so.
+from; without that either, all is the only choice. On a phone, place and price are behind **Filters**; the days are
+always shown. A name typed is looked for among all festivals, until other days are chosen; clearing it brings back the
+days there were. The two chosen stay chosen whatever is searched next. A third tap replaces neither, and says so.
 
 The comparison opens over the page. First comes whether both can be gone to, the first of these that holds:
 

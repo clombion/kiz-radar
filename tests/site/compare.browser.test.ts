@@ -238,16 +238,20 @@ test('a choice draws the rows again holding no more, and keeps the focus on the 
   await expect.poll(owners).toBe(held);
 });
 
-test.each([375, 1200])('nothing is wider than a %ipx page, the filters behind a button on a phone', async (width) => {
-  const phone = width === 375;
-  await atWidth(width);
-  await app.open(compareHref({ a: KUOF, b: PRAGUE_GOLD }));
-  const dialog = comparison();
-  expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
-  await back();
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
-  const shown = () => select('Where').checkVisibility();
-  expect(shown()).toBe(!phone);
-  buttonOf(theMain(), 'Filters').click(); // drawn on a computer too, unseen
-  await expect.poll(shown).toBe(true);
-});
+test.each([375, 1200])(
+  'nothing is wider than a %ipx page, the place and price behind a button on a phone',
+  async (width) => {
+    const phone = width === 375;
+    await atWidth(width);
+    await app.open(compareHref({ a: KUOF, b: PRAGUE_GOLD }));
+    const dialog = comparison();
+    expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await back();
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    const shown = () => select('Where').checkVisibility();
+    expect(shown()).toBe(!phone);
+    expect(select('When').checkVisibility()).toBe(true);
+    buttonOf(theMain(), 'Filters').click(); // drawn on a computer too, unseen
+    await expect.poll(shown).toBe(true);
+  },
+);

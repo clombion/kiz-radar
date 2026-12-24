@@ -4069,7 +4069,7 @@ dialog.compared {
   .compare-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .compare-filters:not(.open) {
+  .compare-filters:not(.open) .field:not(:first-child) {
     display: none;
   }
   .compare-filters .field:first-child {
