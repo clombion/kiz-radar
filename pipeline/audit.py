@@ -27,13 +27,11 @@ from pipeline import prompt as prompts
 from pipeline.claims import CityClaim, SiteClaim
 from pipeline.extract import answers
 from pipeline.records import (
-    RECIPE,
     Airport,
     Answered,
     City,
     CsvRow,
     FirstRead,
-    Proposed,
     RepairEntry,
     Stamped,
     errors,
@@ -90,26 +88,16 @@ def repairs_refused() -> list[str]:
     """Each line of a site's repairs that is no repair, and each proposal that is no recipe or that the site's
     standing repair (tickets_store.standing), a proposed one, does not name (pipeline/tickets_repair.py)."""
     out: list[str] = []
-    latest: dict[str, RepairEntry] = {}
+    repairs: defaultdict[str, list[RepairEntry]] = defaultdict(list)
     for path in sorted(data(tickets_store.REPAIRS).glob('*.jsonl')):
         for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
             try:
-                entry = RepairEntry.model_validate_json(line)
+                repairs[path.stem].append(RepairEntry.model_validate_json(line))
             except ValidationError as e:
                 out += errors(e, f'{shown(path)} line {n}')
-                continue
-            if tickets_store.STANDING[entry.outcome.repair].stands:
-                latest[path.stem] = entry
     for path in sorted(data(tickets_store.PROPOSED).glob('*.json')):
-        try:
-            recipe = RECIPE.validate_json(path.read_bytes())
-        except ValidationError as e:
-            out += errors(e, shown(path))
-            continue
-        last = latest.get(path.stem)
-        named = tickets_store.version(recipe, path.read_bytes())
-        if not (last and isinstance(last.outcome, Proposed) and last.outcome.candidate == named):
-            out.append(f'{shown(path)}: no proposed repair of {path.stem} names it')
+        last = tickets_store.last_standing(repairs[path.stem])
+        out += tickets_store.proposal_refused(path.stem, path.read_bytes(), last)
     return out
 
 

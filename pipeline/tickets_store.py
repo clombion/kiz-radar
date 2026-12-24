@@ -32,6 +32,7 @@ from pipeline.records import (
     Priced,
     PricedPass,
     PricedTier,
+    Proposed,
     Read,
     ReadHeader,
     ReadTier,
@@ -230,8 +231,26 @@ STANDING = states.total(
 
 
 def standing(site: str) -> RepairEntry | None:
-    """The site's repair that stands: its latest, but for drafts the check refused, or could not check, since."""
-    return next((e for e in reversed(repairs(site)) if STANDING[e.outcome.repair].stands), None)
+    """The site's repair that stands (last_standing)."""
+    return last_standing(repairs(site))
+
+
+def last_standing(entries: Sequence[RepairEntry]) -> RepairEntry | None:
+    """The repair that stands among a site's: its latest, but for drafts the check refused, or could not check,
+    since."""
+    return next((e for e in reversed(entries) if STANDING[e.outcome.repair].stands), None)
+
+
+def proposal_refused(site: str, raw: bytes, last: RepairEntry | None) -> list[str]:
+    """What is wrong with a site's proposal, as its file holds it: it is no recipe, or not the one that the site's
+    standing repair (last), a proposed one, names."""
+    try:
+        recipe = RECIPE.validate_json(raw)
+    except ValidationError as e:
+        return errors(e, f'{PROPOSED}/{site}.json')
+    if last and isinstance(last.outcome, Proposed) and last.outcome.candidate == version(recipe, raw):
+        return []
+    return [f'{PROPOSED}/{site}.json: no proposed repair of {site} names it']
 
 
 def pending() -> dict[str, RepairEntry]:
