@@ -39,6 +39,10 @@ env:
   LIMIT: ${{ inputs.limit }}   # the inputs, as the steps read them
   ONLY: ${{ inputs.festivals }}
 
+defaults:
+  run:
+    shell: bash .github/plain.sh {0}   # nothing a page says is a command to GitHub
+
 jobs:
   read:
     runs-on: ubuntu-latest

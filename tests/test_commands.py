@@ -272,3 +272,19 @@ def test_only_db_opens_databases() -> None:
         )
     ]
     assert users == []
+
+
+def test_nothing_a_step_prints_is_a_command_to_github(tmp_path: Path) -> None:
+    """A step runs as GitHub's own shell runs it, stopping at the first command that fails, once commands are off."""
+    assert 'shell: bash .github/plain.sh {0}' in (ROOT / '.github' / 'workflows' / 'events.yml').read_text(
+        encoding='utf-8'
+    )
+    script = tmp_path / 'step.sh'
+    _ = script.write_text("echo '::add-mask::Full pass'\nfalse\necho never\n", encoding='utf-8')
+    command = ['bash', str(ROOT / '.github' / 'plain.sh'), str(script)]
+    runs = [subprocess.run(command, capture_output=True, text=True, check=False) for _ in range(2)]  # noqa: S603 (bash, on the test's own script)
+    first, second = (r.stdout.splitlines() for r in runs)
+    assert re.fullmatch(r'::stop-commands::[0-9a-f-]{36}', first[0])
+    assert first[0] != second[0]
+    assert first[1:] == ['::add-mask::Full pass']
+    assert runs[0].returncode == 1
