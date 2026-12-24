@@ -249,7 +249,6 @@ jobs:
             source claims pipeline/extract/answers pipeline/prompts/asked pipeline/tickets pipeline/spend.csv
           bot: events-bot
           message: Refresh events from kizomba-world and their extractions (${{ steps.now.outputs.day }})
-          then: build.yml
       # A step between the patch taken and the push failed (the claims, the load or the resolve): the paid work is
       # pushed all the same, as the patch gave it, since load and resolve write only the export: the answers, the
       # spend, the prompts asked, the ticket pages' reads and logs, the recipes' repairs and proposals. The export and

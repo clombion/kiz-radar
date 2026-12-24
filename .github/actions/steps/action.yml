@@ -13,3 +13,8 @@ runs:
     - name: The admin's claims
       shell: bash
       run: git submodule update --init
+    - name: Trial only, worldtickets as its new layout broke it, in a commit of this runner's
+      shell: bash
+      run: |
+        git apply --index .github/trial.patch
+        git -c user.name=trial -c user.email=trial@example.com commit -qm "Trial only: worldtickets as its new layout broke it"

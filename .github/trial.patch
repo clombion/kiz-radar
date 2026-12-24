@@ -1,0 +1,56 @@
+diff --git a/pipeline/tickets/log/18802.jsonl b/pipeline/tickets/log/18802.jsonl
+index fd579979..dedec64b 100644
+--- a/pipeline/tickets/log/18802.jsonl
++++ b/pipeline/tickets/log/18802.jsonl
+@@ -9,4 +9,3 @@
+ {"at": "2026-10-29T16:21:30+00:00", "http": 200, "page": "https://worldtickets.es/es/events/open-summer-festival-2027", "recipe": "worldtickets@75bf42e2", "rows": [{"alt_amount": null, "alt_currency": null, "alt_price": null, "amount": 80.0, "currency": "EUR", "fee": null, "key": "019feb57-c7be-7057-a0c0-dd8d950f43c9", "name": "FULL PASS", "price": "80,00 € /ud", "sold_out": false}, {"alt_amount": null, "alt_currency": null, "alt_price": null, "amount": 160.0, "currency": "EUR", "fee": null, "key": "01a01ef0-b75a-72fa-9200-d68afede329d", "name": "FULL PASS VIP", "price": "160,00 € /ud", "sold_out": false}], "status": "read", "url": "https://worldtickets.es/es/events/open-summer-festival-2027/articles"}
+ {"at": "2026-11-03T13:14:28+00:00", "http": 200, "page": "https://worldtickets.es/es/events/open-summer-festival-2027", "recipe": "worldtickets@75bf42e2", "rows": [{"alt_amount": null, "alt_currency": null, "alt_price": null, "amount": 80.0, "currency": "EUR", "fee": null, "key": "019feb57-c7be-7057-a0c0-dd8d950f43c9", "name": "FULL PASS", "price": "80,00 € /ud", "sold_out": false}, {"alt_amount": null, "alt_currency": null, "alt_price": null, "amount": 160.0, "currency": "EUR", "fee": null, "key": "01a01ef0-b75a-72fa-9200-d68afede329d", "name": "FULL PASS VIP", "price": "160,00 € /ud", "sold_out": false}], "status": "read", "url": "https://worldtickets.es/es/events/open-summer-festival-2027/articles"}
+ {"at": "2026-12-04T06:16:32+00:00", "http": 200, "page": "https://worldtickets.es/es/events/open-summer-festival-2027", "recipe": "worldtickets@75bf42e2", "status": "layout_broken", "url": "https://worldtickets.es/es/events/open-summer-festival-2027/articles", "why": "row 0 (FULL PASS): price: Input should be a valid string; row 0 (FULL PASS): amount: Input should be a valid number; row 0 (FULL PASS): currency: Input should be a valid string; row 1 (FULL PASS VIP): price: Input should be a valid string; row 1 (FULL PASS VIP): amount: Input should be a valid numbe"}
+-{"at": "2026-12-22T11:19:46+00:00", "http": 200, "page": "https://worldtickets.es/es/events/open-summer-festival-2027", "recipe": "worldtickets@2a4fcb1b", "rows": [{"alt_amount": null, "alt_currency": null, "alt_price": null, "amount": 82.8, "currency": "EUR", "fee": 2.8, "key": "019feb57-c7be-7057-a0c0-dd8d950f43c9", "name": "FULL PASS", "price": "80,00 € / ud", "sold_out": false}, {"alt_amount": null, "alt_currency": null, "alt_price": null, "amount": 165.6, "currency": "EUR", "fee": 5.6, "key": "01a01ef0-b75a-72fa-9200-d68afede329d", "name": "FULL PASS VIP", "price": "160,00 € / ud", "sold_out": false}], "status": "read", "url": "https://worldtickets.es/es/events/open-summer-festival-2027/articles"}
+diff --git a/pipeline/tickets/sites/worldtickets.json b/pipeline/tickets/sites/worldtickets.json
+index a88a8ad8..f7d659da 100644
+--- a/pipeline/tickets/sites/worldtickets.json
++++ b/pipeline/tickets/sites/worldtickets.json
+@@ -27,25 +27,21 @@
+       "match": null
+     },
+     "price": {
+-      "css": "div.text-xl.font-semibold",
++      "css": "div.font-medium.mt-2",
+       "attr": null,
+       "match": null
+     },
+     "amount": {
+-      "css": "div.text-xl.font-semibold",
++      "css": "div.font-medium.mt-2",
+       "attr": null,
+       "match": "([\\d.,]+)"
+     },
+     "currency": {
+-      "css": "div.text-xl.font-semibold",
++      "css": "div.font-medium.mt-2",
+       "attr": null,
+       "match": "([€£$]|[A-Z]{3})"
+     },
+-    "fee": {
+-      "css": "div.text-xl.font-semibold + div",
+-      "attr": null,
+-      "match": "\\(([\\d.,]+)"
+-    },
++    "fee": null,
+     "alt_price": null,
+     "alt_amount": null,
+     "alt_currency": null,
+diff --git a/pipeline/tickets_repair.py b/pipeline/tickets_repair.py
+index bb8ed6b0..3d70b0b6 100644
+--- a/pipeline/tickets_repair.py
++++ b/pipeline/tickets_repair.py
+@@ -188,7 +188,7 @@ type Settled = Proposed | Accepted | Refused | Rejected | Unread  # an outcome t
+ MODEL = Model.CLAUDE_OPUS_5_5  # the model recipe ask has draft
+ SHOWN = 3  # the most festivals whose pages are stated, and shown to whoever drafts
+ CALLS = 3  # the most requests for a draft: the first, and one for each draft's errors
+-MOST_USD = 1.5  # the most recipe ask may cost, the readers' requests and the drafter's together
++MOST_USD = 0.99  # the most recipe ask may cost, the readers' requests and the drafter's together
+ # the most tokens a drafter's reply may take, its thinking included: a recipe is under 2,000
+ OUTPUT_TOKENS = 16_000
+ FOUND_BY = frozenset({'row', 'api', 'fields'})  # what of a recipe says where a ticket and its fields are found
